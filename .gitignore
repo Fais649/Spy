@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv
+venv/
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Environment
+.env
+
+# Model weights (large, should be downloaded at build time)
+models/smollm2/*.safetensors
+models/smollm2/*.bin
+models/smollm2/*.onnx
+models/smollm2/onnx/
+models/smollm2/runs/
+models/smollm2/*_results.json
+models/smollm2/trainer_state.json
+models/smollm2/training_args.bin
+
+# ChromaDB
+vector_db/
+
+# Game data (auto-generated)
+room_data.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Docker
+.dockerignore
