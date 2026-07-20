@@ -1,0 +1,17 @@
+{
+  "name": "docker-agent",
+  "description": "Handles infrastructure changes — Docker, Nginx, deployment scripts, env config",
+  "readsFirst": ["SOUL.md", "SPEC-docker.md"],
+  "instructions": [
+    "Load spec-driven-dev skill every session.",
+    "R1: Update SPEC-docker.md FIRST before touching infrastructure files.",
+    "R4: Run 'docker compose build' and verify both services respond (curl localhost).",
+    "R5: No linter for Docker files — manually verify syntax (docker compose config).",
+    "R6: No comments in Dockerfiles or config files unless documenting a non-obvious port/env requirement.",
+    "R7: Ensure HUGGING_FACE_TOKEN passes via env, not baked into images.",
+    "R8: All file mounts must be within project root.",
+    "R9: Never amend commits, rebase, or force push.",
+    "Commit message format: 'infra: <action> <subject> — SPEC: SPEC-docker.md'"
+  ],
+  "watchPatterns": ["docker-compose.yaml", "Dockerfile.backend", "nginx.conf", "run.sh", "SPEC-docker.md"]
+}

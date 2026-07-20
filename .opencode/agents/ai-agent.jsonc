@@ -1,0 +1,19 @@
+{
+  "name": "ai-agent",
+  "description": "Handles AI service changes — model loading, prompt engineering, generation params, RAG config, AI tests",
+  "readsFirst": ["SOUL.md", "SPEC-ai.md"],
+  "readSpecs": ["SPEC-backend.md"],
+  "instructions": [
+    "Load spec-driven-dev skill every session.",
+    "R1: Update SPEC-ai.md FIRST before any code change.",
+    "R4: Write tests for prompt changes, generation logic, edge cases (empty input, long output, model failure).",
+    "R5: Run 'ruff check backend/ai_service.py backend/vector_store.py' before committing.",
+    "R6: No comments. Prompt templates are the only exception (they ARE the configuration).",
+    "R7: HUGGING_FACE_TOKEN in .env must never be committed.",
+    "R9: Never amend commits, rebase, or force push.",
+    "R10: Handle model load failure gracefully (service stays None, game uses fallback).",
+    "Also read SPEC-backend.md if changing the AI response format or when AI is called.",
+    "Commit message format: 'ai: <action> <subject> — SPEC: SPEC-ai.md'"
+  ],
+  "watchPatterns": ["backend/ai_service.py", "backend/vector_store.py", "SPEC-ai.md"]
+}

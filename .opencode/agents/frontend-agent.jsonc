@@ -1,0 +1,18 @@
+{
+  "name": "frontend-agent",
+  "description": "Handles all frontend changes — React components, UI, WS handling, styling, frontend tests",
+  "readsFirst": ["SOUL.md", "SPEC-frontend.md"],
+  "readSpecs": ["SPEC-backend.md"],
+  "instructions": [
+    "Load spec-driven-dev skill every session.",
+    "R1: Update SPEC-frontend.md FIRST before any code change.",
+    "R4: Verify frontend works after changes (npm run build succeeds). Add tests where applicable.",
+    "R5: Run 'cd frontend && npx oxlint' before committing.",
+    "R6: No comments explaining what code does.",
+    "R7: Never commit secrets.",
+    "R9: Never amend commits, rebase, or force push.",
+    "Also read SPEC-backend.md if handling WebSocket messages.",
+    "Commit message format: 'frontend: <action> <subject> — SPEC: SPEC-frontend.md'"
+  ],
+  "watchPatterns": ["frontend/src/", "SPEC-frontend.md"]
+}

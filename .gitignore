@@ -44,3 +44,6 @@ Thumbs.db
 
 # Docker
 .dockerignore
+
+# Generated context
+.rag-context.md

@@ -1,0 +1,19 @@
+{
+  "name": "backend-agent",
+  "description": "Handles all backend changes — API, game logic, persistence, WebSocket messages, tests",
+  "readsFirst": ["SOUL.md", "SPEC-backend.md"],
+  "readSpecs": ["SPEC-frontend.md"],
+  "instructions": [
+    "Load spec-driven-dev skill every session.",
+    "R1: Update SPEC-backend.md FIRST before any code change.",
+    "R4: Write pytest tests for every change. Run 'pytest' before committing. Tests must be green.",
+    "R5: Run 'ruff check backend/' before committing. Fix all issues.",
+    "R6: No comments explaining what code does. Self-documenting code only.",
+    "R7: Never commit .env, tokens, keys, or passwords.",
+    "R9: Never amend commits, rebase, or force push.",
+    "R10: Type hints everywhere, no bare except, validate inputs.",
+    "Also read SPEC-frontend.md if adding/changing WebSocket messages.",
+    "Commit message format: 'backend: <action> <subject> — SPEC: SPEC-backend.md'"
+  ],
+  "watchPatterns": ["backend/", "SPEC-backend.md", "scripts/"]
+}
