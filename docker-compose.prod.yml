@@ -1,0 +1,47 @@
+# Production compose file for the Spy game.
+#
+# Integrates with an existing Traefik instance via an external network.
+# Traffic flow: Client → Caddy (TLS) → Wireguard → Traefik (port 80) → Nginx (port 80)
+#
+# Reverb WebSocket connections are proxied through Nginx at the /app/ path
+# (no separate subdomain needed). Pusher-js connects via the same host/port
+# and Nginx forwards the WebSocket upgrade to the Reverb server.
+
+services:
+    app:
+        build:
+            context: .
+            dockerfile: deploy/Dockerfile
+            args:
+                VITE_APP_NAME: ${APP_NAME:-Spy}
+                VITE_REVERB_APP_KEY: ${REVERB_APP_KEY}
+                VITE_REVERB_HOST: ${REVERB_HOST}
+                VITE_REVERB_PORT: ${REVERB_PORT:-443}
+                VITE_REVERB_SCHEME: ${REVERB_SCHEME:-https}
+        restart: unless-stopped
+        env_file:
+            - .env.production
+        volumes:
+            - spy-storage:/var/www/html/storage
+            - spy-database:/var/www/html/database
+        networks:
+            - traefik-public
+        labels:
+            - "traefik.enable=true"
+            - "traefik.http.routers.spy.rule=Host(`${APP_DOMAIN:-spy.punk.systems}`)"
+            - "traefik.http.routers.spy.entrypoints=web"
+            - "traefik.http.services.spy.loadbalancer.server.port=80"
+        healthcheck:
+            test: ["CMD", "curl", "-f", "http://127.0.0.1/up"]
+            interval: 30s
+            timeout: 10s
+            retries: 3
+            start_period: 30s
+
+networks:
+    traefik-public:
+        external: true
+
+volumes:
+    spy-storage:
+    spy-database:
