@@ -18,10 +18,11 @@ RUN composer install --no-dev --optimize-autoloader --no-interaction --no-progre
 # Stage 2: Frontend assets (PHP + Node.js for wayfinder route generation + Vite build)
 FROM php:8.5-fpm-alpine AS frontend
 RUN apk add --no-cache nodejs npm \
-    && npm install -g bun
+    && npm install -g bun \
+    && node "$(npm root -g)/bun/install.js"
 WORKDIR /build
 COPY package.json bun.lock ./
-RUN npm install -g bun && bun install --frozen-lockfile
+RUN bun install --frozen-lockfile
 COPY --from=vendor /var/www/html/vendor ./vendor
 COPY --from=vendor /var/www/html/artisan ./artisan
 COPY --from=vendor /var/www/html/bootstrap ./bootstrap
@@ -45,6 +46,8 @@ WORKDIR /var/www/html
 COPY --from=vendor /var/www/html/vendor ./vendor
 COPY . .
 COPY --from=frontend /build/public/build ./public/build
+# The source may be checked out with a strict umask; php-fpm and nginx run as other users.
+RUN chmod -R a+rX /var/www/html
 RUN mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache storage/framework/testing storage/logs bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache
 COPY deploy/nginx/default.conf /etc/nginx/http.d/default.conf
