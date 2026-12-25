@@ -43,6 +43,8 @@ RUN apk add --no-cache nginx supervisor sqlite curl linux-headers \
     && docker-php-ext-install pcntl sockets \
     && apk del linux-headers
 WORKDIR /var/www/html
+# Reverb runs in this container (supervisord): PHP publishes events to it directly, not via the public host.
+ENV REVERB_BROADCAST_HOST=127.0.0.1 REVERB_BROADCAST_PORT=8080 REVERB_BROADCAST_SCHEME=http
 COPY --from=vendor /var/www/html/vendor ./vendor
 COPY . .
 COPY --from=frontend /build/public/build ./public/build
