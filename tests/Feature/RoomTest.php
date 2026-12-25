@@ -1,0 +1,32 @@
+<?php
+
+use App\Models\Room;
+
+test('a new room gets a code and opens by it', function () {
+    $response = $this->post('/rooms');
+    $room = Room::firstOrFail();
+    expect($room->code)->toMatch('/^[ACDEFGHJKLMNPQRTUVWXY34679]{4}$/');
+    $response->assertRedirect('/rooms/'.$room->code);
+
+    $this->get('/rooms/'.$room->code)->assertOk()
+        ->assertInertia(fn ($page) => $page->component('rooms/Show')->where('room.code', $room->code)->has('guest.id')->has('guest.sig'));
+});
+
+test('a code typed in lower case leads to the room', function () {
+    $room = Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
+    $this->get('/rooms/kx7q')->assertRedirect('/rooms/KX7Q');
+});
+
+test('an old slug link goes to the start page with a note', function () {
+    Room::create(['name' => 'Party Room', 'slug' => 'party-room']);
+    $this->get('/rooms/party-room')->assertRedirect('/')->assertSessionHas('notice', 'old-link');
+});
+
+test('an unknown code goes to the start page with a note', function () {
+    $this->get('/rooms/QQQQ')->assertRedirect('/')->assertSessionHas('notice', 'no-room');
+});
+
+test('the start page no longer lists rooms', function () {
+    Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
+    $this->get('/')->assertOk()->assertInertia(fn ($page) => $page->component('Welcome')->missing('rooms'));
+});
