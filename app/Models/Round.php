@@ -115,6 +115,7 @@ class Round extends Model
             'voted' => $this->guesses()->pluck('voter_id')->all(),
             'voters' => $this->voters,
             'vote_ends_at' => $this->vote_ends_at?->toIso8601String(),
+            'seconds_left' => $this->vote_ends_at ? max(0, (int) ceil(now()->diffInSeconds($this->vote_ends_at, false))) : null,
         ];
     }
 }

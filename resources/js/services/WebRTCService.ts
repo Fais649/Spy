@@ -1,3 +1,4 @@
+import { getGuest } from './api';
 import { game as gameStore } from '../stores/GameStore.svelte';
 
 export class WebRTCService {
@@ -7,8 +8,12 @@ export class WebRTCService {
 
     joinSignalingChannel(roomId: number | string) {
         const name = gameStore.localPlayer.name;
-        if (name && window.Echo?.options?.auth?.headers) {
-            window.Echo.options.auth.headers['X-Display-Name'] = name;
+        const headers = window.Echo?.options?.auth?.headers;
+        if (headers) {
+            if (name) headers['X-Display-Name'] = name;
+            const guest = getGuest();
+            headers['X-Guest-ID'] = guest.id;
+            headers['X-Guest-Sig'] = guest.sig;
         }
 
         this.channel = window.Echo.join(`room.${roomId}`);
@@ -33,7 +38,12 @@ export class WebRTCService {
                     this.createPeerConnection(user.id, true);
                 }
             });
+            gameStore.waitForSettingsThenLoad();
         });
+
+        // Sent by the server (RoundController): who guessed (never what), and the closed round.
+        this.channel.listen('.guess-made', (e: { round_id: number; voter_id: string }) => gameStore.onGuessMade(e));
+        this.channel.listen('.round-closed', (result: any) => gameStore.applyResult(result));
 
         this.channel.joining((user: { id: string; name: string }) => {
             gameStore.addPlayer({
@@ -129,6 +139,7 @@ export class WebRTCService {
         dataChannel.onopen = () => {
             console.log(`WebRTC Data Channel active with peer: ${peerId}`);
             this.sendToPeer(peerId, 'SYNC_PLAYER', gameStore.localPlayer);
+            if (gameStore.localPlayer.isHost) this.sendToPeer(peerId, 'SYNC_STATE', gameStore.getSnapshot());
         };
 
         dataChannel.onmessage = (event) => {
