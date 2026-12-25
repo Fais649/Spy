@@ -5,6 +5,7 @@ export class WebRTCService {
     private channel: any = null;
     private peers: Map<string, RTCPeerConnection> = new Map();
     private dataChannels: Map<string, RTCDataChannel> = new Map();
+    private createdAt: Map<string, number> = new Map();
 
     joinSignalingChannel(roomId: number | string) {
         const name = gameStore.localPlayer.name;
@@ -23,7 +24,8 @@ export class WebRTCService {
                 const isHost = index === 0;
 
                 if (user.id === gameStore.localPlayer.id) {
-                    gameStore.localPlayer.isHost = isHost;
+                    // Host on arrival only in an empty room; otherwise the current host's SYNC_STATE says who hosts.
+                    gameStore.localPlayer.isHost = users.length === 1;
                 }
 
                 gameStore.addPlayer({
@@ -60,6 +62,8 @@ export class WebRTCService {
         });
 
         this.channel.leaving((user: { id: string; name: string }) => {
+            // The old socket of a player who just came back (same guest id) can report leaving late: keep the new link.
+            if (Date.now() - (this.createdAt.get(user.id) ?? 0) < 8000) return;
             this.closePeerConnection(user.id);
         });
 
@@ -77,6 +81,11 @@ export class WebRTCService {
     async handleIncomingSignal(senderId: string, signal: any) {
         let peerConnection = this.peers.get(senderId);
 
+        // A new offer from a peer we already know: their tab reloaded or restarted. Drop the stale link quietly.
+        if (peerConnection && signal.offer && peerConnection.remoteDescription) {
+            this.dropLink(senderId);
+            peerConnection = undefined;
+        }
         if (!peerConnection) {
             peerConnection = this.createPeerConnection(senderId, false);
         }
@@ -107,6 +116,7 @@ export class WebRTCService {
         });
 
         this.peers.set(targetPeerId, peerConnection);
+        this.createdAt.set(targetPeerId, Date.now());
 
         peerConnection.onicecandidate = (event) => {
             if (event.candidate) {
@@ -152,7 +162,8 @@ export class WebRTCService {
         };
 
         dataChannel.onclose = () => {
-            this.closePeerConnection(peerId);
+            // Only the current link counts: a stale one closing after a reconnect must not remove the player.
+            if (this.dataChannels.get(peerId) === dataChannel) this.closePeerConnection(peerId);
         };
     }
 
@@ -192,6 +203,15 @@ export class WebRTCService {
         if (dataChannel && dataChannel.readyState === 'open') {
             dataChannel.send(JSON.stringify({ type, data, senderId: gameStore.localPlayer.id }));
         }
+    }
+
+    /** Close the link to a peer without removing the player (they are reconnecting). */
+    private dropLink(peerId: string) {
+        const dc = this.dataChannels.get(peerId);
+        this.dataChannels.delete(peerId);
+        dc?.close();
+        this.peers.get(peerId)?.close();
+        this.peers.delete(peerId);
     }
 
     closePeerConnection(peerId: string) {
