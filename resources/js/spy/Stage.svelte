@@ -26,7 +26,7 @@
     const R = $derived(m / 2 + 24 + orbPx / 2);
     const pos = (i: number) => {
         const a = SEAT_ANGLES[i] + turn;
-        return { left: W / 2 + Math.cos(a) * R, top: W / 2 + Math.sin(a) * R, up: Math.sin(a) < -0.8 };
+        return { left: W / 2 + Math.cos(a) * R, top: W / 2 + Math.sin(a) * R, up: Math.sin(a) < -0.8, side: Math.cos(a) < -0.3 ? 'l' : Math.cos(a) > 0.3 ? 'r' : '' };
     };
     let ro: ResizeObserver;
     const spinTick = (dt: number) => {
@@ -60,7 +60,7 @@
         {@const p = pos(i)}
         {#if s}
             <div
-                class="seat"
+                class="seat {s.center ? '' : p.side}"
                 class:up={p.up && !s.center}
                 class:center={s.center}
                 class:out={s.state === 'out'}

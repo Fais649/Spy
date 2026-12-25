@@ -22,6 +22,10 @@ test('an old slug link goes to the start page with a note', function () {
     $this->get('/rooms/party-room')->assertRedirect('/')->assertSessionHas('notice', 'old-link');
 });
 
+test('an old-style link whose room is gone also gets the old-link note', function () {
+    $this->get('/rooms/friday-night')->assertRedirect('/')->assertSessionHas('notice', 'old-link');
+});
+
 test('an unknown code goes to the start page with a note', function () {
     $this->get('/rooms/QQQQ')->assertRedirect('/')->assertSessionHas('notice', 'no-room');
 });

@@ -3,6 +3,8 @@ import { env, pipeline, TextGenerationChatOutput, TextGenerationOutput, TextGene
 env.allowRemoteModels = false;
 env.allowLocalModels = true;
 env.localModelPath = '/models/';
+// Without Cache Storage (some private modes) transformers.js refuses to load at all: load without caching instead.
+env.useBrowserCache = typeof caches !== 'undefined';
 
 export type ModelLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 

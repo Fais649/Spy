@@ -34,7 +34,8 @@ class RoomController extends Controller
         $room = $code ? Room::where('code', $code)->first() : null;
 
         if (! $room) {
-            $old = Room::where('slug', $key)->whereNull('code')->exists();
+            // Not code-shaped (old links were slugs like "friday-night"), or a slug from before codes.
+            $old = $code === null || Room::where('slug', $key)->whereNull('code')->exists();
 
             return redirect()->route('home')->with('notice', $old ? 'old-link' : 'no-room');
         }
