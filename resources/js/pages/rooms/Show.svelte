@@ -427,7 +427,7 @@
                 <div class="space-y-3">
                     {#each game.shuffledAnswers as answer (answer.id)}
                         <button
-                            class="w-full rounded-lg border px-6 py-4 text-left text-lg transition hover:border-blue-500 hover:bg-blue-50"
+                            class="w-full rounded-lg border px-6 py-4 text-left text-lg transition hover:border-blue-500 hover:bg-blue-950"
                             onclick={() => game.guessAnswer(answer.id)}
                         >
                             {answer.text}
@@ -458,21 +458,21 @@
                     <div
                         class="rounded-lg border px-6 py-4 text-center text-lg"
                         class:border-green-500={isAnswerAi(answer)}
-                        class:bg-green-50={isAnswerAi(answer)}
+                        class:bg-green-950={isAnswerAi(answer)}
                         class:border-yellow-400={answer.id ===
                             game.chosenAnswerId && !isAnswerAi(answer)}
-                        class:bg-yellow-50={answer.id === game.chosenAnswerId &&
+                        class:bg-yellow-950={answer.id === game.chosenAnswerId &&
                             !isAnswerAi(answer)}
-                        class:border-gray-200={!isAnswerAi(answer) &&
+                        class:border-gray-700={!isAnswerAi(answer) &&
                             answer.id !== game.chosenAnswerId}
-                        class:bg-gray-50={!isAnswerAi(answer) &&
+                        class:bg-gray-900={!isAnswerAi(answer) &&
                             answer.id !== game.chosenAnswerId}
                     >
                         <div>{answer.text}</div>
                         <div
                             class="mt-1 text-xs font-semibold"
-                            class:text-green-600={isAnswerAi(answer)}
-                            class:text-yellow-600={answer.id ===
+                            class:text-green-400={isAnswerAi(answer)}
+                            class:text-yellow-400={answer.id ===
                                 game.chosenAnswerId && !isAnswerAi(answer)}
                         >
                             {isAnswerAi(answer) ? 'AI Answer' : ''}
@@ -487,14 +487,14 @@
 
             <div class="mb-6 rounded-lg bg-black p-4 text-center">
                 {#if game.guessResult === 'correct'}
-                    <p class="text-lg font-bold text-green-700">
+                    <p class="text-lg font-bold text-green-400">
                         Correct! {getAskerName()} spotted the AI!
                     </p>
                     <p class="text-sm text-gray-600">
                         {getAskerName()} gets +1 point.
                     </p>
                 {:else if game.guessResult === 'wrong'}
-                    <p class="text-lg font-bold text-red-700">Wrong guess!</p>
+                    <p class="text-lg font-bold text-red-400">Wrong guess!</p>
                     <p class="text-sm text-gray-600">
                         {getWinnerName()} gets +1 point.
                     </p>
@@ -507,7 +507,7 @@
                     {#each [...game.players].sort((a, b) => b.score - a.score) as p (p.id)}
                         <li
                             class="flex justify-between rounded px-3 py-2"
-                            class:bg-yellow-100={p.score >= 5}
+                            class:bg-yellow-950={p.score >= 5}
                             class:bg-black={p.score < 5}
                         >
                             <span
@@ -554,7 +554,7 @@
                 {#each [...game.players].sort((a, b) => b.score - a.score) as p, i (p.id)}
                     <li
                         class="flex items-center justify-between rounded px-4 py-3"
-                        class:bg-yellow-50={i === 0}
+                        class:bg-yellow-950={i === 0}
                         class:bg-black={i > 0}
                     >
                         <span class="font-medium">
