@@ -101,7 +101,7 @@
     <div
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
     >
-        <div class="w-full max-w-md rounded-lg bg-black p-8 shadow-xl">
+        <div class="w-full max-w-md rounded-lg bg-white dark:bg-black p-8 shadow-xl">
             <h2 class="mb-2 text-xl font-bold">
                 {joined ? 'Edit Your Name' : 'Enter Your Name'}
             </h2>
@@ -142,14 +142,14 @@
         class="fixed inset-0 z-40 flex items-center justify-center bg-black/60"
     >
         <div
-            class="w-full max-w-md rounded-lg bg-black p-8 text-center shadow-xl"
+            class="w-full max-w-md rounded-lg bg-white dark:bg-black p-8 text-center shadow-xl"
         >
             <h2 class="mb-2 text-xl font-bold">Loading AI Model</h2>
             <p class="mb-6 text-sm text-gray-600">
                 The game AI is being loaded on your device.
                 <br />This happens once, then stays cached.
             </p>
-            <div class="mb-2 h-4 w-full overflow-hidden rounded-full bg-black">
+            <div class="mb-2 h-4 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-black">
                 <div
                     class="h-full rounded-full bg-blue-600 transition-all duration-300"
                     style="width: {Math.round(game.modelLoadProgress * 100)}%"
@@ -196,14 +196,14 @@
     </header>
 
     {#if game.phase === 'LOBBY'}
-        <div class="rounded-lg border bg-black p-6 shadow-sm">
+        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
             <h2 class="mb-4 text-lg font-semibold">
                 Players ({game.players.length}/6)
             </h2>
             <ul class="mb-6 space-y-2">
                 {#each game.players as p (p.id)}
                     <li
-                        class="flex items-center justify-between rounded bg-black p-3"
+                        class="flex items-center justify-between rounded bg-white dark:bg-black p-3"
                     >
                         <span class="flex items-center gap-2 font-medium">
                             {p.name}
@@ -238,7 +238,7 @@
             <div class="mb-6">
                 <label class="block mb-2 text-sm font-medium text-gray-400">AI Model</label>
                 <select
-                    class="w-full rounded border border-gray-700 bg-black px-3 py-2 text-sm text-white"
+                    class="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-black dark:border-gray-700 dark:bg-black dark:text-white"
                     value={ai.currentModelId}
                     onchange={(e) => {
                         const val = (e.target as HTMLSelectElement).value;
@@ -279,7 +279,7 @@
             {/if}
         </div>
     {:else if game.phase === 'QUESTION'}
-        <div class="rounded-lg border bg-black p-6 shadow-sm">
+        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
             {#if isAsker()}
                 <h2 class="mb-2 text-lg font-semibold">Write a Question</h2>
                 <p class="mb-1 text-sm text-gray-600">
@@ -321,7 +321,7 @@
             {/if}
         </div>
     {:else if game.phase === 'ANSWERING'}
-        <div class="rounded-lg border bg-black p-6 shadow-sm">
+        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
             <div class="mb-4 flex items-center justify-between border-b pb-3">
                 <div>
                     <h2 class="text-xl font-bold">{game.currentQuestion}</h2>
@@ -386,7 +386,7 @@
             {/if}
         </div>
     {:else if game.phase === 'REVEAL'}
-        <div class="rounded-lg border bg-black p-6 shadow-sm">
+        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
             <h2 class="mb-2 text-xl font-bold">Answers</h2>
             <p class="mb-6 text-sm text-gray-600">
                 Question: <span class="font-semibold"
@@ -396,7 +396,7 @@
             <div class="space-y-3">
                 {#each game.shuffledAnswers as answer (answer.id)}
                     <div
-                        class="rounded-lg border bg-black px-6 py-4 text-center text-lg"
+                        class="rounded-lg border bg-white dark:bg-black px-6 py-4 text-center text-lg"
                     >
                         {answer.text}
                     </div>
@@ -409,7 +409,7 @@
             </p>
         </div>
     {:else if game.phase === 'GUESSING'}
-        <div class="rounded-lg border bg-black p-6 shadow-sm">
+        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
             <h2 class="mb-2 text-xl font-bold">
                 {isAsker() ? 'Guess the AI Answer' : 'Waiting for the guess...'}
             </h2>
@@ -420,14 +420,14 @@
             </p>
 
             {#if isAsker()}
-                <p class="mb-4 text-sm text-yellow-700">
+                <p class="mb-4 text-sm text-yellow-700 dark:text-yellow-400">
                     One of these answers was written by the AI. Pick which one
                     you think it is!
                 </p>
                 <div class="space-y-3">
                     {#each game.shuffledAnswers as answer (answer.id)}
                         <button
-                            class="w-full rounded-lg border px-6 py-4 text-left text-lg transition hover:border-blue-500 hover:bg-blue-950"
+                            class="w-full rounded-lg border px-6 py-4 text-left text-lg transition hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950"
                             onclick={() => game.guessAnswer(answer.id)}
                         >
                             {answer.text}
@@ -438,7 +438,7 @@
                 <div class="space-y-3 opacity-60">
                     {#each game.shuffledAnswers as answer (answer.id)}
                         <div
-                            class="rounded-lg border bg-black px-6 py-4 text-center text-lg"
+                            class="rounded-lg border bg-white dark:bg-black px-6 py-4 text-center text-lg"
                         >
                             {answer.text}
                         </div>
@@ -450,30 +450,23 @@
             {/if}
         </div>
     {:else if game.phase === 'ROUND_RESULT'}
-        <div class="rounded-lg border bg-black p-6 shadow-sm">
+        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
             <h2 class="mb-4 text-xl font-bold">Round Result</h2>
 
             <div class="mb-6 space-y-3">
                 {#each game.shuffledAnswers as answer (answer.id)}
                     <div
-                        class="rounded-lg border px-6 py-4 text-center text-lg"
-                        class:border-green-500={isAnswerAi(answer)}
-                        class:bg-green-950={isAnswerAi(answer)}
-                        class:border-yellow-400={answer.id ===
-                            game.chosenAnswerId && !isAnswerAi(answer)}
-                        class:bg-yellow-950={answer.id === game.chosenAnswerId &&
-                            !isAnswerAi(answer)}
-                        class:border-gray-700={!isAnswerAi(answer) &&
-                            answer.id !== game.chosenAnswerId}
-                        class:bg-gray-900={!isAnswerAi(answer) &&
-                            answer.id !== game.chosenAnswerId}
+                        class="rounded-lg border px-6 py-4 text-center text-lg {isAnswerAi(answer)
+                            ? 'border-green-500 bg-green-50 dark:bg-green-950'
+                            : answer.id === game.chosenAnswerId
+                              ? 'border-yellow-400 bg-yellow-50 dark:bg-yellow-950'
+                              : 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900'}"
                     >
                         <div>{answer.text}</div>
                         <div
-                            class="mt-1 text-xs font-semibold"
-                            class:text-green-400={isAnswerAi(answer)}
-                            class:text-yellow-400={answer.id ===
-                                game.chosenAnswerId && !isAnswerAi(answer)}
+                            class="mt-1 text-xs font-semibold {isAnswerAi(answer)
+                                ? 'text-green-700 dark:text-green-400'
+                                : 'text-yellow-700 dark:text-yellow-400'}"
                         >
                             {isAnswerAi(answer) ? 'AI Answer' : ''}
                             {answer.id === game.chosenAnswerId &&
@@ -485,16 +478,16 @@
                 {/each}
             </div>
 
-            <div class="mb-6 rounded-lg bg-black p-4 text-center">
+            <div class="mb-6 rounded-lg bg-white dark:bg-black p-4 text-center">
                 {#if game.guessResult === 'correct'}
-                    <p class="text-lg font-bold text-green-400">
+                    <p class="text-lg font-bold text-green-700 dark:text-green-400">
                         Correct! {getAskerName()} spotted the AI!
                     </p>
                     <p class="text-sm text-gray-600">
                         {getAskerName()} gets +1 point.
                     </p>
                 {:else if game.guessResult === 'wrong'}
-                    <p class="text-lg font-bold text-red-400">Wrong guess!</p>
+                    <p class="text-lg font-bold text-red-700 dark:text-red-400">Wrong guess!</p>
                     <p class="text-sm text-gray-600">
                         {getWinnerName()} gets +1 point.
                     </p>
@@ -506,9 +499,9 @@
                 <ul class="space-y-1">
                     {#each [...game.players].sort((a, b) => b.score - a.score) as p (p.id)}
                         <li
-                            class="flex justify-between rounded px-3 py-2"
-                            class:bg-yellow-950={p.score >= 5}
-                            class:bg-black={p.score < 5}
+                            class="flex justify-between rounded px-3 py-2 {p.score >= 5
+                                ? 'bg-yellow-100 dark:bg-yellow-950'
+                                : 'bg-white dark:bg-black'}"
                         >
                             <span
                                 >{p.name}
@@ -538,7 +531,7 @@
             {/if}
         </div>
     {:else if game.phase === 'GAME_OVER'}
-        <div class="rounded-lg border bg-black p-6 shadow-sm text-center">
+        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm text-center">
             <h2 class="mb-2 text-3xl font-bold text-yellow-600">Game Over!</h2>
             <p class="mb-6 text-lg text-gray-600">
                 {#each [...game.players].sort((a, b) => b.score - a.score) as p, i (p.id)}
@@ -553,9 +546,9 @@
             <ul class="mb-6 space-y-2 text-left">
                 {#each [...game.players].sort((a, b) => b.score - a.score) as p, i (p.id)}
                     <li
-                        class="flex items-center justify-between rounded px-4 py-3"
-                        class:bg-yellow-950={i === 0}
-                        class:bg-black={i > 0}
+                        class="flex items-center justify-between rounded px-4 py-3 {i === 0
+                            ? 'bg-yellow-100 dark:bg-yellow-950'
+                            : 'bg-white dark:bg-black'}"
                     >
                         <span class="font-medium">
                             {#if i === 0}1st
