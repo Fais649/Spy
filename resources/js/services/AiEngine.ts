@@ -26,15 +26,16 @@ export interface ModelInfo {
 }
 
 export const availableModels: ModelInfo[] = [
-    { id: 'gemma-3-1b-it', name: 'Gemma 3 1B (Google)', size: '859 MB' },
     { id: 'smollm2-360m-instruct', name: 'SmolLM2 360M', size: '369 MB' },
+    { id: 'gemma-3-1b-it', name: 'Gemma 3 1B (Google)', size: '859 MB' },
 ];
 
 class AIEngine {
     private generator: TextGenerationPipeline | null = null;
     private progressCallback: ProgressCallback | null = null;
     private _status: ModelLoadStatus = 'idle';
-    currentModelId: string = 'gemma-3-1b-it';
+    // The smaller model is the default: less to download on phones; Gemma stays selectable in the lobby.
+    currentModelId: string = 'smollm2-360m-instruct';
 
     // Base system instructions and few-shot examples to seed every session
     private readonly baseMessages: ChatMessage[] = [
