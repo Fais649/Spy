@@ -1,59 +1,69 @@
 <script lang="ts">
-    import RoomsTable from '@/components/RoomsTable.svelte';
-    import { Button } from '@/components/ui/button/index';
-    import * as Card from '@/components/ui/card/index';
-    import * as Field from '@/components/ui/field/index';
-    import Input from '@/components/ui/input/Input.svelte';
-    import { type Room } from '@/types/models';
-    import { Form } from '@inertiajs/svelte';
+    // Start: the eye, an empty table, a new room or a code.
+    import { page } from '@inertiajs/svelte';
+    import { onMount } from 'svelte';
+    import Icon from '@/spy/Icon.svelte';
+    import type { Matrix } from '@/spy/matrix';
+    import type { SeatView } from '@/spy/seats';
+    import Stage from '@/spy/Stage.svelte';
 
-    interface Props {
-        rooms: Room[];
+    const ALPHABET = /[^ACDEFGHJKLMNPQRTUVWXY34679]/;
+    const NOTES: Record<string, string> = {
+        'old-link': 'That link is from the old Spy. Rooms have codes now.',
+        'no-room': 'No room with that code.',
+    };
+
+    let matrix: Matrix | null = $state(null);
+    let code = $state('');
+    let form: HTMLFormElement;
+    const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
+    const notice = $derived(NOTES[(page.props as any).notice as string] ?? null);
+    const seats: SeatView[] = Array.from({ length: 6 }, (_, i) => ({ key: `e${i}`, state: 'empty', label: 'free seat' }));
+
+    $effect(() => {
+        matrix?.show('eye', { open: 1 });
+    });
+    onMount(() => {
+        document.title = 'Spy';
+    });
+
+    function typed(e: Event) {
+        const el = e.currentTarget as HTMLInputElement;
+        code = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        el.value = code;
+        matrix?.pulse(0, 1, 0.4);
     }
-
-    let { rooms = [] }: Props = $props();
-    let showRoom = $state(false);
+    function join() {
+        if (code.length === 4) window.location.href = `/rooms/${code}`;
+    }
 </script>
 
-<div class="px-16 py-12">
-    <div class="flex justify-between w-full py-4">
-        <h1 class="text-xl">Rooms</h1>
-        {#if !showRoom}
-            <Button class="ml-4" onclick={() => (showRoom = !showRoom)}
-                >New Room</Button
-            >
-        {/if}
+<main class="col">
+    <Stage {seats} spin bind:matrix />
+    <div class="panel">
+        <h1>Spy</h1>
+        <p class="line">One answer is not human.</p>
+        {#if notice}<p class="err" role="status">{notice}</p>{/if}
+        <form bind:this={form} method="post" action="/rooms">
+            <input type="hidden" name="_token" value={csrf} />
+            <button class="pill solid wide" type="submit"><Icon name="plus" />New room</button>
+        </form>
+        <div class="row">
+            <label class="field code wide">
+                <input
+                    maxlength="4"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    placeholder="code"
+                    aria-label="Room code"
+                    value={code}
+                    oninput={typed}
+                    onkeydown={(e) => e.key === 'Enter' && join()}
+                />
+                <button class="circ s solid" type="button" aria-label="Join room" title="Join room" disabled={code.length < 4} onclick={join}><Icon name="arrow" /></button>
+            </label>
+        </div>
+        {#if code.length === 4 && ALPHABET.test(code)}<p class="note">Codes never use 0 O 1 I 5 S 2 Z 8 B.</p>{/if}
     </div>
-
-    {#if showRoom}
-        <Form
-            disableWhileProcessing
-            resetOnSuccess
-            resetOnError
-            action="/rooms"
-            method="post"
-        >
-            <Card.Card class="p-4 my-4">
-                <Card.CardTitle>New Room</Card.CardTitle>
-                <Card.CardContent>
-                    <Field.Group>
-                        <Field.Field>
-                            <Field.Label>Name</Field.Label>
-                            <Input type="text" name="name">Name</Input>
-                        </Field.Field>
-
-                        <Field.Field orientation="horizontal">
-                            <Button
-                                variant="destroy"
-                                onclick={() => (showRoom = !showRoom)}
-                                >Cancel</Button
-                            >
-                            <Button type="submit">Create Room</Button>
-                        </Field.Field>
-                    </Field.Group>
-                </Card.CardContent>
-            </Card.Card>
-        </Form>
-    {/if}
-    <RoomsTable {rooms} />
-</div>
+</main>

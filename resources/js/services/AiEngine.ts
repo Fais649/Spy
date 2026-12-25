@@ -3,6 +3,8 @@ import { env, pipeline, TextGenerationChatOutput, TextGenerationOutput, TextGene
 env.allowRemoteModels = false;
 env.allowLocalModels = true;
 env.localModelPath = '/models/';
+// Without Cache Storage (some private modes) transformers.js refuses to load at all: load without caching instead.
+env.useBrowserCache = typeof caches !== 'undefined';
 
 export type ModelLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -33,6 +35,7 @@ export const availableModels: ModelInfo[] = [
 class AIEngine {
     private generator: TextGenerationPipeline | null = null;
     private progressCallback: ProgressCallback | null = null;
+    private loadToken = 0;
     private _status: ModelLoadStatus = 'idle';
     // The smaller model is the default: less to download on phones; Gemma stays selectable in the lobby.
     currentModelId: string = 'smollm2-360m-instruct';
@@ -75,29 +78,54 @@ class AIEngine {
         await this.initModel();
     }
 
+    /** Tests set localStorage.spyFakeAi = '1': no download, a stand-in answer. */
+    private get fake(): boolean {
+        try {
+            return localStorage.getItem('spyFakeAi') === '1';
+        } catch {
+            return false;
+        }
+    }
+
     async initModel(): Promise<void> {
         if (this._status === 'ready' || this._status === 'loading') return;
 
         this._status = 'loading';
+        const token = ++this.loadToken; // a model switch during a download makes the old one stale
+        if (this.fake) {
+            for (let i = 1; i <= 5; i++) {
+                await new Promise((r) => setTimeout(r, 250));
+                if (token !== this.loadToken) return;
+                this.emitProgress('loading', i / 5, 'stand-in model');
+            }
+            this._status = 'ready';
+            this.emitProgress('ready', 1, 'stand-in model ready');
+            return;
+        }
         this.emitProgress('loading', 0, `Loading ${this.currentModelId}...`);
 
         const device = await this.detectDevice();
 
         try {
-            this.generator = (await pipeline('text-generation', this.currentModelId, {
+            const generator = (await pipeline('text-generation', this.currentModelId, {
                 device,
                 dtype: 'q4',
                 progress_callback: (p: any) => {
                     if (p.status === 'download' || p.status === 'progress') {
-                        this.emitProgress('loading', p.progress ?? 0, `Downloading ${p.file ?? 'model'}...`);
+                        // transformers.js reports 0..100 per file; the game wants 0..1.
+                        const raw = Number(p.progress ?? 0);
+                        this.emitProgress('loading', Math.min(1, raw > 1 ? raw / 100 : raw), `Downloading ${p.file ?? 'model'}...`);
                     }
                 },
             })) as TextGenerationPipeline;
+            if (token !== this.loadToken) return;
+            this.generator = generator;
 
             this._status = 'ready';
             this.startNewSession();
             this.emitProgress('ready', 1, `${this.currentModelId} ready`);
         } catch (err) {
+            if (token !== this.loadToken) return;
             const msg = err instanceof Error ? err.message : 'Unknown error';
             this._status = 'error';
             this.emitProgress('error', 0, `Failed to load model: ${msg}`);
@@ -118,6 +146,11 @@ class AIEngine {
     }
 
     async generateAnswer(question: string): Promise<string> {
+        if (this.fake) {
+            await new Promise((r) => setTimeout(r, 1500));
+            const lines = ['owning eleven plants and naming none of them', 'my biggest weakness is reading terms and conditions', 'pretending to like jazz at dinner parties'];
+            return lines[question.length % lines.length];
+        }
         if (!this.generator) throw new Error('Model not loaded');
         const messages = [...this.history, { role: 'user', content: question }];
 

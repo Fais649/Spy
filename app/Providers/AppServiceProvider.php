@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Game\Guest;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\Auth;
@@ -57,8 +58,8 @@ class AppServiceProvider extends ServiceProvider
     protected function configureBroadcastingGuests(): void
     {
         Auth::viaRequest('guest', function ($request) {
-            $guestId = $request->header('X-Guest-ID')
-                ?? session('guest_id', 'guest_'.bin2hex(random_bytes(4)));
+            // Only a server-signed id (App\Game\Guest) counts; anything else gets a throwaway one.
+            $guestId = Guest::id($request) ?? 'guest_'.bin2hex(random_bytes(4));
 
             $displayName = $request->header('X-Display-Name') ?? $request->cookie('displayName', 'Guest');
 

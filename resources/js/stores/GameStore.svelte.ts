@@ -1,5 +1,10 @@
-import { ai, type ModelLoadProgress } from '@/services/AiEngine';
+import { ai, availableModels, type ModelLoadProgress } from '@/services/AiEngine';
+import { api, ApiError, setGuest, type RoundResult, type RoundState } from '@/services/api';
 import { rtc } from '@/services/WebRTCService';
+import { freePalette } from '@/spy/look';
+
+// The game between the browsers. Phases, timers and typing travel peer to peer (WebRTC); what must be trusted
+// (answers with their authors, guesses, points) lives on the server per round, see RoundController.
 
 export interface Player {
     id: string;
@@ -10,429 +15,432 @@ export interface Player {
 }
 
 export interface Answer {
-    id: string;
+    id: number;
     text: string;
     authorId: string;
 }
 
+export type Ruleset = 'one' | 'all';
 export type GamePhase = 'LOBBY' | 'QUESTION' | 'ANSWERING' | 'REVEAL' | 'GUESSING' | 'ROUND_RESULT' | 'GAME_OVER';
+export type GameEvent = { type: 'joined' | 'typing' | 'answered' | 'guessed' | 'left' | 'timeup' | 'closed' | 'question'; playerId?: string };
+
+export const ANSWER_SECONDS = 60;
+export const WIN_SCORE = 5;
+export const MIN_PLAYERS_ALL = 3;
 
 export class GameEngine {
     players = $state<Player[]>([]);
     phase = $state<GamePhase>('LOBBY');
     roomId = $state<number | string>('');
+    roomCode = $state('');
     askerId = $state<string | null>(null);
     currentQuestion = $state<string | null>(null);
-    roundTimer = $state<number>(60);
+    roundTimer = $state<number>(ANSWER_SECONDS);
     roundNumber = $state<number>(0);
     answers = $state<Answer[]>([]);
     shuffledAnswers = $state<Answer[]>([]);
-    chosenAnswerId = $state<string | null>(null);
-    winnerId = $state<string | null>(null);
-    aiAnswerId = $state<string | null>(null);
-    guessResult = $state<'correct' | 'wrong' | null>(null);
-    private receivedAcks = new Set<string>();
 
-    localPlayer = $state<Player>({
-        id: window.__GUEST_ID__ || 'usr_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36),
-        name: localStorage.getItem('displayName') || '',
-        isHost: false,
-        score: 0,
-        modelReady: false,
-    });
+    /** Chosen by the host for the whole room. */
+    settings = $state<{ model: string; ruleset: Ruleset }>({ model: ai.currentModelId, ruleset: 'one' });
+    /** Player id → palette index, given out by the host so no two orbs look alike. */
+    palettes = $state<Record<string, number>>({});
+
+    roundId = $state<number | null>(null);
+    roundRuleset = $state<Ruleset>('one');
+    fellBack = $state(false);
+    voted = $state<string[]>([]);
+    /** Who the server still expects a guess from (everyone guesses). */
+    voters = $state<string[]>([]);
+    myGuess = $state<number | null>(null);
+    result = $state<RoundResult | null>(null);
+    voteSecondsLeft = $state<number | null>(null);
+    voteSecondsTotal = $state<number>(45);
+    typing = $state<Record<string, number>>({});
+    departed = $state<Player[]>([]);
+    error = $state<string | null>(null);
+
+    localPlayer = $state<Player>({ id: '', name: localStorage.getItem('displayName') || '', isHost: false, score: 0, modelReady: false });
 
     modelLoadProgress = $state<number>(0);
     modelLoadMessage = $state<string>('');
     modelError = $state<string | null>(null);
 
+    private receivedAcks = new Set<string>();
     private timerInterval: ReturnType<typeof setInterval> | null = null;
+    private voteInterval: ReturnType<typeof setInterval> | null = null;
+    private lastTypingSent = 0;
+    private listeners = new Set<(e: GameEvent) => void>();
+    private settingsHeard = false;
 
-    initRoom(roomId: number | string, isCreator: boolean) {
-        this.roomId = roomId;
-        this.localPlayer.isHost = isCreator;
-        if (!this.players.some((p) => p.id === this.localPlayer.id)) {
-            this.players.push(this.localPlayer);
-        }
+    on(fn: (e: GameEvent) => void) {
+        this.listeners.add(fn);
+        return () => this.listeners.delete(fn);
+    }
+    private emit(e: GameEvent) {
+        this.listeners.forEach((fn) => fn(e));
     }
 
+    get gameRunning() {
+        return this.roundNumber > 0 && this.phase !== 'GAME_OVER';
+    }
+    get allPlayersReady(): boolean {
+        return this.players.length > 0 && this.players.every((p) => p.modelReady);
+    }
+    get isAsker() {
+        return this.localPlayer.id === this.askerId;
+    }
+    /** Whether I pick an answer this round. */
+    get iGuess() {
+        return this.roundRuleset === 'all' || this.isAsker;
+    }
+
+    initRoom(room: { id: number; code: string }, guest: { id: string; sig: string }) {
+        this.roomId = room.id;
+        this.roomCode = room.code;
+        this.localPlayer.id = guest.id;
+        setGuest(guest.id, guest.sig);
+        if (!this.players.some((p) => p.id === this.localPlayer.id)) this.players.push(this.localPlayer);
+    }
+
+    // ---------- the AI model ----------
     async startModelLoad(): Promise<void> {
-        console.log('[GameStore] startModelLoad, ai.status:', ai.status);
-        if (ai.status === 'ready') {
-            console.log('[GameStore] model already ready, setting localPlayer.modelReady');
-            this.localPlayer.modelReady = true;
-            this.modelLoadProgress = 1;
-            rtc.sendModelReady();
+        if (ai.status === 'ready' && ai.currentModelId === this.settings.model) {
+            this.markModelReady();
             return;
         }
-
-        if (ai.status === 'loading') {
-            console.log('[GameStore] model already loading, waiting');
-            return;
-        }
-
         ai.setProgressCallback((p: ModelLoadProgress) => {
             this.modelLoadProgress = p.progress;
             this.modelLoadMessage = p.message;
-            if (p.status === 'ready') {
-                console.log('[GameStore] model ready! Broadcasting MODEL_READY');
-                this.localPlayer.modelReady = true;
-                this.modelError = null;
-                rtc.sendModelReady();
-            } else if (p.status === 'error') {
-                console.error('[GameStore] model error:', p.message);
-                this.modelError = p.message;
-            }
+            if (p.status === 'ready') this.markModelReady();
+            else if (p.status === 'error') this.modelError = p.message;
         });
-
+        this.modelError = null;
         try {
-            console.log('[GameStore] calling ai.initModel()');
-            await ai.initModel();
-            console.log('[GameStore] ai.initModel() completed');
+            if (ai.currentModelId !== this.settings.model || ai.status === 'error') await ai.switchModel(this.settings.model);
+            else await ai.initModel();
         } catch (e) {
-            console.error('[GameStore] ai.initModel() threw:', e);
+            console.error('[GameStore] model load failed', e);
         }
     }
+    private markModelReady() {
+        this.localPlayer.modelReady = true;
+        this.modelLoadProgress = 1;
+        this.modelError = null;
+        rtc.sendModelReady();
+    }
+    /** Non-hosts wait for the host's model choice before they download (or 4 s, whichever first). */
+    waitForSettingsThenLoad() {
+        if (this.localPlayer.isHost) return void this.startModelLoad();
+        setTimeout(() => {
+            if (!this.settingsHeard) this.startModelLoad();
+        }, 4000);
+    }
+    private applySettings(s: { model: string; ruleset: Ruleset }) {
+        this.settingsHeard = true;
+        const modelChanged = s.model !== this.settings.model || !this.localPlayer.modelReady;
+        this.settings = { ...s };
+        if (modelChanged && availableModels.some((m) => m.id === s.model)) {
+            if (ai.currentModelId !== s.model || ai.status !== 'ready') {
+                this.localPlayer.modelReady = false;
+                rtc.broadcast('MODEL_LOADING', {});
+            }
+            this.startModelLoad();
+        }
+    }
+    setModel(id: string) {
+        if (!this.localPlayer.isHost || this.gameRunning) return;
+        this.applySettings({ ...this.settings, model: id });
+        rtc.broadcast('SETTINGS', this.settings);
+    }
+    setRuleset(r: Ruleset) {
+        if (!this.localPlayer.isHost || this.gameRunning) return;
+        this.settings = { ...this.settings, ruleset: r };
+        rtc.broadcast('SETTINGS', this.settings);
+    }
 
+    // ---------- players ----------
     addPlayer(player: Player) {
         if (!this.players.some((p) => p.id === player.id)) {
             this.players.push({ ...player });
+            this.emit({ type: 'joined', playerId: player.id });
         }
+        if (this.localPlayer.isHost) this.assignPalettes();
+    }
+    private assignPalettes() {
+        let changed = false;
+        for (const p of this.players) {
+            if (this.palettes[p.id] === undefined) {
+                this.palettes[p.id] = freePalette(this.players.map((q) => this.palettes[q.id]).filter((x) => x !== undefined));
+                changed = true;
+            }
+        }
+        if (changed) rtc.broadcast('PALETTES', $state.snapshot(this.palettes));
     }
 
     removePlayer(playerId: string) {
-        const wasHost = this.players.find((p) => p.id === playerId)?.isHost ?? false;
+        const leaving = this.players.find((p) => p.id === playerId);
+        if (!leaving) return;
         this.players = this.players.filter((p) => p.id !== playerId);
-
-        if (wasHost && this.players.length > 0) {
-            const modelReady = this.players.filter((p) => p.modelReady);
-            const nextHost = modelReady.length > 0 ? modelReady[0] : this.players[0];
-            nextHost.isHost = true;
-            if (nextHost.id === this.localPlayer.id) {
-                this.localPlayer.isHost = true;
-            }
+        if (this.roundNumber > 0) this.departed = [...this.departed, { ...leaving }];
+        if (leaving.isHost && this.players.length > 0) {
+            const ready = this.players.filter((p) => p.modelReady);
+            const next = ready.length > 0 ? ready[0] : this.players[0];
+            next.isHost = true;
+            if (next.id === this.localPlayer.id) this.localPlayer.isHost = true;
         }
+        if (this.roundId && !this.result && ['ANSWERING', 'REVEAL', 'GUESSING'].includes(this.phase)) {
+            api.absent(this.roundId, playerId).then((s) => this.applyState(s)).catch(() => {});
+        }
+        this.emit({ type: 'left', playerId });
+        if (this.phase === 'ANSWERING') this.checkAnswerCompletion();
     }
 
+    // ---------- rounds ----------
     private selectAsker() {
-        if (this.players.length === 0) {
-            this.askerId = null;
-            return;
-        }
-
-        const sortedPlayers = [...this.players].sort((a, b) => a.id.localeCompare(b.id));
-        const currentIndex = sortedPlayers.findIndex(p => p.id === this.askerId);
-        const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % sortedPlayers.length;
-
-        this.askerId = sortedPlayers[nextIndex].id;
+        if (this.players.length === 0) return void (this.askerId = null);
+        const sorted = [...this.players].sort((a, b) => a.id.localeCompare(b.id));
+        const i = sorted.findIndex((p) => p.id === this.askerId);
+        this.askerId = sorted[i === -1 ? 0 : (i + 1) % sorted.length].id;
     }
 
     private getAiGeneratorId(): string | null {
-        const modelReady = this.players.filter((p) => p.modelReady);
-        const nonAskers = modelReady.filter((p) => p.id !== this.askerId);
-        if (nonAskers.length > 0) {
-            nonAskers.sort((a, b) => a.id.localeCompare(b.id));
-            return nonAskers[0].id;
+        const ready = this.players.filter((p) => p.modelReady);
+        const others = ready.filter((p) => p.id !== this.askerId).sort((a, b) => a.id.localeCompare(b.id));
+        return others[0]?.id ?? ready[0]?.id ?? null;
+    }
+
+    private resetRound() {
+        this.answers = [];
+        this.shuffledAnswers = [];
+        this.currentQuestion = null;
+        this.roundId = null;
+        this.fellBack = false;
+        this.voted = [];
+        this.voters = [];
+        this.myGuess = null;
+        this.result = null;
+        this.voteSecondsLeft = null;
+        this.typing = {};
+        this.departed = [];
+        this.error = null;
+        this.stopVoteClock();
+    }
+
+    startGame() {
+        if (!this.localPlayer.isHost) return;
+        this.startNewRound();
+        rtc.broadcast('START_GAME', {});
+    }
+
+    startNewRound() {
+        this.roundNumber++;
+        this.resetRound();
+        this.selectAsker();
+        this.roundRuleset = this.settings.ruleset;
+        this.phase = 'QUESTION';
+    }
+
+    async submitQuestion(text: string) {
+        if (!text.trim() || !this.isAsker) return;
+        this.error = null;
+        try {
+            const r = await api.createRound(this.roomCode, text, this.settings.ruleset, this.players.map((p) => p.id));
+            this.roundId = r.round_id;
+            this.roundRuleset = r.ruleset;
+            this.fellBack = r.fell_back;
+        } catch (e) {
+            this.error = 'The round could not start. Try again.';
+            console.error(e);
+            return;
         }
-        if (modelReady.length > 0) {
-            return modelReady[0].id;
-        }
-        return null;
+        this.currentQuestion = text;
+        this.answers = [];
+        this.phase = 'ANSWERING';
+        rtc.broadcast('PREPARE_QUESTION', { question: text, roundId: this.roundId, ruleset: this.roundRuleset, fellBack: this.fellBack });
+        this.emit({ type: 'question', playerId: this.localPlayer.id });
+        this.generateAiAnswer(text);
+        if (this.players.length <= 1) this.startWithEndTime(Date.now() + ANSWER_SECONDS * 1000);
     }
 
     private async generateAiAnswer(question: string) {
-        if (this.localPlayer.id !== this.getAiGeneratorId()) return;
+        if (this.localPlayer.id !== this.getAiGeneratorId() || this.roundId === null) return;
+        const round = this.roundId;
+        let text: string;
         try {
-            const text = await ai.generateAnswer(question);
-            const id = crypto.randomUUID();
-            this.answers.push({ id, text, authorId: 'AI' });
-            this.aiAnswerId = id;
-            rtc.broadcast('AI_ANSWER', { id, text });
-            this.checkAnswerCompletion();
+            text = (await ai.generateAnswer(question)).trim().slice(0, 190) || '...';
         } catch (err) {
             console.error('[GameStore] generateAiAnswer failed:', err);
-            const id = crypto.randomUUID();
-            this.answers.push({ id, text: '(AI failed to answer)', authorId: 'AI' });
-            this.aiAnswerId = id;
-            rtc.broadcast('AI_ANSWER', { id, text: '(AI failed to answer)' });
-            this.checkAnswerCompletion();
+            text = 'honestly no idea';
+        }
+        try {
+            const { answer_id } = await api.answer(round, text, true);
+            if (round !== this.roundId) return;
+            this.pushAnswer({ id: answer_id, text, authorId: 'AI' });
+            rtc.broadcast('AI_ANSWER', { id: answer_id, text });
+        } catch (e) {
+            console.error('[GameStore] AI answer refused', e);
         }
     }
 
-    private startTimer(durationSeconds: number = 60) {
-        this.stopTimer();
-        const endTime = Date.now() + durationSeconds * 1000;
-        this.roundTimer = durationSeconds;
+    async submitAnswer(text: string) {
+        if (!text.trim() || this.roundId === null) return;
+        this.error = null;
+        try {
+            const { answer_id } = await api.answer(this.roundId, text);
+            this.pushAnswer({ id: answer_id, text, authorId: this.localPlayer.id });
+            rtc.broadcast('SUBMIT_ANSWER', { id: answer_id, text });
+            this.emit({ type: 'answered', playerId: this.localPlayer.id });
+        } catch (e) {
+            this.error = e instanceof ApiError && e.status === 409 ? 'Too late: the answers are closed.' : 'Your answer did not arrive. Try again.';
+        }
+    }
 
-        this.timerInterval = setInterval(() => {
-            const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-            this.roundTimer = remaining;
-            if (remaining <= 0) {
-                this.stopTimer();
-                this.endAnsweringPhase();
-            }
-        }, 250);
+    private pushAnswer(a: Answer) {
+        if (this.answers.some((x) => x.authorId === a.authorId)) return;
+        this.answers.push(a);
+        this.checkAnswerCompletion();
+    }
+
+    sendTyping() {
+        this.typing[this.localPlayer.id] = Date.now();
+        if (Date.now() - this.lastTypingSent < 1200) return;
+        this.lastTypingSent = Date.now();
+        rtc.broadcast('TYPING', {});
     }
 
     private startWithEndTime(endTime: number) {
         this.stopTimer();
-
         this.timerInterval = setInterval(() => {
             const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
             this.roundTimer = remaining;
-
             if (remaining <= 0) {
                 this.stopTimer();
+                this.emit({ type: 'timeup' });
                 this.endAnsweringPhase();
             }
         }, 250);
     }
+    private stopTimer() {
+        if (this.timerInterval) clearInterval(this.timerInterval);
+        this.timerInterval = null;
+    }
 
     private trackPeerReadyForTimer(senderId: string) {
         this.receivedAcks.add(senderId);
-        const expectedPeersCount = this.players.length - 1;
-        if (this.receivedAcks.size >= expectedPeersCount) {
+        if (this.receivedAcks.size >= this.players.length - 1) {
             this.receivedAcks.clear();
-            const duration = 60;
-            const endTime = Date.now() + duration * 1000;
+            const endTime = Date.now() + ANSWER_SECONDS * 1000;
             this.startWithEndTime(endTime);
             rtc.broadcast('START_TIMER', { endTime });
         }
     }
 
-
-    private stopTimer() {
-        if (this.timerInterval) {
-            clearInterval(this.timerInterval);
-            this.timerInterval = null;
-        }
+    private checkAnswerCompletion() {
+        const expected = this.players.filter((p) => p.id !== this.askerId).length + 1;
+        if (this.phase === 'ANSWERING' && this.answers.length >= expected) this.endAnsweringPhase();
     }
 
-    private checkAnswerCompletion() {
-        const humanCount = this.players.filter((p) => p.id !== this.askerId).length;
-        const expected = humanCount + 1;
-        if (this.answers.length >= expected && this.phase === 'ANSWERING') {
-            this.endAnsweringPhase();
-        }
+    private shuffle(list: Answer[]) {
+        return [...list].sort(() => Math.random() - 0.5);
     }
 
     private endAnsweringPhase() {
         if (this.phase !== 'ANSWERING') return;
         this.stopTimer();
-        this.shuffledAnswers = [...this.answers].sort(() => Math.random() - 0.5);
+        this.shuffledAnswers = this.shuffle(this.answers);
         this.phase = 'REVEAL';
-        rtc.broadcast('END_ANSWERING', { answers: this.answers });
+        rtc.broadcast('END_ANSWERING', { answers: $state.snapshot(this.answers) });
         setTimeout(() => {
             if (this.phase === 'REVEAL') {
-                this.phase = 'GUESSING';
                 rtc.broadcast('START_GUESSING', {});
+                this.beginGuessing();
             }
         }, 5000);
     }
 
-    private scheduleGuessing() {
-        setTimeout(() => {
-            if (this.phase === 'REVEAL') {
-                this.phase = 'GUESSING';
+    private async beginGuessing() {
+        if (this.phase !== 'REVEAL' || this.roundId === null) return;
+        this.phase = 'GUESSING';
+        this.voteSecondsTotal = this.roundRuleset === 'all' ? 45 : 600;
+        try {
+            this.applyState(await api.voting(this.roundId));
+        } catch (e) {
+            console.error(e);
+        }
+        this.startVoteClock();
+    }
+
+    private startVoteClock() {
+        this.stopVoteClock();
+        let polls = 0;
+        this.voteInterval = setInterval(() => {
+            if (this.voteSecondsLeft !== null) this.voteSecondsLeft = Math.max(0, this.voteSecondsLeft - 1);
+            polls++;
+            // Ask the server now and then (and once time is up), in case a broadcast got lost.
+            if (this.roundId !== null && (polls % 4 === 0 || this.voteSecondsLeft === 0)) {
+                api.state(this.roundId).then((s) => this.applyState(s)).catch(() => {});
             }
-        }, 5000);
+        }, 1000);
+    }
+    private stopVoteClock() {
+        if (this.voteInterval) clearInterval(this.voteInterval);
+        this.voteInterval = null;
     }
 
-    handlePeerMessage(payload: { type: string; data: any; senderId: string }) {
-        switch (payload.type) {
-            case 'SYNC_PLAYER':
-                this.addPlayer(payload.data);
-                break;
+    private applyState(s: RoundState) {
+        if (s.closed) return this.applyResult(s.result);
+        if (s.round_id !== this.roundId) return;
+        this.voted = Array.from(new Set([...this.voted, ...s.voted]));
+        this.voters = s.voters;
+        if (s.seconds_left !== null && s.seconds_left !== undefined) this.voteSecondsLeft = s.seconds_left;
+    }
 
-            case 'SYNC_STATE':
-                this.phase = payload.data.phase;
-                this.askerId = payload.data.askerId;
-                this.currentQuestion = payload.data.currentQuestion;
-                this.roundTimer = payload.data.roundTimer;
-                this.roundNumber = payload.data.roundNumber ?? this.roundNumber;
-                this.shuffledAnswers = payload.data.shuffledAnswers || [];
-                this.players = payload.data.players || [];
-                break;
+    /** May I pick this answer? Not my own, and only when I guess this round. */
+    canPick(a: Answer) {
+        return this.phase === 'GUESSING' && this.iGuess && this.myGuess === null && a.authorId !== this.localPlayer.id;
+    }
 
-            case 'MODEL_READY': {
-                const p = this.players.find((pl) => pl.id === payload.senderId);
-                if (p) p.modelReady = true;
-                break;
-            }
-
-            case 'START_GAME':
-                this.startNewRound();
-                break;
-
-            case 'PREPARE_QUESTION':
-                this.currentQuestion = payload.data.question;
-                this.answers = [];
-                this.shuffledAnswers = [];
-                this.chosenAnswerId = null;
-                this.winnerId = null;
-                this.guessResult = null;
-                this.aiAnswerId = null;
-                this.phase = 'ANSWERING';
-                this.generateAiAnswer(payload.data.question);
-                rtc.sendToPeer(payload.senderId, 'QUESTION_RECEIVED', {});
-                break;
-
-            case 'QUESTION_RECEIVED':
-                this.trackPeerReadyForTimer(payload.senderId);
-                break;
-
-            case 'START_TIMER':
-                this.startWithEndTime(payload.data.endTime);
-                break;
-
-
-            case 'SUBMIT_ANSWER':
-                if (!this.answers.some((a) => a.authorId === payload.senderId)) {
-                    this.answers.push({
-                        id: crypto.randomUUID(),
-                        text: payload.data.text,
-                        authorId: payload.senderId,
-                    });
-                    this.checkAnswerCompletion();
-                }
-                break;
-
-            case 'AI_ANSWER':
-                if (!this.answers.some((a) => a.authorId === 'AI')) {
-                    this.answers.push({
-                        id: payload.data.id,
-                        text: payload.data.text,
-                        authorId: 'AI',
-                    });
-                    this.aiAnswerId = payload.data.id;
-                    this.checkAnswerCompletion();
-                }
-                break;
-
-            case 'END_ANSWERING':
-                if (this.phase === 'ANSWERING') {
-                    this.stopTimer();
-                    this.answers = payload.data.answers || this.answers;
-                    this.shuffledAnswers = [...this.answers].sort(() => Math.random() - 0.5);
-                    this.phase = 'REVEAL';
-                    this.scheduleGuessing();
-                }
-                break;
-
-            case 'START_GUESSING':
-                if (this.phase === 'REVEAL') {
-                    this.phase = 'GUESSING';
-                }
-                break;
-
-            case 'GUESS':
-                this.chosenAnswerId = payload.data.chosenAnswerId;
-                this.resolveRound();
-                break;
-
-            case 'NEXT_ROUND':
-                this.startNewRound();
-                break;
-
-            case 'GAME_OVER':
-                this.phase = 'GAME_OVER';
-                break;
-
-            case 'NEW_GAME':
-                this.players.forEach((p) => { p.score = 0; });
-                this.localPlayer.score = 0;
-                this.roundNumber = 0;
-                this.phase = 'LOBBY';
-                this.currentQuestion = null;
-                this.answers = [];
-                this.shuffledAnswers = [];
-                this.chosenAnswerId = null;
-                this.winnerId = null;
-                this.guessResult = null;
-                this.aiAnswerId = null;
-                break;
+    async guess(answerId: number) {
+        const a = this.shuffledAnswers.find((x) => x.id === answerId);
+        if (!a || !this.canPick(a) || this.roundId === null) return;
+        this.myGuess = answerId;
+        this.error = null;
+        try {
+            this.applyState(await api.guess(this.roundId, answerId));
+            this.emit({ type: 'guessed', playerId: this.localPlayer.id });
+        } catch (e) {
+            this.myGuess = null;
+            const err = e instanceof ApiError ? e.body?.error : null;
+            this.error = err === 'own_answer' ? 'You cannot pick your own answer.' : 'Your guess did not arrive.';
+            if (e instanceof ApiError && e.status === 409) api.state(this.roundId).then((s) => this.applyState(s)).catch(() => {});
         }
     }
 
-    get allPlayersReady(): boolean {
-        return this.players.length > 0 && this.players.every((p) => p.modelReady);
+    onGuessMade(e: { round_id: number; voter_id: string }) {
+        if (e.round_id !== this.roundId || this.voted.includes(e.voter_id)) return;
+        this.voted = [...this.voted, e.voter_id];
+        this.emit({ type: 'guessed', playerId: e.voter_id });
     }
 
-    startNewRound() {
-        this.roundNumber++;
-        this.answers = [];
-        this.shuffledAnswers = [];
-        this.chosenAnswerId = null;
-        this.winnerId = null;
-        this.guessResult = null;
-        this.aiAnswerId = null;
-        this.currentQuestion = null;
-        this.selectAsker();
-        this.phase = 'QUESTION';
-    }
-
-    submitQuestion(text: string) {
-        if (!text.trim()) return;
-        this.currentQuestion = text;
-        this.answers = [];
-        this.shuffledAnswers = [];
-        this.chosenAnswerId = null;
-        this.winnerId = null;
-        this.guessResult = null;
-        this.aiAnswerId = null;
-        this.phase = 'ANSWERING';
-
-        rtc.broadcast('PREPARE_QUESTION', { question: text });
-        this.generateAiAnswer(text);
-
-        if (this.players.length <= 1) {
-            const endTime = Date.now() + 60 * 1000;
-            this.startWithEndTime(endTime);
+    applyResult(result: RoundResult) {
+        if (this.roundId !== null && result.round_id !== this.roundId) return;
+        if (this.result?.round_id === result.round_id) return;
+        this.stopVoteClock();
+        this.result = result;
+        this.roundId = result.round_id;
+        for (const [id, pts] of Object.entries(result.points)) {
+            const p = this.players.find((x) => x.id === id);
+            if (p) p.score += pts;
+            if (id === this.localPlayer.id && p !== this.localPlayer) this.localPlayer.score += pts;
         }
-    }
-
-    submitAnswer(text: string) {
-        if (!text.trim()) return;
-        this.answers.push({
-            id: crypto.randomUUID(),
-            text,
-            authorId: this.localPlayer.id,
-        });
-        rtc.broadcast('SUBMIT_ANSWER', { text });
-        this.checkAnswerCompletion();
-    }
-
-    guessAnswer(answerId: string) {
-        if (this.localPlayer.id !== this.askerId) return;
-        this.chosenAnswerId = answerId;
-        rtc.broadcast('GUESS', { chosenAnswerId: answerId });
-        this.resolveRound();
-    }
-
-    private resolveRound() {
-        const chosen = this.answers.find((a) => a.id === this.chosenAnswerId);
-        if (!chosen) {
-            this.phase = 'ROUND_RESULT';
-            return;
-        }
-
-        if (chosen.authorId === 'AI') {
-            this.winnerId = this.askerId;
-            this.guessResult = 'correct';
-            const asker = this.players.find((p) => p.id === this.askerId);
-            if (asker) asker.score++;
-        } else {
-            this.winnerId = chosen.authorId;
-            this.guessResult = 'wrong';
-            const player = this.players.find((p) => p.id === chosen.authorId);
-            if (player) player.score++;
-        }
-
+        this.voted = result.guesses.map((g) => g.voter_id);
         this.phase = 'ROUND_RESULT';
+        this.emit({ type: 'closed' });
     }
 
     advanceAfterResult() {
-        const hasWinner = this.players.some((p) => p.score >= 5);
-        if (hasWinner) {
+        if (!this.localPlayer.isHost) return;
+        if (this.players.some((p) => p.score >= WIN_SCORE)) {
             this.phase = 'GAME_OVER';
             rtc.broadcast('GAME_OVER', {});
         } else {
@@ -441,19 +449,111 @@ export class GameEngine {
         }
     }
 
-    newGame() {
-        this.players.forEach((p) => { p.score = 0; });
+    private resetGame() {
+        this.players.forEach((p) => (p.score = 0));
         this.localPlayer.score = 0;
         this.roundNumber = 0;
         this.phase = 'LOBBY';
-        this.currentQuestion = null;
-        this.answers = [];
-        this.shuffledAnswers = [];
-        this.chosenAnswerId = null;
-        this.winnerId = null;
-        this.guessResult = null;
-        this.aiAnswerId = null;
+        this.resetRound();
+    }
+    newGame() {
+        if (!this.localPlayer.isHost) return;
+        this.resetGame();
         rtc.broadcast('NEW_GAME', {});
+    }
+
+    // ---------- peer messages ----------
+    handlePeerMessage(payload: { type: string; data: any; senderId: string }) {
+        const d = payload.data ?? {};
+        switch (payload.type) {
+            case 'SYNC_PLAYER':
+                this.addPlayer(d);
+                break;
+            case 'SYNC_STATE': {
+                this.phase = d.phase;
+                this.askerId = d.askerId;
+                this.currentQuestion = d.currentQuestion;
+                this.roundNumber = d.roundNumber ?? this.roundNumber;
+                this.roundId = d.roundId ?? null;
+                this.roundRuleset = d.roundRuleset ?? 'one';
+                this.answers = d.answers || [];
+                this.shuffledAnswers = d.shuffledAnswers || [];
+                this.palettes = d.palettes || {};
+                const others = (d.players || []).filter((p: Player) => p.id !== this.localPlayer.id);
+                this.players = [this.localPlayer, ...others];
+                const mine = (d.players || []).find((p: Player) => p.id === this.localPlayer.id);
+                if (mine) this.localPlayer.score = mine.score;
+                if (d.settings) this.applySettings(d.settings);
+                break;
+            }
+            case 'SETTINGS':
+                this.applySettings(d);
+                break;
+            case 'PALETTES':
+                this.palettes = d;
+                break;
+            case 'MODEL_READY': {
+                const p = this.players.find((pl) => pl.id === payload.senderId);
+                if (p) p.modelReady = true;
+                break;
+            }
+            case 'MODEL_LOADING': {
+                const p = this.players.find((pl) => pl.id === payload.senderId);
+                if (p) p.modelReady = false;
+                break;
+            }
+            case 'START_GAME':
+            case 'NEXT_ROUND':
+                this.startNewRound();
+                break;
+            case 'PREPARE_QUESTION':
+                this.resetRound();
+                this.currentQuestion = d.question;
+                this.roundId = d.roundId;
+                this.roundRuleset = d.ruleset ?? 'one';
+                this.fellBack = !!d.fellBack;
+                this.askerId = payload.senderId;
+                this.phase = 'ANSWERING';
+                this.emit({ type: 'question', playerId: payload.senderId });
+                this.generateAiAnswer(d.question);
+                rtc.sendToPeer(payload.senderId, 'QUESTION_RECEIVED', {});
+                break;
+            case 'QUESTION_RECEIVED':
+                this.trackPeerReadyForTimer(payload.senderId);
+                break;
+            case 'START_TIMER':
+                this.startWithEndTime(d.endTime);
+                break;
+            case 'TYPING':
+                this.typing[payload.senderId] = Date.now();
+                this.emit({ type: 'typing', playerId: payload.senderId });
+                break;
+            case 'SUBMIT_ANSWER':
+                this.pushAnswer({ id: d.id, text: d.text, authorId: payload.senderId });
+                this.emit({ type: 'answered', playerId: payload.senderId });
+                break;
+            case 'AI_ANSWER':
+                this.pushAnswer({ id: d.id, text: d.text, authorId: 'AI' });
+                break;
+            case 'END_ANSWERING':
+                if (this.phase === 'ANSWERING') {
+                    this.stopTimer();
+                    this.answers = d.answers || this.answers;
+                    this.shuffledAnswers = this.shuffle(this.answers);
+                    this.phase = 'REVEAL';
+                    setTimeout(() => this.beginGuessing(), 5000);
+                }
+                break;
+            case 'START_GUESSING':
+                this.beginGuessing();
+                break;
+            case 'GAME_OVER':
+                this.phase = 'GAME_OVER';
+                break;
+            case 'NEW_GAME':
+                this.resetGame();
+                break;
+        }
     }
 
     getSnapshot() {
@@ -461,10 +561,14 @@ export class GameEngine {
             phase: this.phase,
             askerId: this.askerId,
             currentQuestion: this.currentQuestion,
-            roundTimer: this.roundTimer,
             roundNumber: this.roundNumber,
-            shuffledAnswers: this.shuffledAnswers,
+            roundId: this.roundId,
+            roundRuleset: this.roundRuleset,
+            answers: $state.snapshot(this.answers),
+            shuffledAnswers: $state.snapshot(this.shuffledAnswers),
             players: $state.snapshot(this.players),
+            settings: $state.snapshot(this.settings),
+            palettes: $state.snapshot(this.palettes),
         };
     }
 }

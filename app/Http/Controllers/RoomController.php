@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Game\Guest;
+use App\Game\RoomCode;
 use App\Models\Room;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -13,31 +13,39 @@ class RoomController extends Controller
 {
     public function index(): Response
     {
-        return Inertia::render('Welcome', [
-            'rooms' => Room::withCount('users')->get(),
-        ]);
+        return Inertia::render('Welcome');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(): RedirectResponse
     {
-        $request->merge([
-            'slug' => Str::slug($request->input('name')),
-        ]);
+        do {
+            $code = RoomCode::random();
+        } while (Room::where('code', $code)->orWhere('name', $code)->orWhere('slug', strtolower($code))->exists());
 
-        $validated = $request->validate([
-            'name' => 'required|string|max:32',
-            'slug' => 'required|string|unique:rooms,slug',
-        ]);
+        $room = Room::create(['name' => $code, 'slug' => strtolower($code), 'code' => $code]);
 
-        $room = Room::create($validated);
-
-        return redirect()->route('rooms.show', $room);
+        return redirect()->route('rooms.show', $room->code);
     }
 
-    public function show(Room $room): Response
+    /** A room by its code. Old links (by slug) and unknown codes go to the start page with a short note. */
+    public function show(string $key): Response|RedirectResponse
     {
-        return inertia('rooms/Show', [
-            'room' => $room,
+        $code = RoomCode::normalize($key);
+        $room = $code ? Room::where('code', $code)->first() : null;
+
+        if (! $room) {
+            // Not code-shaped (old links were slugs like "friday-night"), or a slug from before codes.
+            $old = $code === null || Room::where('slug', $key)->whereNull('code')->exists();
+
+            return redirect()->route('home')->with('notice', $old ? 'old-link' : 'no-room');
+        }
+        if ($key !== $room->code) {
+            return redirect()->route('rooms.show', $room->code);
+        }
+
+        return Inertia::render('rooms/Show', [
+            'room' => ['id' => $room->id, 'code' => $room->code],
+            'guest' => Guest::issue(),
         ]);
     }
 }

@@ -1,581 +1,477 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
-    import { game } from '@/stores/GameStore.svelte';
+    // A room: the matrix in the middle, the players' orbs around it, one panel under it per phase.
+    import { onDestroy, onMount } from 'svelte';
+    import { availableModels } from '@/services/AiEngine';
     import { rtc } from '@/services/WebRTCService';
-    import { ai, availableModels } from '@/services/AiEngine';
+    import Icon from '@/spy/Icon.svelte';
+    import { lookFor } from '@/spy/look';
+    import type { Matrix } from '@/spy/matrix';
+    import Orb, { type OrbState } from '@/spy/Orb.svelte';
+    import { SEAT_ANGLES, type SeatView } from '@/spy/seats';
+    import Stage from '@/spy/Stage.svelte';
+    import WordEntry from '@/spy/WordEntry.svelte';
+    import { game, MIN_PLAYERS_ALL, WIN_SCORE, type Answer, type Player } from '@/stores/GameStore.svelte';
 
-    let { room } = $props<{
-        room: { id: number; name: string };
-    }>();
+    let { room, guest }: { room: { id: number; code: string }; guest: { id: string; sig: string } } = $props();
 
-    let questionInput = $state('');
-    let answerInput = $state('');
-    let editingName = $state(false);
-    let nameInput = $state('');
     let joined = $state(false);
+    let nameInput = $state((localStorage.getItem('displayName') || '').trim());
+    let matrix: Matrix | null = $state(null);
+    let question = $state('');
+    let answer = $state('');
+    let selected = $state<number | null>(null);
+    let showScores = $state(false);
+    let copied = $state(false);
+    let now = $state(Date.now());
+    let seatMap = $state<Record<string, number>>({});
 
-    function setDisplayName(name: string) {
-        const trimmed = name.trim();
-        if (!trimmed) return;
-        localStorage.setItem('displayName', trimmed);
-        document.cookie = `displayName=${encodeURIComponent(trimmed)}; path=/; max-age=31536000`;
-        game.localPlayer.name = trimmed;
-        editingName = false;
+    const me = $derived(game.localPlayer);
+    const nameOf = (id: string | null | undefined, you = 'You') => (id === me.id ? you : (game.players.find((p) => p.id === id) ?? game.departed.find((p) => p.id === id))?.name ?? 'Someone');
+    const asker = $derived(game.players.find((p) => p.id === game.askerId) ?? game.departed.find((p) => p.id === game.askerId) ?? null);
+    const look = (id: string) => lookFor(id, game.palettes[id]);
+    const answered = (id: string) => game.answers.some((a) => a.authorId === id);
+    const isTyping = (id: string) => now - (game.typing[id] ?? 0) < 2200;
+    const myAnswer = $derived(game.answers.find((a) => a.authorId === me.id) ?? null);
+    const others = $derived(game.players.filter((p) => p.id !== game.askerId));
+    const result = $derived(game.result);
+    const found = $derived((result?.found ?? 0) > 0);
+    const maxScore = $derived(Math.max(0, ...game.players.map((p) => p.score)));
+    const winner = $derived([...game.players].sort((a, b) => b.score - a.score)[0] ?? null);
+    const readyCount = $derived(game.players.filter((p) => p.modelReady).length);
+    const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
+    const ordered = $derived.by(() => {
+        // The order this phone shows the answers in, with the server's authors once the round is closed.
+        const list = game.shuffledAnswers.length ? game.shuffledAnswers : game.answers;
+        if (!result) return list.map((a) => ({ ...a }));
+        const byId = new Map(result.answers.map((a) => [a.id, a]));
+        const known = list.filter((a) => byId.has(a.id)).map((a) => ({ id: a.id, text: byId.get(a.id)!.text, authorId: byId.get(a.id)!.author_id }));
+        const rest = result.answers.filter((a) => !list.some((x) => x.id === a.id)).map((a) => ({ id: a.id, text: a.text, authorId: a.author_id }));
+        return [...known, ...rest];
+    });
+    const askerGuess = $derived(result?.guesses.find((g) => g.voter_id === game.askerId)?.answer_id ?? null);
+    const scorerOne = $derived.by(() => {
+        if (!result || result.ruleset !== 'one' || askerGuess === null) return null;
+        const a = result.answers.find((x) => x.id === askerGuess);
+        return a ? (a.author_id === 'AI' ? game.askerId : a.author_id) : null;
+    });
+
+    // Seats stay with a player for the whole game: you at the bottom, the others where they first sat.
+    $effect(() => {
+        const ids = [...game.players, ...game.departed].map((p) => p.id);
+        const map = { ...seatMap };
+        let changed = false;
+        for (const id of ids) {
+            if (map[id] !== undefined) continue;
+            const used = Object.values(map);
+            const seat = id === me.id ? 0 : [1, 2, 3, 4, 5].find((s) => !used.includes(s));
+            if (seat !== undefined) {
+                map[id] = seat;
+                changed = true;
+            }
+        }
+        for (const id of Object.keys(map)) {
+            if (!ids.includes(id)) {
+                delete map[id];
+                changed = true;
+            }
+        }
+        if (changed) seatMap = map;
+    });
+    const angleOf = (id?: string) => SEAT_ANGLES[(id && seatMap[id]) || 0];
+
+    function orbState(p: Player): OrbState {
+        switch (game.phase) {
+            case 'LOBBY':
+                if (p.id === me.id && game.modelError) return 'error';
+                return p.modelReady ? 'idle' : 'loading';
+            case 'QUESTION':
+                return p.id === game.askerId && isTyping(p.id) ? 'typing' : 'idle';
+            case 'ANSWERING':
+                if (answered(p.id)) return 'done';
+                return isTyping(p.id) ? 'typing' : 'idle';
+            case 'GUESSING':
+                if (game.roundRuleset === 'one') return p.id === game.askerId ? 'thinking' : 'idle';
+                return game.voted.includes(p.id) ? 'done' : 'idle';
+            case 'ROUND_RESULT':
+                if (showScores) return p.score === maxScore && maxScore > 0 ? 'chosen' : 'idle';
+                return (result?.points[p.id] ?? 0) > 0 ? 'chosen' : 'idle';
+            default:
+                return 'idle';
+        }
+    }
+    const seats = $derived.by(() => {
+        const list: (SeatView | null)[] = Array.from({ length: 6 }, (_, i) => ({ key: `e${i}`, state: 'empty', label: 'free seat' }) as SeatView);
         if (!joined) {
-            joined = true;
-            game.initRoom(room.id, false);
-            rtc.joinSignalingChannel(room.id);
-            game.startModelLoad();
+            const l = lookFor(nameInput || '?', undefined);
+            list[0] = { key: 'me', colors: l.colors, seed: l.seed, state: 'idle', label: 'your orb', center: true };
+            return list;
+        }
+        for (const p of game.players) {
+            const i = seatMap[p.id];
+            if (i === undefined) continue;
+            const l = look(p.id);
+            const pts = result?.points[p.id] ?? 0;
+            let score = '';
+            if (game.phase === 'ROUND_RESULT') score = showScores ? String(p.score) : pts ? `+${pts}` : '';
+            if (game.phase === 'GAME_OVER') score = p.id === winner?.id ? '' : String(p.score);
+            const st = orbState(p);
+            list[i] = {
+                key: p.id,
+                name: p.name,
+                colors: l.colors,
+                seed: l.seed,
+                state: st,
+                progress: game.phase === 'LOBBY' && !p.modelReady ? (p.id === me.id ? game.modelLoadProgress : 0) : null,
+                badge: game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER' && p.id === game.askerId && game.roundNumber > 0 ? 'eye' : null,
+                score,
+                center: game.phase === 'GAME_OVER' && p.id === winner?.id,
+                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${st === 'loading' ? ', downloading the AI' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
+            };
+        }
+        for (const p of game.departed) {
+            const i = seatMap[p.id];
+            if (i === undefined || game.players.some((q) => q.id === p.id)) continue;
+            list[i] = { key: p.id, name: p.name, state: 'out', label: `${p.name} left` };
+        }
+        return list;
+    });
+    const stageSize = $derived.by(() => {
+        if (!joined || game.phase === 'LOBBY' || game.phase === 'GAME_OVER' || (game.phase === 'ROUND_RESULT' && showScores)) return '' as const;
+        if (game.phase === 'QUESTION' || game.phase === 'ANSWERING') return 'mid' as const;
+        return 'small' as const;
+    });
+
+    // ---------- the matrix follows the game ----------
+    const matrixKey = $derived.by(() => {
+        if (!joined) return 'scan';
+        if (game.phase === 'ROUND_RESULT') return showScores ? 'scores' : found ? 'lock' : 'away';
+        return game.phase;
+    });
+    $effect(() => {
+        const m = matrix;
+        if (!m) return;
+        switch (matrixKey) {
+            case 'scan':
+                m.show('scan');
+                break;
+            case 'LOBBY':
+                m.show('text', { text: room.code, ring: 0 });
+                break;
+            case 'QUESTION':
+                m.show('text', { text: '?', breathe: true });
+                break;
+            case 'ANSWERING':
+                m.show('timer', { text: String(game.roundTimer), frac: game.roundTimer / 60 });
+                break;
+            case 'REVEAL':
+            case 'GUESSING':
+                m.show('eye', { open: 1 });
+                break;
+            case 'lock':
+                m.show('lock');
+                m.flash();
+                break;
+            case 'away':
+                m.show('eye', { open: 1 });
+                m.gaze(innerWidth, 0);
+                m.scatter(true);
+                setTimeout(() => m.scatter(false), 1400);
+                break;
+            case 'scores':
+                m.gaze(null);
+                m.show('text', { text: String(maxScore), ring: maxScore / WIN_SCORE });
+                break;
+            case 'GAME_OVER':
+                m.show('text', { text: ' ', ring: 1 });
+                m.flash();
+                break;
+        }
+    });
+    $effect(() => {
+        if (matrixKey === 'LOBBY') matrix?.set({ ring: readyCount / 6 });
+    });
+    $effect(() => {
+        if (matrixKey === 'ANSWERING') matrix?.set({ text: String(game.roundTimer), frac: game.roundTimer / 60 });
+    });
+    $effect(() => {
+        if (matrixKey === 'GUESSING' && game.roundRuleset === 'all' && game.voteSecondsLeft !== null) matrix?.set({ clock: game.voteSecondsLeft / game.voteSecondsTotal });
+    });
+    $effect(() => {
+        if (game.phase !== 'ROUND_RESULT') showScores = false;
+        if (game.phase !== 'GUESSING') selected = null;
+        if (game.phase === 'QUESTION') {
+            question = '';
+            answer = '';
+        }
+    });
+    function lookAt(e: Event) {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        matrix?.gaze(r.left + r.width / 2, r.top + r.height / 2);
+    }
+
+    // ---------- joining and leaving ----------
+    function enter() {
+        const name = nameInput.trim().slice(0, 16);
+        if (!name) return;
+        localStorage.setItem('displayName', name);
+        document.cookie = `displayName=${encodeURIComponent(name)}; path=/; max-age=31536000`;
+        game.localPlayer.name = name;
+        game.initRoom(room, guest);
+        rtc.joinSignalingChannel(room.id);
+        joined = true;
+    }
+    function leave() {
+        window.location.href = '/';
+    }
+    async function share() {
+        const url = `${location.origin}/rooms/${room.code}`;
+        try {
+            if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Spy', url });
+            else await navigator.clipboard.writeText(url);
+            copied = true;
+            matrix?.flash();
+            setTimeout(() => (copied = false), 1500);
+        } catch {
+            /* closed the share sheet */
         }
     }
 
-    function openNameEditor() {
-        nameInput = game.localPlayer.name;
-        editingName = true;
-    }
-
+    let off: (() => void) | undefined;
+    let clock: ReturnType<typeof setInterval>;
     onMount(() => {
-        const saved = localStorage.getItem('displayName');
-        if (saved && saved.trim()) {
-            nameInput = saved;
-            setDisplayName(saved);
-        } else {
-            editingName = true;
-            nameInput = '';
-        }
+        document.title = `Spy · ${room.code}`;
+        if (nameInput) enter();
+        off = game.on((e) => {
+            const m = matrix;
+            if (!m) return;
+            if (e.type === 'joined') m.pulseAngle(angleOf(e.playerId), 1);
+            if (e.type === 'typing') m.pulseAngle(angleOf(e.playerId), 0.3);
+            if (e.type === 'answered' || e.type === 'guessed') m.pulseAngle(angleOf(e.playerId), 1);
+            if (e.type === 'left') m.pulse(0, 0, 1);
+            if (e.type === 'timeup') m.flash();
+        });
+        clock = setInterval(() => (now = Date.now()), 500);
     });
-
     onDestroy(() => {
-        rtc.leaveRoom(room.id);
+        off?.();
+        clearInterval(clock);
+        if (joined) rtc.leaveRoom(room.id);
     });
 
-    function wordCount(text: string): number {
-        return text.trim() ? text.trim().split(/\s+/).length : 0;
-    }
-
-    function validWordCount(text: string): boolean {
-        const n = wordCount(text);
-        return n >= 5 && n <= 10;
-    }
-
-    function submitQuestion() {
-        if (!validWordCount(questionInput)) return;
-        game.submitQuestion(questionInput.trim());
-        questionInput = '';
-    }
-
-    function submitAnswer() {
-        if (!validWordCount(answerInput)) return;
-        game.submitAnswer(answerInput.trim());
-        answerInput = '';
-    }
-
-    function isAsker(): boolean {
-        return game.localPlayer.id === game.askerId;
-    }
-
-    function isHost(): boolean {
-        return game.localPlayer.isHost;
-    }
-
-    function getAskerName(): string {
-        const asker = game.players.find((p) => p.id === game.askerId);
-        return asker?.name ?? 'Unknown';
-    }
-
-    function getWinnerName(): string {
-        const w = game.players.find((p) => p.id === game.winnerId);
-        return w?.name ?? 'Unknown';
-    }
-
-    function isAnswerAi(a: { authorId: string }): boolean {
-        return a.authorId === 'AI';
-    }
-
-    function modelLoading(): boolean {
-        return !game.localPlayer.modelReady && game.modelLoadProgress < 1;
-    }
+    const status = $derived.by(() => {
+        if (!joined) return 'Type your name.';
+        switch (game.phase) {
+            case 'LOBBY':
+                return `Room ${room.code.split('').join(' ')}. ${readyCount} of ${game.players.length} ready.`;
+            case 'QUESTION':
+                return game.isAsker ? 'You ask. Write a question of 5 to 10 words.' : `${asker?.name ?? 'Someone'} asks a question.`;
+            case 'ANSWERING':
+                return game.roundTimer === 10 ? '10 seconds left' : `Question: ${game.currentQuestion}`;
+            case 'REVEAL':
+                return 'One of these answers is the AI.';
+            case 'GUESSING':
+                return game.iGuess ? 'Which answer is the AI? Pick one, then press the eye.' : `${asker?.name ?? 'The asker'} is choosing.`;
+            case 'ROUND_RESULT':
+                return found ? 'Found.' : 'Got away.';
+            case 'GAME_OVER':
+                return `${winner?.name ?? ''} wins.`;
+        }
+        return '';
+    });
 </script>
 
-{#if editingName}
-    <div
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-    >
-        <div class="w-full max-w-md rounded-lg bg-white dark:bg-black p-8 shadow-xl">
-            <h2 class="mb-2 text-xl font-bold">
-                {joined ? 'Edit Your Name' : 'Enter Your Name'}
-            </h2>
-            <p class="mb-4 text-sm text-gray-600">
-                {joined
-                    ? 'Your name will be updated for other players.'
-                    : 'Choose a display name before joining the room.'}
-            </p>
-            <form
-                class="flex flex-col gap-4"
-                onsubmit={(e) => {
-                    e.preventDefault();
-                    setDisplayName(nameInput);
-                }}
-            >
-                <input
-                    type="text"
-                    bind:value={nameInput}
-                    placeholder="Your display name"
-                    maxlength={24}
-                    class="w-full rounded border px-4 py-3 text-lg focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                    type="submit"
-                    disabled={!nameInput.trim()}
-                    class="w-full rounded bg-blue-600 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                    {joined ? 'Save' : 'Join Room'}
-                </button>
-            </form>
-        </div>
-    </div>
-{/if}
-
-<!-- Model loading overlay -->
-{#if joined && modelLoading() && game.phase === 'LOBBY'}
-    <div
-        class="fixed inset-0 z-40 flex items-center justify-center bg-black/60"
-    >
-        <div
-            class="w-full max-w-md rounded-lg bg-white dark:bg-black p-8 text-center shadow-xl"
-        >
-            <h2 class="mb-2 text-xl font-bold">Loading AI Model</h2>
-            <p class="mb-6 text-sm text-gray-600">
-                The game AI is being loaded on your device.
-                <br />This happens once, then stays cached.
-            </p>
-            <div class="mb-2 h-4 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-black">
-                <div
-                    class="h-full rounded-full bg-blue-600 transition-all duration-300"
-                    style="width: {Math.round(game.modelLoadProgress * 100)}%"
-                ></div>
-            </div>
-            <p class="text-sm font-mono text-gray-500">
-                {Math.round(game.modelLoadProgress * 100)}% &mdash; {game.modelLoadMessage}
-            </p>
-            {#if game.modelError}
-                <div class="mt-4 rounded bg-red-50 p-3 text-sm text-red-700">
-                    {game.modelError}
+{#snippet answerPills(interactive: boolean)}
+    <ul class="answers">
+        {#each ordered as a, i (a.id)}
+            {@const own = a.authorId === me.id}
+            <li style="display:contents">
+                {#if interactive}
                     <button
-                        class="ml-2 font-semibold underline"
-                        onclick={() => game.startModelLoad()}>Retry</button
+                        class="ans"
+                        class:own
+                        style="animation:none"
+                        aria-pressed={(game.myGuess ?? selected) === a.id}
+                        aria-label={own ? `${a.text} (your answer)` : a.text}
+                        disabled={!game.canPick(a) && game.myGuess !== a.id}
+                        onclick={(e) => {
+                            selected = a.id;
+                            lookAt(e);
+                            matrix?.set({ pupil: 0.16 });
+                        }}>{a.text}</button
+                    >
+                {:else}
+                    <span class="ans" class:mine={own} style="animation-delay:{i * 0.22}s">{a.text}</span>
+                {/if}
+            </li>
+        {/each}
+    </ul>
+{/snippet}
+
+{#snippet countDots(ids: string[], done: string[])}
+    <div class="count" role="img" aria-label="{done.filter((d) => ids.includes(d)).length} of {ids.length} done">
+        {#each ids as id (id)}<i class:on={done.includes(id)}></i>{/each}
+    </div>
+{/snippet}
+
+<main class="col">
+    <Stage {seats} size={stageSize} scored={game.phase === 'ROUND_RESULT'} bind:matrix />
+    <div class="panel">
+        {#if !joined}
+            <p class="line">Your name</p>
+            <label class="field" style="max-width:300px">
+                <input
+                    maxlength="16"
+                    placeholder="name"
+                    aria-label="Your name"
+                    autocomplete="nickname"
+                    bind:value={nameInput}
+                    oninput={() => matrix?.pulse(0, 0, 0.5)}
+                    onkeydown={(e) => e.key === 'Enter' && enter()}
+                />
+                <button class="circ s solid" type="button" aria-label="Enter the room" title="Enter the room" disabled={!nameInput.trim()} onclick={enter}><Icon name="arrow" /></button>
+            </label>
+        {:else if game.phase === 'LOBBY'}
+            <button class="pill codepill" type="button" onclick={share} aria-label="Share invite link for room {room.code.split('').join(' ')}" title="Share invite link">
+                <Icon name={copied ? 'check' : 'share'} />{room.code}
+            </button>
+            <div class="grp">
+                <div class="seg" role="group" aria-label="AI model, chosen by the host" aria-disabled={!me.isHost}>
+                    {#each availableModels as m, i (m.id)}
+                        <button
+                            type="button"
+                            aria-pressed={game.settings.model === m.id}
+                            aria-label="{i === 0 ? 'Small' : 'Large'} AI model, {m.name}, {m.size} download"
+                            title={m.name}
+                            disabled={!me.isHost}
+                            onclick={() => game.setModel(m.id)}><Icon dots={i === 0 ? 2 : 3} /><span class="mb">{m.size.replace(' MB', '')}</span>MB</button
+                        >
+                    {/each}
+                </div>
+                <div class="seg" role="group" aria-label="Who guesses, chosen by the host" aria-disabled={!me.isHost}>
+                    <button type="button" aria-pressed={game.settings.ruleset === 'one'} aria-label="One guesses: the asker picks the AI's answer" title="One guesses" disabled={!me.isHost} onclick={() => game.setRuleset('one')}><Icon name="eye" /></button>
+                    <button
+                        type="button"
+                        aria-pressed={game.settings.ruleset === 'all'}
+                        aria-label="Everyone guesses: all players pick the AI's answer{canAll ? '' : ', needs 3 players'}"
+                        title="Everyone guesses"
+                        disabled={!me.isHost || !canAll}
+                        onclick={() => game.setRuleset('all')}><Icon name="eyes" /></button
                     >
                 </div>
-            {/if}
-        </div>
-    </div>
-{/if}
-
-<div class="mx-auto max-w-4xl p-6">
-    <header class="mb-6 flex items-center justify-between border-b pb-4">
-        <div>
-            <h1 class="text-2xl font-bold">{room.name}</h1>
-            <p class="text-sm text-gray-500">
-                Playing as
-                <button
-                    class="font-semibold text-blue-600 underline hover:text-blue-800"
-                    onclick={openNameEditor}
-                >
-                    {game.localPlayer.name || 'set name'}
-                </button>
-                {#if game.roundNumber > 0}
-                    &middot; Round {game.roundNumber}
-                {/if}
-            </p>
-        </div>
-        <div
-            class="rounded-full bg-blue-100 px-4 py-1 text-sm font-semibold text-blue-800"
-        >
-            Phase: {game.phase}
-        </div>
-    </header>
-
-    {#if game.phase === 'LOBBY'}
-        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
-            <h2 class="mb-4 text-lg font-semibold">
-                Players ({game.players.length}/6)
-            </h2>
-            <ul class="mb-6 space-y-2">
-                {#each game.players as p (p.id)}
-                    <li
-                        class="flex items-center justify-between rounded bg-white dark:bg-black p-3"
-                    >
-                        <span class="flex items-center gap-2 font-medium">
-                            {p.name}
-                            {p.id === game.localPlayer.id ? '(You)' : ''}
-                            {#if !p.modelReady}
-                                <span
-                                    class="inline-block h-2 w-2 animate-pulse rounded-full bg-yellow-400"
-                                    title="Loading AI model..."
-                                ></span>
-                            {:else}
-                                <span
-                                    class="inline-block h-2 w-2 rounded-full bg-green-500"
-                                    title="AI model ready"
-                                ></span>
-                            {/if}
-                        </span>
-                        <div class="flex items-center space-x-2">
-                            {#if p.isHost}
-                                <span
-                                    class="rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800"
-                                    >Host</span
-                                >
-                            {/if}
-                            <span class="text-sm text-gray-600"
-                                >{p.score} pts</span
-                            >
-                        </div>
-                    </li>
-                {/each}
-            </ul>
-
-            <div class="mb-6">
-                <label class="block mb-2 text-sm font-medium text-gray-400">AI Model</label>
-                <select
-                    class="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-black dark:border-gray-700 dark:bg-black dark:text-white"
-                    value={ai.currentModelId}
-                    onchange={(e) => {
-                        const val = (e.target as HTMLSelectElement).value;
-                        ai.switchModel(val);
-                        game.startModelLoad();
-                    }}
-                >
-                    {#each availableModels as m}
-                        <option value={m.id}>{m.name} ({m.size})</option>
-                    {/each}
-                </select>
+                <p class="note">
+                    {#if game.settings.ruleset === 'all' && !canAll}Everyone guesses needs 3 players.
+                    {:else if game.settings.ruleset === 'all'}Everyone picks the AI's answer.
+                    {:else}The asker picks the AI's answer.{/if}
+                </p>
             </div>
-
-            {#if game.localPlayer.isHost}
-                {#if game.allPlayersReady}
-                    <button
-                        class="w-full rounded bg-green-600 py-3 font-semibold text-white hover:bg-green-700"
-                        onclick={() => {
-                            game.startNewRound();
-                            rtc.broadcast('START_GAME', {});
-                        }}
-                    >
-                        Start Game
+            {#if game.modelError}<p class="err">Download failed. Try again.</p>{/if}
+            <div class="row">
+                <button class="circ s" type="button" aria-label="Leave room" title="Leave room" onclick={leave}><Icon name="leave" /></button>
+                {#if game.modelError}
+                    <button class="circ l solid" type="button" aria-label="Try the download again" title="Try again" onclick={() => game.startModelLoad()}><Icon name="retry" /></button>
+                {:else if me.isHost}
+                    {@const ok = game.allPlayersReady && game.players.length >= 2}
+                    <button class="circ l solid" type="button" disabled={!ok} aria-label={ok ? 'Start the round' : `Start the round (waiting, ${readyCount} of ${game.players.length} ready)`} title="Start the round" onclick={() => game.startGame()}>
+                        <Icon name="play" />
+                        <svg class="wait" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 - (readyCount / Math.max(game.players.length, 2)) * 100} /></svg>
                     </button>
                 {:else}
-                    <p class="text-center text-sm text-yellow-400">
-                        Waiting for all players to load the AI model...
-                    </p>
+                    <span class="circ l" role="img" aria-label="Waiting for the host to start" title="Waiting for the host"><Icon name="wait" /></span>
                 {/if}
+                <span style="width:44px" aria-hidden="true"></span>
+            </div>
+            <p class="line">{game.players.length < 2 ? 'Share the code to invite players.' : me.isHost ? 'Start when all are ready.' : 'The host starts.'}</p>
+        {:else if game.phase === 'QUESTION'}
+            {#if game.isAsker}
+                <p class="line">Ask the room.</p>
+                <WordEntry placeholder="Your question, 5 to 10 words" label="Send question" bind:value={question} ontype={() => game.sendTyping()} onsend={(t) => game.submitQuestion(t)} />
             {:else}
-                <p class="text-center text-sm text-gray-500">
-                    {#if game.allPlayersReady}
-                        Waiting for host to start the game...
+                <p class="line">{asker?.name ?? 'Someone'} asks a question.</p>
+            {/if}
+            {#if game.settings.ruleset === 'all' && !canAll}<p class="note">Two players: only the asker guesses this round.</p>{/if}
+        {:else if game.phase === 'ANSWERING'}
+            <p class="q">{game.currentQuestion}</p>
+            {#if game.isAsker}
+                <p class="line">Everyone answers. So does the AI.</p>
+                {@render countDots(others.map((p) => p.id), game.answers.map((a) => a.authorId))}
+            {:else if myAnswer}
+                <p class="quote">{myAnswer.text}</p>
+                {@render countDots(others.map((p) => p.id), game.answers.map((a) => a.authorId))}
+            {:else}
+                <WordEntry placeholder="Your answer, 5 to 10 words" label="Send answer" bind:value={answer} ontype={() => game.sendTyping()} onsend={(t) => game.submitAnswer(t)} />
+            {/if}
+            {#if game.fellBack}<p class="note">Two players: only the asker guesses this round.</p>{/if}
+        {:else if game.phase === 'REVEAL'}
+            <p class="line">One of these is the AI.</p>
+            {@render answerPills(false)}
+        {:else if game.phase === 'GUESSING'}
+            {#if game.iGuess}
+                <p class="line">{game.myGuess !== null ? 'Waiting for the others.' : 'Which one is the AI?'}</p>
+                {@render answerPills(true)}
+                {#if game.myGuess === null}
+                    <button class="circ l solid" type="button" aria-label="This one is the AI" title="This one is the AI" disabled={selected === null} onclick={() => selected !== null && game.guess(selected)}><Icon name="eye" /></button>
+                {/if}
+                {#if game.roundRuleset === 'all'}{@render countDots(game.voters.length ? game.voters : game.players.map((p) => p.id), game.voted)}{/if}
+            {:else}
+                <p class="line">{asker?.name ?? 'The asker'} is choosing.</p>
+                {@render answerPills(false)}
+            {/if}
+        {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
+            <div class="grp">
+                <h2>{found ? 'Found.' : 'Got away.'}</h2>
+                <p class="line">
+                    {#if result.ruleset === 'all'}
+                        {result.found} of {result.voters.length} found the AI.
+                    {:else if askerGuess === null}
+                        No guess this round.
+                    {:else if found}
+                        {game.askerId === me.id ? 'You' : (asker?.name ?? 'The asker')} found the AI.
                     {:else}
-                        Waiting for all players to load the AI model...
+                        {nameOf(game.askerId)} picked {nameOf(scorerOne, 'you')}. {scorerOne === me.id ? 'You score' : `${nameOf(scorerOne)} scores`}.
                     {/if}
                 </p>
-            {/if}
-        </div>
-    {:else if game.phase === 'QUESTION'}
-        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
-            {#if isAsker()}
-                <h2 class="mb-2 text-lg font-semibold">Write a Question</h2>
-                <p class="mb-1 text-sm text-gray-600">
-                    Write a question for the other players and the AI to answer
-                    (5–10 words).
-                </p>
-                <div class="relative mb-4">
-                    <input
-                        type="text"
-                        bind:value={questionInput}
-                        placeholder="e.g. What is the worst advice you could give?"
-                        class="w-full rounded border px-4 py-3 text-lg focus:border-blue-500 focus:outline-none"
-                    />
-                    <span
-                        class="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-mono"
-                        class:text-green-600={validWordCount(questionInput)}
-                        class:text-red-500={!validWordCount(questionInput) &&
-                            wordCount(questionInput) > 0}
-                    >
-                        {wordCount(questionInput)}/10
-                    </span>
-                </div>
-                <button
-                    class="w-full rounded bg-blue-600 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                    disabled={!validWordCount(questionInput)}
-                    onclick={submitQuestion}
-                >
-                    Submit Question
-                </button>
-            {:else}
-                <div class="py-12 text-center">
-                    <p class="text-lg font-medium">
-                        {getAskerName()} is writing a question...
-                    </p>
-                    <p class="mt-2 text-sm text-gray-500">
-                        Answers and the AI will follow.
-                    </p>
-                </div>
-            {/if}
-        </div>
-    {:else if game.phase === 'ANSWERING'}
-        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
-            <div class="mb-4 flex items-center justify-between border-b pb-3">
-                <div>
-                    <h2 class="text-xl font-bold">{game.currentQuestion}</h2>
-                    <p class="text-sm text-gray-500">
-                        — asked by {getAskerName()}
-                    </p>
-                </div>
-                <span
-                    class="font-mono text-lg font-bold"
-                    class:text-red-600={game.roundTimer <= 10}
-                    class:text-gray-700={game.roundTimer > 10}
-                >
-                    {game.roundTimer}s
-                </span>
             </div>
-
-            {#if isAsker()}
-                <div class="py-12 text-center">
-                    <p class="text-lg text-gray-600">
-                        Players and the AI are writing answers...
-                    </p>
-                    <p class="mt-2 text-sm text-gray-400">
-                        {game.answers.length} answer{game.answers.length !== 1
-                            ? 's'
-                            : ''} received
-                    </p>
-                </div>
-            {:else if game.answers.some((a) => a.authorId === game.localPlayer.id)}
-                <div class="py-12 text-center text-green-600">
-                    <p class="text-lg font-semibold">Answer submitted!</p>
-                    <p class="text-sm text-gray-500">
-                        Waiting for others to finish...
-                    </p>
-                </div>
-            {:else}
-                <p class="mb-2 text-sm text-gray-600">
-                    Your answer (5–10 words):
-                </p>
-                <div class="relative mb-4">
-                    <input
-                        type="text"
-                        bind:value={answerInput}
-                        placeholder="Type your answer..."
-                        class="w-full rounded border px-4 py-3 text-lg focus:border-blue-500 focus:outline-none"
-                    />
-                    <span
-                        class="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-mono"
-                        class:text-green-600={validWordCount(answerInput)}
-                        class:text-red-500={!validWordCount(answerInput) &&
-                            wordCount(answerInput) > 0}
-                    >
-                        {wordCount(answerInput)}/10
-                    </span>
-                </div>
-                <button
-                    class="w-full rounded bg-green-600 py-3 font-semibold text-white hover:bg-green-700 disabled:opacity-50"
-                    disabled={!validWordCount(answerInput)}
-                    onclick={submitAnswer}
-                >
-                    Submit Answer
-                </button>
-            {/if}
-        </div>
-    {:else if game.phase === 'REVEAL'}
-        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
-            <h2 class="mb-2 text-xl font-bold">Answers</h2>
-            <p class="mb-6 text-sm text-gray-600">
-                Question: <span class="font-semibold"
-                    >{game.currentQuestion}</span
-                >
-            </p>
-            <div class="space-y-3">
-                {#each game.shuffledAnswers as answer (answer.id)}
-                    <div
-                        class="rounded-lg border bg-white dark:bg-black px-6 py-4 text-center text-lg"
-                    >
-                        {answer.text}
-                    </div>
-                {/each}
-            </div>
-            <p class="mt-6 text-center text-sm text-gray-400">
-                {isAsker()
-                    ? 'Get ready to guess...'
-                    : "The asker will now guess which answer is the AI's..."}
-            </p>
-        </div>
-    {:else if game.phase === 'GUESSING'}
-        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
-            <h2 class="mb-2 text-xl font-bold">
-                {isAsker() ? 'Guess the AI Answer' : 'Waiting for the guess...'}
-            </h2>
-            <p class="mb-6 text-sm text-gray-600">
-                Question: <span class="font-semibold"
-                    >{game.currentQuestion}</span
-                >
-            </p>
-
-            {#if isAsker()}
-                <p class="mb-4 text-sm text-yellow-700 dark:text-yellow-400">
-                    One of these answers was written by the AI. Pick which one
-                    you think it is!
-                </p>
-                <div class="space-y-3">
-                    {#each game.shuffledAnswers as answer (answer.id)}
-                        <button
-                            class="w-full rounded-lg border px-6 py-4 text-left text-lg transition hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950"
-                            onclick={() => game.guessAnswer(answer.id)}
-                        >
-                            {answer.text}
-                        </button>
-                    {/each}
-                </div>
-            {:else}
-                <div class="space-y-3 opacity-60">
-                    {#each game.shuffledAnswers as answer (answer.id)}
-                        <div
-                            class="rounded-lg border bg-white dark:bg-black px-6 py-4 text-center text-lg"
-                        >
-                            {answer.text}
-                        </div>
-                    {/each}
-                </div>
-                <p class="mt-6 text-center text-sm text-gray-500">
-                    {getAskerName()} is deciding...
-                </p>
-            {/if}
-        </div>
-    {:else if game.phase === 'ROUND_RESULT'}
-        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm">
-            <h2 class="mb-4 text-xl font-bold">Round Result</h2>
-
-            <div class="mb-6 space-y-3">
-                {#each game.shuffledAnswers as answer (answer.id)}
-                    <div
-                        class="rounded-lg border px-6 py-4 text-center text-lg {isAnswerAi(answer)
-                            ? 'border-green-500 bg-green-50 dark:bg-green-950'
-                            : answer.id === game.chosenAnswerId
-                              ? 'border-yellow-400 bg-yellow-50 dark:bg-yellow-950'
-                              : 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900'}"
-                    >
-                        <div>{answer.text}</div>
-                        <div
-                            class="mt-1 text-xs font-semibold {isAnswerAi(answer)
-                                ? 'text-green-700 dark:text-green-400'
-                                : 'text-yellow-700 dark:text-yellow-400'}"
-                        >
-                            {isAnswerAi(answer) ? 'AI Answer' : ''}
-                            {answer.id === game.chosenAnswerId &&
-                            !isAnswerAi(answer)
-                                ? 'Player Answer (chosen)'
-                                : ''}
-                        </div>
-                    </div>
-                {/each}
-            </div>
-
-            <div class="mb-6 rounded-lg bg-white dark:bg-black p-4 text-center">
-                {#if game.guessResult === 'correct'}
-                    <p class="text-lg font-bold text-green-700 dark:text-green-400">
-                        Correct! {getAskerName()} spotted the AI!
-                    </p>
-                    <p class="text-sm text-gray-600">
-                        {getAskerName()} gets +1 point.
-                    </p>
-                {:else if game.guessResult === 'wrong'}
-                    <p class="text-lg font-bold text-red-700 dark:text-red-400">Wrong guess!</p>
-                    <p class="text-sm text-gray-600">
-                        {getWinnerName()} gets +1 point.
-                    </p>
-                {/if}
-            </div>
-
-            <div class="mb-6">
-                <h3 class="mb-2 font-semibold">Scores</h3>
-                <ul class="space-y-1">
-                    {#each [...game.players].sort((a, b) => b.score - a.score) as p (p.id)}
-                        <li
-                            class="flex justify-between rounded px-3 py-2 {p.score >= 5
-                                ? 'bg-yellow-100 dark:bg-yellow-950'
-                                : 'bg-white dark:bg-black'}"
-                        >
-                            <span
-                                >{p.name}
-                                {p.id === game.localPlayer.id
-                                    ? '(You)'
-                                    : ''}</span
-                            >
-                            <span class="font-mono font-bold"
-                                >{p.score} pts</span
-                            >
-                        </li>
-                    {/each}
-                </ul>
-            </div>
-
-            {#if game.localPlayer.isHost}
-                <button
-                    class="w-full rounded bg-blue-600 py-3 font-semibold text-white hover:bg-blue-700"
-                    onclick={() => game.advanceAfterResult()}
-                >
-                    Next Round
-                </button>
-            {:else}
-                <p class="text-center text-sm text-gray-500">
-                    Waiting for host to continue...
-                </p>
-            {/if}
-        </div>
-    {:else if game.phase === 'GAME_OVER'}
-        <div class="rounded-lg border bg-white dark:bg-black p-6 shadow-sm text-center">
-            <h2 class="mb-2 text-3xl font-bold text-yellow-600">Game Over!</h2>
-            <p class="mb-6 text-lg text-gray-600">
-                {#each [...game.players].sort((a, b) => b.score - a.score) as p, i (p.id)}
-                    {#if i === 0}
-                        <span class="font-bold">{p.name}</span> wins with {p.score}
-                        points!
-                    {/if}
-                {/each}
-            </p>
-
-            <h3 class="mb-3 text-left font-semibold">Final Scores</h3>
-            <ul class="mb-6 space-y-2 text-left">
-                {#each [...game.players].sort((a, b) => b.score - a.score) as p, i (p.id)}
-                    <li
-                        class="flex items-center justify-between rounded px-4 py-3 {i === 0
-                            ? 'bg-yellow-100 dark:bg-yellow-950'
-                            : 'bg-white dark:bg-black'}"
-                    >
-                        <span class="font-medium">
-                            {#if i === 0}1st
-                            {/if}
-                            {#if i === 1}2nd
-                            {/if}
-                            {#if i === 2}3rd
-                            {/if}
-                            {p.name}
+            <ul class="answers">
+                {#each ordered as a (a.id)}
+                    {@const isAi = a.authorId === 'AI'}
+                    {@const picked = result.ruleset === 'one' && a.id === askerGuess}
+                    {@const voters = result.ruleset === 'all' ? result.guesses.filter((g) => g.answer_id === a.id).map((g) => g.voter_id) : []}
+                    {@const author = game.players.find((p) => p.id === a.authorId) ?? game.departed.find((p) => p.id === a.authorId)}
+                    <li class="ans" class:ai={isAi} class:picked style="animation:none">
+                        <span class="who">
+                            {#if isAi}<Orb ai dark label="the AI" />{:else}<Orb colors={look(a.authorId).colors} seed={look(a.authorId).seed} label={author?.name ?? 'a player who left'} />{/if}
                         </span>
-                        <span class="font-mono font-bold">{p.score} pts</span>
+                        <span>{a.text}</span>
+                        {#if picked && !isAi}<span class="plus" aria-label="plus one">+1</span>{/if}
+                        {#if voters.length}
+                            <span class="votes">
+                                {#each voters as v (v)}<Orb colors={look(v).colors} seed={look(v).seed} label="{nameOf(v)} picked this" />{/each}
+                            </span>
+                        {/if}
                     </li>
                 {/each}
             </ul>
-
-            {#if game.localPlayer.isHost}
-                <button
-                    class="w-full rounded bg-green-600 py-3 font-semibold text-white hover:bg-green-700"
-                    onclick={() => game.newGame()}
-                >
-                    Play Again
-                </button>
+            <button class="circ solid" type="button" aria-label="Show scores" title="Show scores" onclick={() => (showScores = true)}><Icon name="arrow" /></button>
+        {:else if game.phase === 'ROUND_RESULT'}
+            <p class="line">First to {WIN_SCORE} wins.</p>
+            {#if me.isHost}
+                <button class="circ l solid" type="button" aria-label="Next round" title="Next round" onclick={() => game.advanceAfterResult()}><Icon name="play" /></button>
             {:else}
-                <p class="text-sm text-gray-500">
-                    Waiting for host to start a new game...
-                </p>
+                <span class="circ l" role="img" aria-label="Waiting for the host" title="Waiting for the host"><Icon name="wait" /></span>
             {/if}
-        </div>
-    {/if}
-</div>
+        {:else if game.phase === 'GAME_OVER'}
+            <h2>{winner?.id === me.id ? 'You win.' : `${winner?.name ?? ''} wins.`}</h2>
+            <div class="row">
+                <button class="circ s" type="button" aria-label="Leave room" title="Leave room" onclick={leave}><Icon name="leave" /></button>
+                {#if me.isHost}
+                    <button class="circ l solid" type="button" aria-label="Play again" title="Play again" onclick={() => game.newGame()}><Icon name="retry" /></button>
+                {:else}
+                    <span class="circ l" role="img" aria-label="Waiting for the host" title="Waiting for the host"><Icon name="wait" /></span>
+                {/if}
+                <span style="width:44px" aria-hidden="true"></span>
+            </div>
+        {/if}
+        {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
+    </div>
+</main>
+<div class="sr" aria-live="polite">{status}</div>
