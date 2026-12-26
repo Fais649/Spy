@@ -165,6 +165,8 @@ export class GameEngine {
         this.localPlayer.id = guest.id;
         setGuest(guest.id, guest.sig);
         if (!this.players.some((p) => p.id === this.localPlayer.id)) this.players.push(this.localPlayer);
+        this.catchingUp = true; // until the presence channel says who is here
+        setTimeout(() => (this.catchingUp = false), 8000);
         this.capability();
         if (!this.syncInterval) {
             let tick = 0;
@@ -814,6 +816,8 @@ export class GameEngine {
             }
             const p = this.players.find((x) => x.id === hp.id);
             if (!p) {
+                // Only players the presence channel knows: the host's list can still hold someone who just left.
+                if (!rtc.members.has(hp.id)) continue;
                 this.seenAt[hp.id] = Date.now();
                 this.players.push({ ...hp, away: hp.away ?? false });
             } else {

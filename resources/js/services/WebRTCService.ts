@@ -17,6 +17,8 @@ export class WebRTCService {
     private stateTimer: ReturnType<typeof setTimeout> | null = null;
     private boundConnection = false;
     stateHeard = false;
+    /** Who the presence channel says is connected (or dropped less than 20 s ago). */
+    members = new Set<string>();
 
     joinSignalingChannel(roomId: number | string) {
         this.roomId = roomId;
@@ -36,6 +38,7 @@ export class WebRTCService {
             // Host on arrival only in an empty room; otherwise the current host's SYNC_STATE says who hosts.
             if (alone) gameStore.localPlayer.isHost = true;
             users.forEach((user) => {
+                this.members.add(user.id);
                 this.cancelLeave(user.id);
                 if (user.id === gameStore.localPlayer.id) return;
                 gameStore.addPlayer({ id: user.id, name: user.name, isHost: false, score: 0, modelReady: false });
@@ -53,6 +56,7 @@ export class WebRTCService {
         this.channel.listen('.round-closed', (result: any) => gameStore.applyResult(result));
 
         this.channel.joining((user: { id: string; name: string }) => {
+            this.members.add(user.id);
             const back = this.cancelLeave(user.id);
             gameStore.addPlayer({ id: user.id, name: user.name, isHost: false, score: 0, modelReady: false });
             // Tell the newcomer who I am; the host also tells where the game stands.
@@ -69,6 +73,7 @@ export class WebRTCService {
                 user.id,
                 setTimeout(() => {
                     this.leaveTimers.delete(user.id);
+                    this.members.delete(user.id);
                     gameStore.removePlayer(user.id);
                 }, LEAVE_GRACE_MS),
             );
