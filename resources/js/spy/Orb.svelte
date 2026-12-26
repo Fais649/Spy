@@ -100,7 +100,7 @@
             {/each}
         {/if}
     </div>
-    <span class="rip"></span><span class="rip"></span><span class="ring"></span>
+    <span class="rip"></span><span class="rip"></span><span class="hoop"></span>
     {#if progress != null}
         <svg class="prog" viewBox="0 0 100 100" aria-hidden="true">
             <circle class="track" cx="50" cy="50" r="49" />

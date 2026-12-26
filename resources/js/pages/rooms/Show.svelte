@@ -37,7 +37,7 @@
     const found = $derived((result?.found ?? 0) > 0);
     const maxScore = $derived(Math.max(0, ...game.players.map((p) => p.score)));
     const winner = $derived([...game.players].sort((a, b) => b.score - a.score)[0] ?? null);
-    const readyCount = $derived(game.players.filter((p) => p.modelReady).length);
+    const readyCount = $derived(game.players.filter((p) => p.modelReady || p.modelFailed).length);
     const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
     const ordered = $derived.by(() => {
         // The order this phone shows the answers in, with the server's authors once the round is closed.
@@ -82,7 +82,7 @@
     function orbState(p: Player): OrbState {
         switch (game.phase) {
             case 'LOBBY':
-                if (p.id === me.id && game.modelError) return 'error';
+                if (p.modelFailed || (p.id === me.id && game.modelError)) return 'error';
                 return p.modelReady ? 'idle' : 'loading';
             case 'QUESTION':
                 return p.id === game.askerId && isTyping(p.id) ? 'typing' : 'idle';
@@ -121,11 +121,11 @@
                 colors: l.colors,
                 seed: l.seed,
                 state: st,
-                progress: game.phase === 'LOBBY' && !p.modelReady ? (p.id === me.id ? game.modelLoadProgress : 0) : null,
+                progress: game.phase === 'LOBBY' && !p.modelReady && !p.modelFailed ? (p.id === me.id ? game.modelLoadProgress : 0) : null,
                 badge: game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER' && p.id === game.askerId && game.roundNumber > 0 ? 'eye' : null,
                 score,
                 center: game.phase === 'GAME_OVER' && p.id === winner?.id,
-                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${st === 'loading' ? ', downloading the AI' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
+                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${st === 'loading' ? ', downloading the AI' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
             };
         }
         for (const p of game.departed) {
@@ -216,11 +216,28 @@
         localStorage.setItem('displayName', name);
         document.cookie = `displayName=${encodeURIComponent(name)}; path=/; max-age=31536000`;
         game.localPlayer.name = name;
-        game.initRoom(room, guest);
+        game.initRoom(room, tabGuest());
         rtc.joinSignalingChannel(room.id);
         joined = true;
     }
+    /** The same guest id for this tab and room across reloads and tab restarts, so a player comes back as themselves. */
+    function tabGuest(): { id: string; sig: string } {
+        const key = `spyGuest:${room.code}`;
+        try {
+            const kept = JSON.parse(sessionStorage.getItem(key) || 'null');
+            if (kept?.id && kept?.sig) return kept;
+            sessionStorage.setItem(key, JSON.stringify(guest));
+        } catch {
+            /* no storage: a new guest each time */
+        }
+        return guest;
+    }
     function leave() {
+        try {
+            sessionStorage.removeItem(`spyGuest:${room.code}`);
+        } catch {
+            /* ignore */
+        }
         window.location.href = '/';
     }
     async function share() {
@@ -364,13 +381,12 @@
                     {:else}The asker picks the AI's answer.{/if}
                 </p>
             </div>
-            {#if game.modelError}<p class="err">Download failed. Try again.</p>{/if}
+            {#if game.modelError}<p class="err" role="alert">The AI could not load on this device. You can still play: another player's device writes its answer.</p>{/if}
+            {#if me.isHost && game.players.length >= 2 && game.allPlayersReady && !game.someoneHasModel}<p class="err">No device here could load the AI. Try again, or pick the small model.</p>{/if}
             <div class="row">
                 <button class="circ s" type="button" aria-label="Leave room" title="Leave room" onclick={leave}><Icon name="leave" /></button>
-                {#if game.modelError}
-                    <button class="circ l solid" type="button" aria-label="Try the download again" title="Try again" onclick={() => game.startModelLoad()}><Icon name="retry" /></button>
-                {:else if me.isHost}
-                    {@const ok = game.allPlayersReady && game.players.length >= 2}
+                {#if me.isHost}
+                    {@const ok = game.allPlayersReady && game.someoneHasModel && game.players.length >= 2}
                     <button class="circ l solid" type="button" disabled={!ok} aria-label={ok ? 'Start the round' : `Start the round (waiting, ${readyCount} of ${game.players.length} ready)`} title="Start the round" onclick={() => game.startGame()}>
                         <Icon name="play" />
                         <svg class="wait" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 - (readyCount / Math.max(game.players.length, 2)) * 100} /></svg>
@@ -378,7 +394,11 @@
                 {:else}
                     <span class="circ l" role="img" aria-label="Waiting for the host to start" title="Waiting for the host"><Icon name="wait" /></span>
                 {/if}
-                <span style="width:44px" aria-hidden="true"></span>
+                {#if game.modelError}
+                    <button class="circ s" type="button" aria-label="Try the AI download again" title="Try again" onclick={() => game.startModelLoad()}><Icon name="retry" /></button>
+                {:else}
+                    <span style="width:44px" aria-hidden="true"></span>
+                {/if}
             </div>
             <p class="line">{game.players.length < 2 ? 'Share the code to invite players.' : me.isHost ? 'Start when all are ready.' : 'The host starts.'}</p>
         {:else if game.phase === 'QUESTION'}
@@ -471,6 +491,7 @@
                 <span style="width:44px" aria-hidden="true"></span>
             </div>
         {/if}
+        {#if game.modelError && game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER'}<p class="note">The AI could not load on this device; another player's device writes its answer.</p>{/if}
         {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
     </div>
 </main>

@@ -12,6 +12,8 @@ export interface Player {
     isHost: boolean;
     score: number;
     modelReady: boolean;
+    /** The model could not load on this device: plays as a human, never writes the AI's answer. */
+    modelFailed?: boolean;
 }
 
 export interface Answer {
@@ -71,6 +73,9 @@ export class GameEngine {
     private lastTypingSent = 0;
     private listeners = new Set<(e: GameEvent) => void>();
     private settingsHeard = false;
+    /** Host: points of players who dropped out, given back when the same guest comes back. */
+    private pastScores: Record<string, number> = {};
+    private aiGrace = false;
 
     on(fn: (e: GameEvent) => void) {
         this.listeners.add(fn);
@@ -83,15 +88,22 @@ export class GameEngine {
     get gameRunning() {
         return this.roundNumber > 0 && this.phase !== 'GAME_OVER';
     }
+    /** Every device has finished trying to load the model (ready or failed). */
     get allPlayersReady(): boolean {
-        return this.players.length > 0 && this.players.every((p) => p.modelReady);
+        return this.players.length > 0 && this.players.every((p) => p.modelReady || p.modelFailed);
+    }
+    /** At least one device can write the AI's answer. */
+    get someoneHasModel(): boolean {
+        return this.players.some((p) => p.modelReady);
     }
     get isAsker() {
         return this.localPlayer.id === this.askerId;
     }
     /** Whether I pick an answer this round. */
     get iGuess() {
-        return this.roundRuleset === 'all' || this.isAsker;
+        // A player who dropped out of an Everyone-guesses vote and came back is no longer counted.
+        if (this.roundRuleset === 'all') return this.voters.length === 0 || this.voters.includes(this.localPlayer.id);
+        return this.isAsker;
     }
 
     initRoom(room: { id: number; code: string }, guest: { id: string; sig: string }) {
@@ -112,18 +124,31 @@ export class GameEngine {
             this.modelLoadProgress = p.progress;
             this.modelLoadMessage = p.message;
             if (p.status === 'ready') this.markModelReady();
-            else if (p.status === 'error') this.modelError = p.message;
+            else if (p.status === 'error') this.markModelFailed(p.message);
         });
         this.modelError = null;
+        if (this.localPlayer.modelFailed) {
+            this.localPlayer.modelFailed = false;
+            rtc.broadcast('MODEL_LOADING', {});
+        }
         try {
             if (ai.currentModelId !== this.settings.model || ai.status === 'error') await ai.switchModel(this.settings.model);
             else await ai.initModel();
         } catch (e) {
             console.error('[GameStore] model load failed', e);
+            this.markModelFailed(e instanceof Error ? e.message : String(e));
         }
+    }
+    private markModelFailed(message: string) {
+        this.modelError = message || 'failed';
+        if (this.localPlayer.modelFailed) return;
+        this.localPlayer.modelReady = false;
+        this.localPlayer.modelFailed = true;
+        rtc.broadcast('MODEL_FAILED', {});
     }
     private markModelReady() {
         this.localPlayer.modelReady = true;
+        this.localPlayer.modelFailed = false;
         this.modelLoadProgress = 1;
         this.modelError = null;
         rtc.sendModelReady();
@@ -161,7 +186,10 @@ export class GameEngine {
     // ---------- players ----------
     addPlayer(player: Player) {
         if (!this.players.some((p) => p.id === player.id)) {
-            this.players.push({ ...player });
+            const back = this.pastScores[player.id];
+            this.players.push({ ...player, score: back ?? player.score });
+            this.departed = this.departed.filter((p) => p.id !== player.id);
+            if (back !== undefined && this.localPlayer.isHost) setTimeout(() => rtc.sendToPeer(player.id, 'SYNC_STATE', this.getSnapshot()), 300);
             this.emit({ type: 'joined', playerId: player.id });
         }
         if (this.localPlayer.isHost) this.assignPalettes();
@@ -179,7 +207,9 @@ export class GameEngine {
 
     removePlayer(playerId: string) {
         const leaving = this.players.find((p) => p.id === playerId);
-        if (!leaving) return;
+        if (!leaving || playerId === this.localPlayer.id) return;
+        const wasWriter = this.getAiGeneratorId() === playerId;
+        this.pastScores[playerId] = leaving.score;
         this.players = this.players.filter((p) => p.id !== playerId);
         if (this.roundNumber > 0) this.departed = [...this.departed, { ...leaving }];
         if (leaving.isHost && this.players.length > 0) {
@@ -192,6 +222,10 @@ export class GameEngine {
             api.absent(this.roundId, playerId).then((s) => this.applyState(s)).catch(() => {});
         }
         this.emit({ type: 'left', playerId });
+        // The device writing the AI's answer is gone: the next device with the model writes it.
+        if (wasWriter && this.phase === 'ANSWERING' && this.currentQuestion && !this.answers.some((a) => a.authorId === 'AI')) {
+            this.generateAiAnswer(this.currentQuestion);
+        }
         if (this.phase === 'ANSWERING') this.checkAnswerCompletion();
     }
 
@@ -223,6 +257,7 @@ export class GameEngine {
         this.typing = {};
         this.departed = [];
         this.error = null;
+        this.aiGrace = false;
         this.stopVoteClock();
     }
 
@@ -313,6 +348,12 @@ export class GameEngine {
         this.timerInterval = setInterval(() => {
             const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
             this.roundTimer = remaining;
+            if (remaining <= 0 && !this.aiGrace && this.phase === 'ANSWERING' && this.getAiGeneratorId() && !this.answers.some((a) => a.authorId === 'AI')) {
+                // The AI is still writing (slow device, or it took over from a player who left): wait up to 30 s more.
+                this.aiGrace = true;
+                endTime = Date.now() + 30_000;
+                return;
+            }
             if (remaining <= 0) {
                 this.stopTimer();
                 this.emit({ type: 'timeup' });
@@ -392,6 +433,7 @@ export class GameEngine {
         if (s.round_id !== this.roundId) return;
         this.voted = Array.from(new Set([...this.voted, ...s.voted]));
         this.voters = s.voters;
+        if (this.myGuess === null && s.voted.includes(this.localPlayer.id)) this.myGuess = -1; // voted before a reload; the pick stays secret
         if (s.seconds_left !== null && s.seconds_left !== undefined) this.voteSecondsLeft = s.seconds_left;
     }
 
@@ -411,6 +453,10 @@ export class GameEngine {
         } catch (e) {
             this.myGuess = null;
             const err = e instanceof ApiError ? e.body?.error : null;
+            if (e instanceof ApiError && e.status === 403) {
+                this.error = 'You left during this vote, so it goes on without you. You play again next round.';
+                return;
+            }
             this.error = err === 'own_answer' ? 'You cannot pick your own answer.' : 'Your guess did not arrive.';
             if (e instanceof ApiError && e.status === 409) api.state(this.roundId).then((s) => this.applyState(s)).catch(() => {});
         }
@@ -422,13 +468,13 @@ export class GameEngine {
         this.emit({ type: 'guessed', playerId: e.voter_id });
     }
 
-    applyResult(result: RoundResult) {
+    applyResult(result: RoundResult, addPoints = true) {
         if (this.roundId !== null && result.round_id !== this.roundId) return;
         if (this.result?.round_id === result.round_id) return;
         this.stopVoteClock();
         this.result = result;
         this.roundId = result.round_id;
-        for (const [id, pts] of Object.entries(result.points)) {
+        for (const [id, pts] of addPoints ? Object.entries(result.points) : []) {
             const p = this.players.find((x) => x.id === id);
             if (p) p.score += pts;
             if (id === this.localPlayer.id && p !== this.localPlayer) this.localPlayer.score += pts;
@@ -482,8 +528,17 @@ export class GameEngine {
                 const others = (d.players || []).filter((p: Player) => p.id !== this.localPlayer.id);
                 this.players = [this.localPlayer, ...others];
                 const mine = (d.players || []).find((p: Player) => p.id === this.localPlayer.id);
-                if (mine) this.localPlayer.score = mine.score;
+                if (mine) {
+                    this.localPlayer.score = mine.score;
+                    this.localPlayer.isHost = !!mine.isHost;
+                } else this.localPlayer.isHost = false;
                 if (d.settings) this.applySettings(d.settings);
+                // Came back in the middle of a round (reload, tab restart): ask the server where it stands.
+                if (this.roundId !== null && ['REVEAL', 'GUESSING', 'ROUND_RESULT'].includes(this.phase)) {
+                    if (this.phase === 'GUESSING') this.startVoteClock();
+                    const showOnly = this.phase === 'ROUND_RESULT'; // the host's scores already include this round
+                    api.state(this.roundId).then((s) => (s.closed && showOnly ? this.applyResult(s.result, false) : this.applyState(s))).catch(() => {});
+                }
                 break;
             }
             case 'SETTINGS':
@@ -494,12 +549,26 @@ export class GameEngine {
                 break;
             case 'MODEL_READY': {
                 const p = this.players.find((pl) => pl.id === payload.senderId);
-                if (p) p.modelReady = true;
+                if (p) {
+                    p.modelReady = true;
+                    p.modelFailed = false;
+                }
                 break;
             }
             case 'MODEL_LOADING': {
                 const p = this.players.find((pl) => pl.id === payload.senderId);
-                if (p) p.modelReady = false;
+                if (p) {
+                    p.modelReady = false;
+                    p.modelFailed = false;
+                }
+                break;
+            }
+            case 'MODEL_FAILED': {
+                const p = this.players.find((pl) => pl.id === payload.senderId);
+                if (p) {
+                    p.modelReady = false;
+                    p.modelFailed = true;
+                }
                 break;
             }
             case 'START_GAME':

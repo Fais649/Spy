@@ -62,7 +62,7 @@ button { cursor: pointer; }
 .orb { position: relative; width: var(--orb); height: var(--orb); transition: width .5s var(--ease), height .5s var(--ease), scale .4s var(--ease); }
 .orb .body { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; transition: opacity .5s, filter .5s; }
 .orb .blob { position: absolute; left: 50%; top: 50%; width: 125%; height: 125%; margin: -62.5% 0 0 -62.5%; border-radius: 50%; will-change: transform; }
-.orb .ring, .orb .rip { position: absolute; inset: -5px; border-radius: 50%; border: var(--hair); opacity: 0; pointer-events: none; }
+.orb .hoop, .orb .rip { position: absolute; inset: -5px; border-radius: 50%; border: var(--hair); opacity: 0; pointer-events: none; }
 .orb .prog { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); rotate: -90deg; pointer-events: none; overflow: visible; }
 .orb .prog circle { fill: none; stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; transition: stroke-dashoffset .3s linear, opacity .3s; }
 .orb .prog .track { stroke: var(--faint); }
@@ -73,13 +73,15 @@ button { cursor: pointer; }
 .orb[data-state=joining] { animation: pop .6s var(--ease); }
 .orb[data-state=typing] .rip { animation: rip 1.6s infinite ease-out; }
 .orb[data-state=typing] .rip + .rip { animation-delay: .8s; }
-.orb[data-state=done] .ring { opacity: 1; }
-.orb[data-state=suspect] .ring { opacity: 1; border-style: dashed; animation: spin 8s linear infinite; }
-.orb[data-state=chosen] .ring { opacity: 1; inset: -5px; box-shadow: 0 0 0 3px var(--ground), 0 0 0 4px var(--ink); }
+.orb[data-state=done] .hoop { opacity: 1; }
+.orb[data-state=suspect] .hoop { opacity: 1; border-style: dashed; animation: spin 8s linear infinite; }
+.orb[data-state=chosen] .hoop { opacity: 1; inset: -5px; box-shadow: 0 0 0 3px var(--ground), 0 0 0 4px var(--ink); }
 .orb[data-state=out] .body { opacity: 0; }
-.orb[data-state=out] .ring { opacity: 1; inset: 0; border-style: dashed; }
+.orb[data-state=out] .hoop { opacity: 1; inset: 0; border-style: dashed; }
 .orb[data-state=empty] .body { opacity: 0; }
-.orb[data-state=empty] .ring { opacity: 1; inset: 0; border: 1px dashed #9a9a9a; }
+.orb[data-state=empty] .hoop { opacity: 1; inset: 0; border: 1px dashed #9a9a9a; }
+.orb[data-state=error] .body { filter: grayscale(1); opacity: .5; }
+.orb[data-state=error] .hoop { opacity: 1; inset: 0; border: 1px dashed var(--ink); }
 .orb[data-state=error] .prog .bar { stroke-dasharray: 3 4 !important; stroke-dashoffset: 0 !important; }
 .orb.ai .body { background: var(--ground); box-shadow: inset 0 0 0 1px var(--ink); }
 .orb.ai canvas { width: 100%; height: 100%; display: block; }
@@ -202,4 +204,4 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .err { margin: 0; font-size: 14px; color: var(--ink); max-width: 32ch; border: 1px dashed var(--ink); border-radius: 999px; padding: 6px 14px; }
 .ans:disabled { cursor: default; }
 .ans.own { border-style: dotted; color: var(--quiet); }
-.orb[data-state=loading] .ring { opacity: .6; border-style: dashed; animation: spin 6s linear infinite; }
+.orb[data-state=loading] .hoop { opacity: .6; border-style: dashed; animation: spin 6s linear infinite; }
