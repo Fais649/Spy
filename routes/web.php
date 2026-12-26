@@ -37,4 +37,4 @@ Route::middleware('throttle:rounds')->withoutMiddleware([
 require __DIR__.'/settings.php';
 
 // People type the code straight after the domain: spy.punk.systems/nd3n opens room ND3N.
-Route::get('/{key}', [RoomController::class, 'show'])->where('key', '[A-Za-z0-9]{4}')->name('rooms.short');
+Route::get('/{key}', fn (string $key) => redirect('/rooms/'.strtoupper($key)))->where('key', '[A-Za-z0-9]{4}')->name('rooms.short');

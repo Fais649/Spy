@@ -99,3 +99,24 @@ test('the asker does not answer and nobody answers twice', function () {
     [$id] = round_with('one', ['ask', 'ann'], $this);
     $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/answers", ['text' => 'again'])->assertStatus(409);
 });
+
+test('the room tells its open round to a device that missed it, without saying whose answer is whose', function () {
+    Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
+    $this->withHeaders(as_player('ann'))->getJson('/rooms/KX7Q/round')->assertOk()->assertExactJson(['round' => null]);
+    $id = $this->withHeaders(as_player('ask'))->postJson('/rooms/KX7Q/rounds', ['question' => 'what do you secretly judge people for', 'ruleset' => 'one', 'players' => ['ask', 'ann', 'bob']])->json('round_id');
+    $mine = $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/answers", ['text' => 'people who clap when planes land'])->json('answer_id');
+    $this->withHeaders(as_player('bob'))->postJson("/rounds/$id/answers", ['text' => 'the stand-in ai answer', 'ai' => true]);
+
+    $r = $this->withHeaders(as_player('ann'))->getJson('/rooms/KX7Q/round')->assertOk()->json('round');
+    expect($r['round_id'])->toBe($id)->and($r['question'])->toBe('what do you secretly judge people for')->and($r['asker_id'])->toBe('ask');
+    expect($r['answered'])->toEqualCanonicalizing(['ann', 'AI'])->and($r['mine'])->toBe($mine)->and($r['voting'])->toBeFalse();
+    expect($r['answer_seconds_left'])->toBeGreaterThan(50);
+    expect(json_encode($r['answers']))->not->toContain('author');
+    expect($this->withHeaders(as_player('bob'))->getJson('/rooms/KX7Q/round')->json('round.mine'))->toBeNull();
+});
+
+test('the game calls work without a session or CSRF token (signed player headers only)', function () {
+    Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
+    $this->withHeaders(as_player('ask'))->postJson('/rooms/KX7Q/rounds', ['question' => 'a question with enough words in it', 'ruleset' => 'one', 'players' => ['ask', 'ann']])->assertCreated();
+    expect(app('session.store')->isStarted())->toBeFalse();
+});

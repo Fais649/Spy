@@ -133,7 +133,7 @@ class RoundController extends Controller
         // Only my own answer is marked as mine (a reloaded page shows it again); the others stay anonymous.
         $mine = $round->answers()->where('author_id', $player)->value('id');
 
-        return response()->json(['round' => [...$round->progress(), 'mine' => $mine]]);
+        return response()->json(['round' => [...$round->overview(), 'mine' => $mine]]);
     }
 
     public function show(Request $request, Round $round): JsonResponse

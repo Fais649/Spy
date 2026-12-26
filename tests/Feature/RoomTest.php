@@ -34,3 +34,9 @@ test('the start page no longer lists rooms', function () {
     Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
     $this->get('/')->assertOk()->assertInertia(fn ($page) => $page->component('Welcome')->missing('rooms'));
 });
+
+test('a code typed straight after the domain opens the room', function () {
+    Room::create(['name' => 'ND3N', 'slug' => 'nd3n', 'code' => 'ND3N']);
+    $this->get('/nd3n')->assertRedirect('/rooms/ND3N');
+    $this->get('/ND3N')->assertRedirect('/rooms/ND3N');
+});
