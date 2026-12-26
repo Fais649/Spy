@@ -380,6 +380,8 @@
                 />
                 <button class="circ s solid" class:wait={!nameInput.trim()} type="button" aria-label="Enter the room" title="Enter the room" aria-disabled={!nameInput.trim()} onclick={() => (nameInput.trim() ? enter() : flashHint('Type your name first.'))}><Icon name="arrow" /></button>
             </label>
+        {:else if game.catchingUp}
+            <p class="line" role="status">Catching up with the room…</p>
         {:else if game.phase === 'LOBBY'}
             <button class="pill codepill" type="button" onclick={share} aria-label="Share invite link for room {room.code.split('').join(' ')}" title="Share invite link">
                 <Icon name={copied ? 'check' : 'share'} />{room.code}

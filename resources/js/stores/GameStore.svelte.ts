@@ -80,6 +80,8 @@ export class GameEngine {
     /** Players whose page is older than this one (they cannot hear it): they must reload. */
     oldPages = $state<string[]>([]);
     now = $state(Date.now());
+    /** Just joined a room with others in it: the room's state is on its way (at most a few seconds). */
+    catchingUp = $state(false);
 
     localPlayer = $state<Player>({ id: '', name: localStorage.getItem('displayName') || '', isHost: false, score: 0, modelReady: false, ver: PAGE_VERSION });
 
@@ -646,6 +648,15 @@ export class GameEngine {
         if (s.seconds_left !== null && s.seconds_left !== undefined) this.voteSecondsLeft = s.seconds_left;
     }
 
+    /** Joined a room with others in it: ask the server at once, and stop waiting for the host after 4 s. */
+    arrived(alone: boolean) {
+        if (alone) return void (this.catchingUp = false);
+        if (!rtc.stateHeard) this.catchingUp = true;
+        this.lastSync = 0;
+        this.syncFromServer();
+        setTimeout(() => (this.catchingUp = false), 4000);
+    }
+
     /** Compare with the server's latest round of this room and fill in whatever a lost message missed. */
     async syncFromServer() {
         if (!this.roomCode || this.syncing) return;
@@ -675,6 +686,7 @@ export class GameEngine {
             const live = p.answer_seconds_left > 0 || (p.voting && (p.seconds_left ?? 0) > 0);
             if (!newer || !(live || this.gameRunning)) return;
             this.enterRound({ roundId: p.round_id, question: p.question, askerId: p.asker_id, ruleset: p.ruleset, fellBack: p.fell_back, secondsLeft: p.answer_seconds_left });
+            this.catchingUp = false;
         }
         if (p.round_id !== this.roundId) return;
         this.serverAnswered = p.answered;
@@ -788,6 +800,7 @@ export class GameEngine {
     /** The host's view of the game, repeated every few seconds: take what is newer than mine. */
     private applySnapshot(d: any, senderId: string) {
         rtc.stateHeard = true;
+        this.catchingUp = false;
         const senderHosts = (d.players || []).some((p: Player) => p.id === senderId && p.isHost);
         // Two devices think they host (after a reconnect): the lower id keeps it.
         if (this.localPlayer.isHost && senderHosts && senderId.localeCompare(this.localPlayer.id) > 0) return;

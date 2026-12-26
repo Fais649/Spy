@@ -44,6 +44,7 @@ export class WebRTCService {
                 this.introduce();
                 this.askForState();
             }
+            gameStore.arrived(alone);
             gameStore.waitForSettingsThenLoad();
         });
 
