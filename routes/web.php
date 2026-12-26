@@ -2,14 +2,27 @@
 
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
+use App\Http\Middleware\HandleAppearance;
+use App\Http\Middleware\HandleInertiaRequests;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 Route::get('/', [RoomController::class, 'index'])->name('home');
 Route::post('/rooms', [RoomController::class, 'store'])->middleware('throttle:rooms')->name('rooms.store');
 Route::get('/rooms/{key}', [RoomController::class, 'show'])->name('rooms.show');
 
-// A whole party often shares one address (home wifi): six players polling every few seconds fit easily.
-Route::middleware('throttle:rounds')->group(function () {
+// The game's calls identify the player by signed headers (X-Guest-ID/Sig, see App\Game\Guest), not by the
+// session: no session row is written per call (every device polls every few seconds, SQLite has one writer),
+// and no CSRF token is needed (custom headers cannot be sent cross-site without CORS, which is off).
+Route::middleware('throttle:rounds')->withoutMiddleware([
+    StartSession::class,
+    ShareErrorsFromSession::class,
+    ValidateCsrfToken::class,
+    HandleInertiaRequests::class,
+    HandleAppearance::class,
+])->group(function () {
     Route::get('/rooms/{room:code}/round', [RoundController::class, 'latest'])->name('rounds.latest');
     Route::post('/rooms/{room:code}/rounds', [RoundController::class, 'store'])->name('rounds.store');
     Route::get('/rounds/{round}', [RoundController::class, 'show'])->name('rounds.show');
