@@ -5,11 +5,11 @@ use App\Http\Controllers\RoundController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [RoomController::class, 'index'])->name('home');
-Route::post('/rooms', [RoomController::class, 'store'])->middleware('throttle:20,1')->name('rooms.store');
+Route::post('/rooms', [RoomController::class, 'store'])->middleware('throttle:rooms')->name('rooms.store');
 Route::get('/rooms/{key}', [RoomController::class, 'show'])->name('rooms.show');
 
 // A whole party often shares one address (home wifi): six players polling every few seconds fit easily.
-Route::middleware('throttle:1500,1')->group(function () {
+Route::middleware('throttle:rounds')->group(function () {
     Route::get('/rooms/{room:code}/round', [RoundController::class, 'latest'])->name('rounds.latest');
     Route::post('/rooms/{room:code}/rounds', [RoundController::class, 'store'])->name('rounds.store');
     Route::get('/rounds/{round}', [RoundController::class, 'show'])->name('rounds.show');

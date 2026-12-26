@@ -5,6 +5,9 @@ namespace App\Providers;
 use App\Game\Guest;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +31,18 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureBroadcastingGuests();
+        $this->configureRateLimits();
+    }
+
+    /**
+     * Per client address and per kind: new rooms and the game's calls count separately (the plain
+     * throttle:N,1 middleware shares one counter for all routes, so a played game blocked new rooms).
+     */
+    protected function configureRateLimits(): void
+    {
+        RateLimiter::for('rooms', fn (Request $request) => Limit::perMinute(20)->by('rooms|'.$request->ip()));
+        // A whole party often shares one address (home wifi): six players polling every few seconds fit easily.
+        RateLimiter::for('rounds', fn (Request $request) => Limit::perMinute(1500)->by('rounds|'.$request->ip()));
     }
 
     /**
