@@ -2,13 +2,30 @@
 
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
+use App\Http\Middleware\HandleAppearance;
+use App\Http\Middleware\HandleInertiaRequests;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 Route::get('/', [RoomController::class, 'index'])->name('home');
-Route::post('/rooms', [RoomController::class, 'store'])->middleware('throttle:20,1')->name('rooms.store');
+Route::post('/rooms', [RoomController::class, 'store'])->middleware('throttle:rooms')->name('rooms.store');
 Route::get('/rooms/{key}', [RoomController::class, 'show'])->name('rooms.show');
 
-Route::middleware('throttle:240,1')->group(function () {
+// The game's calls identify the player by signed headers (X-Guest-ID/Sig, see App\Game\Guest), not by the
+// session: no session row is written per call (every device polls every few seconds, SQLite has one writer),
+// and no CSRF token is needed (custom headers cannot be sent cross-site without CORS, which is off).
+Route::middleware('throttle:rounds')->withoutMiddleware([
+    StartSession::class,
+    ShareErrorsFromSession::class,
+    ValidateCsrfToken::class,
+    PreventRequestForgery::class,
+    HandleInertiaRequests::class,
+    HandleAppearance::class,
+])->group(function () {
+    Route::get('/rooms/{room:code}/round', [RoundController::class, 'latest'])->name('rounds.latest');
     Route::post('/rooms/{room:code}/rounds', [RoundController::class, 'store'])->name('rounds.store');
     Route::get('/rounds/{round}', [RoundController::class, 'show'])->name('rounds.show');
     Route::post('/rounds/{round}/answers', [RoundController::class, 'answer'])->name('rounds.answer');
@@ -18,3 +35,6 @@ Route::middleware('throttle:240,1')->group(function () {
 });
 
 require __DIR__.'/settings.php';
+
+// People type the code straight after the domain: spy.punk.systems/nd3n opens room ND3N.
+Route::get('/{key}', fn (string $key) => redirect('/rooms/'.strtoupper($key)))->where('key', '[A-Za-z0-9]{4}')->name('rooms.short');

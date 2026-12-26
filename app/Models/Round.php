@@ -106,6 +106,9 @@ class Round extends Model
         ];
     }
 
+    /** Seconds the players have to answer, counted from the question. */
+    public const ANSWER_SECONDS = 60;
+
     /** While open: only who has guessed, never what. */
     public function progress(): array
     {
@@ -116,6 +119,28 @@ class Round extends Model
             'voters' => $this->voters,
             'vote_ends_at' => $this->vote_ends_at?->toIso8601String(),
             'seconds_left' => $this->vote_ends_at ? max(0, (int) ceil(now()->diffInSeconds($this->vote_ends_at, false))) : null,
+        ];
+    }
+
+    /**
+     * The open round for a device that missed a message: the question, who has answered (never who wrote which
+     * answer), the answers without authors sorted by text, and the time left to answer.
+     */
+    public function overview(): array
+    {
+        $answers = $this->answers()->get(['id', 'author_id', 'text']);
+        $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
+
+        return [
+            ...$this->progress(),
+            'question' => $this->question,
+            'asker_id' => $this->asker_id,
+            'ruleset' => $this->ruleset,
+            'fell_back' => (bool) $this->fell_back,
+            'answered' => $answers->pluck('author_id')->values()->all(),
+            'answers' => $answers->sortBy('text')->map(fn ($a) => ['id' => $a->id, 'text' => $a->text])->values()->all(),
+            'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
+            'voting' => $this->vote_ends_at !== null,
         ];
     }
 }

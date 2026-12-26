@@ -1,13 +1,27 @@
 import { getGuest } from './api';
 import { game as gameStore } from '../stores/GameStore.svelte';
 
+// The room's messages between the devices. Since 2026-12-26 they all travel over the websocket presence
+// channel (Reverb whispers), never over direct WebRTC links: phones on mobile data often could not open one,
+// and messages to them were lost without a word. Whispers are not guaranteed either, so what matters for a
+// round (question, answers, votes, result) is also fetched from the server (see GameStore.syncFromServer).
+// The name and the `rtc` export stay so the rest of the game did not have to change.
+
+/** A player whose socket dropped (screen lock, network) stays in the room this long before counting as gone. */
+const LEAVE_GRACE_MS = 20_000;
+
 export class WebRTCService {
     private channel: any = null;
-    private peers: Map<string, RTCPeerConnection> = new Map();
-    private dataChannels: Map<string, RTCDataChannel> = new Map();
-    private createdAt: Map<string, number> = new Map();
+    private roomId: number | string | null = null;
+    private leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private stateTimer: ReturnType<typeof setTimeout> | null = null;
+    private boundConnection = false;
+    stateHeard = false;
+    /** Who the presence channel says is connected (or dropped less than 20 s ago). */
+    members = new Set<string>();
 
     joinSignalingChannel(roomId: number | string) {
+        this.roomId = roomId;
         const name = gameStore.localPlayer.name;
         const headers = window.Echo?.options?.auth?.headers;
         if (headers) {
@@ -20,34 +34,44 @@ export class WebRTCService {
         this.channel = window.Echo.join(`room.${roomId}`);
 
         this.channel.here((users: Array<{ id: string; name: string }>) => {
-            users.forEach((user, index) => {
-                const isHost = index === 0;
-
-                if (user.id === gameStore.localPlayer.id) {
-                    // Host on arrival only in an empty room; otherwise the current host's SYNC_STATE says who hosts.
-                    gameStore.localPlayer.isHost = users.length === 1;
-                }
-
+            const alone =
+                users.filter((u) => u.id !== gameStore.localPlayer.id)
+                    .length === 0;
+            // Host on arrival only in an empty room; otherwise the current host's SYNC_STATE says who hosts.
+            if (alone) gameStore.localPlayer.isHost = true;
+            users.forEach((user) => {
+                this.members.add(user.id);
+                this.cancelLeave(user.id);
+                if (user.id === gameStore.localPlayer.id) return;
                 gameStore.addPlayer({
                     id: user.id,
                     name: user.name,
-                    isHost,
+                    isHost: false,
                     score: 0,
                     modelReady: false,
                 });
-
-                if (user.id !== gameStore.localPlayer.id) {
-                    this.createPeerConnection(user.id, true);
-                }
             });
+            if (!alone) {
+                this.introduce();
+                this.askForState();
+            }
+            gameStore.arrived(alone);
             gameStore.waitForSettingsThenLoad();
         });
 
         // Sent by the server (RoundController): who guessed (never what), and the closed round.
-        this.channel.listen('.guess-made', (e: { round_id: number; voter_id: string }) => gameStore.onGuessMade(e));
-        this.channel.listen('.round-closed', (result: any) => gameStore.applyResult(result));
+        this.channel.listen(
+            '.guess-made',
+            (e: { round_id: number; voter_id: string }) =>
+                gameStore.onGuessMade(e),
+        );
+        this.channel.listen('.round-closed', (result: any) =>
+            gameStore.applyResult(result),
+        );
 
         this.channel.joining((user: { id: string; name: string }) => {
+            this.members.add(user.id);
+            const back = this.cancelLeave(user.id);
             gameStore.addPlayer({
                 id: user.id,
                 name: user.name,
@@ -55,193 +79,189 @@ export class WebRTCService {
                 score: 0,
                 modelReady: false,
             });
-
-            if (gameStore.localPlayer.modelReady) {
-                this.whisper('model-ready', {});
-            }
+            // Tell the newcomer who I am; the host also tells where the game stands.
+            this.introduce(user.id);
+            if (gameStore.localPlayer.isHost)
+                this.sendToPeer(user.id, 'SYNC_STATE', gameStore.getSnapshot());
+            if (back) gameStore.playerBack(user.id);
         });
 
         this.channel.leaving((user: { id: string; name: string }) => {
-            // The old socket of a player who just came back (same guest id) can report leaving late: keep the new link.
-            if (Date.now() - (this.createdAt.get(user.id) ?? 0) < 8000) return;
-            this.closePeerConnection(user.id);
+            // Phones drop the socket whenever the screen locks: wait before the player counts as gone.
+            this.cancelLeave(user.id);
+            gameStore.playerAway(user.id, true);
+            this.leaveTimers.set(
+                user.id,
+                setTimeout(() => {
+                    this.leaveTimers.delete(user.id);
+                    this.members.delete(user.id);
+                    gameStore.removePlayer(user.id);
+                }, LEAVE_GRACE_MS),
+            );
         });
 
-        this.channel.listenForWhisper('signal', (payload: { senderId: string; targetId: string; signal: any }) => {
-            if (payload.targetId === gameStore.localPlayer.id) {
-                this.handleIncomingSignal(payload.senderId, payload.signal);
-            }
-        });
-
-        this.channel.listenForWhisper('model-ready', (payload: { senderId: string }) => {
-            gameStore.handlePeerMessage({ type: 'MODEL_READY', data: {}, senderId: payload.senderId });
-        });
-    }
-
-    async handleIncomingSignal(senderId: string, signal: any) {
-        let peerConnection = this.peers.get(senderId);
-
-        // A new offer from a peer we already know: their tab reloaded or restarted. Drop the stale link quietly.
-        if (peerConnection && signal.offer && peerConnection.remoteDescription) {
-            this.dropLink(senderId);
-            peerConnection = undefined;
-        }
-        if (!peerConnection) {
-            peerConnection = this.createPeerConnection(senderId, false);
-        }
-
-        try {
-            if (signal.offer) {
-                await peerConnection.setRemoteDescription(new RTCSessionDescription(signal.offer));
-                const answer = await peerConnection.createAnswer();
-                await peerConnection.setLocalDescription(answer);
-
-                this.sendSignal(senderId, { answer });
-            } else if (signal.answer) {
-                await peerConnection.setRemoteDescription(new RTCSessionDescription(signal.answer));
-            } else if (signal.candidate) {
-                await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate));
-            }
-        } catch (err) {
-            console.error('Error handling WebRTC signal from peer:', senderId, err);
-        }
-    }
-
-    createPeerConnection(targetPeerId: string, isInitiator: boolean): RTCPeerConnection {
-        const peerConnection = new RTCPeerConnection({
-            iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' },
-            ],
-        });
-
-        this.peers.set(targetPeerId, peerConnection);
-        this.createdAt.set(targetPeerId, Date.now());
-
-        peerConnection.onicecandidate = (event) => {
-            if (event.candidate) {
-                this.sendSignal(targetPeerId, { candidate: event.candidate });
-            }
-        };
-
-        if (isInitiator) {
-            const dataChannel = peerConnection.createDataChannel('gameData');
-            this.bindDataChannel(targetPeerId, dataChannel);
-
-            peerConnection.createOffer()
-                .then((offer) => peerConnection.setLocalDescription(offer))
-                .then(() => {
-                    this.sendSignal(targetPeerId, { offer: peerConnection.localDescription });
-                })
-                .catch((err) => console.error('Failed to create offer:', err));
-        } else {
-            peerConnection.ondatachannel = (event) => {
-                this.bindDataChannel(targetPeerId, event.channel);
-            };
-        }
-
-        return peerConnection;
-    }
-
-    private bindDataChannel(peerId: string, dataChannel: RTCDataChannel) {
-        this.dataChannels.set(peerId, dataChannel);
-
-        dataChannel.onopen = () => {
-            console.log(`WebRTC Data Channel active with peer: ${peerId}`);
-            this.sendToPeer(peerId, 'SYNC_PLAYER', gameStore.localPlayer);
-            if (gameStore.localPlayer.isHost) this.sendToPeer(peerId, 'SYNC_STATE', gameStore.getSnapshot());
-        };
-
-        dataChannel.onmessage = (event) => {
-            try {
-                const payload = JSON.parse(event.data);
+        this.channel.listenForWhisper(
+            'game',
+            (payload: {
+                type: string;
+                data: any;
+                senderId: string;
+                targetId?: string;
+            }) => {
+                if (!payload || payload.senderId === gameStore.localPlayer.id)
+                    return;
+                if (
+                    payload.targetId &&
+                    payload.targetId !== gameStore.localPlayer.id
+                )
+                    return;
+                this.cancelLeave(payload.senderId);
                 gameStore.handlePeerMessage(payload);
-            } catch (err) {
-                console.error('Failed to parse P2P message payload:', err);
-            }
-        };
+            },
+        );
 
-        dataChannel.onclose = () => {
-            // Only the current link counts: a stale one closing after a reconnect must not remove the player.
-            if (this.dataChannels.get(peerId) === dataChannel) this.closePeerConnection(peerId);
-        };
+        // Pages from before 2026-12-26 send model-ready as a whisper; they also need a reload (see GameStore.oldPages).
+        this.channel.listenForWhisper(
+            'model-ready',
+            (payload: { senderId: string }) => {
+                gameStore.handlePeerMessage({
+                    type: 'MODEL_READY',
+                    data: payload ?? {},
+                    senderId: payload?.senderId,
+                });
+            },
+        );
+        this.channel.listenForWhisper(
+            'signal',
+            (payload: { senderId: string }) => {
+                if (payload?.senderId) gameStore.markOldPage(payload.senderId);
+            },
+        );
+
+        this.bindConnection();
     }
 
-    private sendSignal(targetId: string, signalData: any) {
-        if (this.channel) {
-            this.channel.whisper('signal', {
-                senderId: gameStore.localPlayer.id,
-                targetId,
-                signal: signalData,
-            });
+    /** After the websocket comes back (screen lock, network), catch up: presence, the host's state, the server's round. */
+    private bindConnection() {
+        if (this.boundConnection) return;
+        this.boundConnection = true;
+        const pusher = window.Echo?.connector?.pusher;
+        pusher?.connection?.bind(
+            'state_change',
+            (s: { previous: string; current: string }) => {
+                if (
+                    s.current === 'connected' &&
+                    s.previous !== 'connected' &&
+                    this.channel
+                )
+                    this.resync();
+            },
+        );
+        // Back from a locked screen or a dead network: reconnect at once instead of waiting for the next retry.
+        const wake = () => {
+            if (!this.channel) return;
+            const state = pusher?.connection?.state;
+            if (state && state !== 'connected' && state !== 'connecting')
+                pusher.connect();
+            this.resync();
+        };
+        document.addEventListener(
+            'visibilitychange',
+            () => document.visibilityState === 'visible' && wake(),
+        );
+        window.addEventListener('online', wake);
+        window.addEventListener(
+            'pageshow',
+            (e) => (e as PageTransitionEvent).persisted && wake(),
+        );
+    }
+
+    resync() {
+        this.introduce();
+        if (!gameStore.localPlayer.isHost) this.askForState();
+        gameStore.syncFromServer();
+    }
+
+    /** My player card and model state, to everybody or to one device. */
+    introduce(targetId?: string) {
+        const send = (type: string, data: any) =>
+            targetId
+                ? this.sendToPeer(targetId, type, data)
+                : this.broadcast(type, data);
+        send('SYNC_PLAYER', JSON.parse(JSON.stringify(gameStore.localPlayer)));
+        const model = gameStore.modelStateMessage();
+        if (model) send(model.type, model.data);
+    }
+
+    /** Ask the room where the game stands; again after 2 s if nobody answered. */
+    askForState() {
+        this.stateHeard = false;
+        if (this.stateTimer) clearTimeout(this.stateTimer);
+        this.broadcast('STATE_PLEASE', {});
+        this.stateTimer = setTimeout(() => {
+            if (!this.stateHeard && this.channel)
+                this.broadcast('STATE_PLEASE', {});
+        }, 2000);
+    }
+
+    private cancelLeave(id: string): boolean {
+        const t = this.leaveTimers.get(id);
+        if (!t) return false;
+        clearTimeout(t);
+        this.leaveTimers.delete(id);
+        return true;
+    }
+
+    private send(payload: {
+        type: string;
+        data: any;
+        senderId: string;
+        targetId?: string;
+    }) {
+        if (!this.channel) return;
+        try {
+            this.channel.whisper('game', payload);
+        } catch (err) {
+            console.error('[rtc] whisper failed', err);
         }
     }
 
     broadcast(type: string, data: any) {
-        const payload = JSON.stringify({ type, data, senderId: gameStore.localPlayer.id });
-        this.dataChannels.forEach((dataChannel) => {
-            if (dataChannel.readyState === 'open') {
-                dataChannel.send(payload);
-            }
+        this.send({ type, data, senderId: gameStore.localPlayer.id });
+    }
+
+    sendToPeer(peerId: string, type: string, data: any) {
+        this.send({
+            type,
+            data,
+            senderId: gameStore.localPlayer.id,
+            targetId: peerId,
         });
     }
 
     whisper(type: string, data: any) {
-        if (this.channel) {
-            this.channel.whisper(type, { ...data, senderId: gameStore.localPlayer.id });
-        }
+        if (this.channel)
+            this.channel.whisper(type, {
+                ...data,
+                senderId: gameStore.localPlayer.id,
+            });
     }
 
     sendModelReady() {
-        this.whisper('model-ready', {});
-        this.broadcast('MODEL_READY', {});
-    }
-
-    // Sends message to a SPECIFIC connected peer over WebRTC
-    sendToPeer(peerId: string, type: string, data: any) {
-        const dataChannel = this.dataChannels.get(peerId);
-        if (dataChannel && dataChannel.readyState === 'open') {
-            dataChannel.send(JSON.stringify({ type, data, senderId: gameStore.localPlayer.id }));
-        }
-    }
-
-    /** Close the link to a peer without removing the player (they are reconnecting). */
-    private dropLink(peerId: string) {
-        const dc = this.dataChannels.get(peerId);
-        this.dataChannels.delete(peerId);
-        dc?.close();
-        this.peers.get(peerId)?.close();
-        this.peers.delete(peerId);
-    }
-
-    closePeerConnection(peerId: string) {
-        const dataChannel = this.dataChannels.get(peerId);
-        if (dataChannel) {
-            dataChannel.close();
-            this.dataChannels.delete(peerId);
-        }
-
-        const pc = this.peers.get(peerId);
-        if (pc) {
-            pc.close();
-            this.peers.delete(peerId);
-        }
-
-        gameStore.removePlayer(peerId);
+        this.broadcast('MODEL_READY', { cap: gameStore.localPlayer.cap });
+        // Older pages in the room listen for this one.
+        this.whisper('model-ready', { cap: gameStore.localPlayer.cap });
     }
 
     leaveRoom(roomId: number | string) {
         if (this.channel) {
-            this.channel.whisper('peer-left', { userId: gameStore.localPlayer.id });
+            this.broadcast('LEFT', {});
             window.Echo.leaveChannel(`room.${roomId}`);
             this.channel = null;
         }
-
-        this.dataChannels.forEach((dataChannel) => dataChannel.close());
-        this.peers.forEach((peerConnection) => peerConnection.close());
-
-        this.dataChannels.clear();
-        this.peers.clear();
+        this.leaveTimers.forEach((t) => clearTimeout(t));
+        this.leaveTimers.clear();
+        this.roomId = null;
     }
 }
 
