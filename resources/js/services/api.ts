@@ -52,6 +52,8 @@ export interface RoundProgress {
     answers: { id: number; text: string }[];
     answer_seconds_left: number;
     voting: boolean;
+    /** The id of my own answer, if I answered (only the asking player's). */
+    mine?: number | null;
 }
 
 export type RoundState = { closed: true; result: RoundResult } | RoundProgress;

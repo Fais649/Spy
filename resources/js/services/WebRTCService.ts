@@ -99,10 +99,16 @@ export class WebRTCService {
         pusher?.connection?.bind('state_change', (s: { previous: string; current: string }) => {
             if (s.current === 'connected' && s.previous !== 'connected' && this.channel) this.resync();
         });
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && this.channel) this.resync();
-        });
-        window.addEventListener('online', () => this.channel && this.resync());
+        // Back from a locked screen or a dead network: reconnect at once instead of waiting for the next retry.
+        const wake = () => {
+            if (!this.channel) return;
+            const state = pusher?.connection?.state;
+            if (state && state !== 'connected' && state !== 'connecting') pusher.connect();
+            this.resync();
+        };
+        document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wake());
+        window.addEventListener('online', wake);
+        window.addEventListener('pageshow', (e) => (e as PageTransitionEvent).persisted && wake());
     }
 
     resync() {

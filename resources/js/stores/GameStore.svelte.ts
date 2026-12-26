@@ -106,6 +106,8 @@ export class GameEngine {
     private scoredRound = 0;
     private seenAt: Record<string, number> = {};
     private syncing = false;
+    /** Who was in the room when the question came: a player who joins later does not hold the round up. */
+    private roundPlayers: string[] = [];
     private lastSync = 0;
 
     on(fn: (e: GameEvent) => void) {
@@ -269,6 +271,8 @@ export class GameEngine {
         this.modelLoadProgress = 1;
         this.modelError = null;
         rtc.sendModelReady();
+        // Ready in the middle of a round (after a reload): write the AI's answer if it is still missing and it is mine to write.
+        if (this.phase === 'ANSWERING' && this.currentQuestion && !this.hasAnswered('AI')) this.generateAiAnswer(this.currentQuestion);
     }
     /** Non-hosts wait for the host's model choice before they download (or 4 s, whichever first). */
     waitForSettingsThenLoad() {
@@ -462,6 +466,7 @@ export class GameEngine {
         }
         this.currentQuestion = text;
         this.answers = [];
+        this.roundPlayers = this.players.map((p) => p.id);
         this.phase = 'ANSWERING';
         this.startWithEndTime(Date.now() + ANSWER_SECONDS * 1000);
         rtc.broadcast('PREPARE_QUESTION', { question: text, roundId: this.roundId, ruleset: this.roundRuleset, fellBack: this.fellBack, roundNumber: this.roundNumber });
@@ -479,6 +484,7 @@ export class GameEngine {
         this.roundRuleset = r.ruleset;
         this.fellBack = r.fellBack;
         this.askerId = r.askerId;
+        this.roundPlayers = this.players.map((p) => p.id);
         this.phase = 'ANSWERING';
         this.startWithEndTime(Date.now() + r.secondsLeft * 1000);
         this.emit({ type: 'question', playerId: r.askerId });
@@ -571,7 +577,7 @@ export class GameEngine {
 
     private checkAnswerCompletion() {
         if (this.phase !== 'ANSWERING') return;
-        const humans = this.players.filter((p) => p.id !== this.askerId && !p.away);
+        const humans = this.players.filter((p) => p.id !== this.askerId && !p.away && (this.roundPlayers.length === 0 || this.roundPlayers.includes(p.id)));
         const done = humans.every((p) => this.hasAnswered(p.id));
         const aiDone = this.hasAnswered('AI') || !this.getAiGeneratorId();
         if (humans.length > 0 && done && aiDone) this.endAnsweringPhase();
@@ -673,8 +679,13 @@ export class GameEngine {
         if (p.round_id !== this.roundId) return;
         this.serverAnswered = p.answered;
         for (const a of p.answers) {
-            if (!this.answers.some((x) => x.id === a.id)) this.answers.push({ id: a.id, text: a.text, authorId: '' });
+            const mine = a.id === p.mine;
+            const known = this.answers.find((x) => x.id === a.id);
+            if (!known) this.answers.push({ id: a.id, text: a.text, authorId: mine ? this.localPlayer.id : '' });
+            else if (mine) known.authorId = this.localPlayer.id;
         }
+        // The device that writes the AI's answer changed (reload, screen lock): write it if it is missing.
+        if (this.phase === 'ANSWERING' && !p.answered.includes('AI') && this.currentQuestion) this.generateAiAnswer(this.currentQuestion);
         if (this.phase === 'ANSWERING') {
             if (Math.abs(this.timerEnd - (Date.now() + p.answer_seconds_left * 1000)) > 3000 && !this.aiGrace) this.startWithEndTime(Date.now() + p.answer_seconds_left * 1000);
             if (p.voting) this.beginGuessing();

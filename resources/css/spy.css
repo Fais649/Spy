@@ -197,8 +197,8 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .spy-root { min-height: 100svh; background: var(--ground); color: var(--ink); font: 18px/1.35 var(--font-text); }
 .codepill { font: 700 18px/1 var(--font-text); letter-spacing: .3em; padding-right: calc(var(--s4) - .3em); }
 .codepill svg { margin-right: 4px; }
-.seg button:disabled { cursor: default; }
-.seg button:disabled:not([aria-pressed=true]) { color: #9a9a9a; }
+.seg button:disabled, .seg button.off { cursor: default; }
+.seg button:disabled:not([aria-pressed=true]), .seg button.off:not([aria-pressed=true]) { color: #9a9a9a; }
 .seg[aria-disabled=true] button[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .note { margin: 0; font-size: 14px; color: var(--quiet); max-width: 32ch; }
 .err { margin: 0; font-size: 14px; color: var(--ink); max-width: 32ch; border: 1px dashed var(--ink); border-radius: 999px; padding: 6px 14px; }

@@ -28,6 +28,7 @@
     }
 </script>
 
+{#if hint}<p class="hint" role="alert">{hint}</p>{/if}
 <label class="field">
     <textarea
         rows="1"
@@ -51,4 +52,3 @@
     <svg class="over" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
     <span class="sr" aria-live="polite">{said}</span>
 </div>
-{#if hint}<p class="hint" role="alert">{hint}</p>{/if}

@@ -31,7 +31,8 @@
     const look = (id: string) => lookFor(id, game.palettes[id]);
     const answered = (id: string) => game.hasAnswered(id);
     const isTyping = (id: string) => now - (game.typing[id] ?? 0) < 2200;
-    const myAnswer = $derived(game.answers.find((a) => a.authorId === me.id) ?? null);
+    const myAnswer = $derived(game.answers.find((a) => a.authorId === me.id) ?? (game.serverAnswered.includes(me.id) ? { id: 0, text: 'Your answer is in.', authorId: me.id } : null));
+    const hostName = $derived(game.players.find((p) => p.isHost)?.name ?? 'The host');
     const others = $derived(game.players.filter((p) => p.id !== game.askerId));
     const result = $derived(game.result);
     const found = $derived((result?.found ?? 0) > 0);
@@ -391,20 +392,22 @@
                             aria-pressed={game.settings.model === m.id}
                             aria-label="{i === 0 ? 'Small' : 'Large'} AI model, {m.name}, {m.size} download"
                             title={m.name}
-                            disabled={!me.isHost}
-                            onclick={() => game.setModel(m.id)}><Icon dots={i === 0 ? 2 : 3} /><span class="mb">{m.size.replace(' MB', '')}</span>MB</button
+                            class:off={!me.isHost}
+                            aria-disabled={!me.isHost}
+                            onclick={() => (me.isHost ? game.setModel(m.id) : flashHint(`${hostName} picks the AI model.`))}><Icon dots={i === 0 ? 2 : 3} /><span class="mb">{m.size.replace(' MB', '')}</span>MB</button
                         >
                     {/each}
                 </div>
                 <div class="seg" role="group" aria-label="Who guesses, chosen by the host" aria-disabled={!me.isHost}>
-                    <button type="button" aria-pressed={game.settings.ruleset === 'one'} aria-label="One guesses: the asker picks the AI's answer" title="One guesses" disabled={!me.isHost} onclick={() => game.setRuleset('one')}><Icon name="eye" /></button>
+                    <button type="button" aria-pressed={game.settings.ruleset === 'one'} aria-label="One guesses: the asker picks the AI's answer" title="One guesses" class:off={!me.isHost} aria-disabled={!me.isHost} onclick={() => (me.isHost ? game.setRuleset('one') : flashHint(`${hostName} picks who guesses.`))}><Icon name="eye" /></button>
                     <button
                         type="button"
                         aria-pressed={game.settings.ruleset === 'all'}
                         aria-label="Everyone guesses: all players pick the AI's answer{canAll ? '' : ', needs 3 players'}"
                         title="Everyone guesses"
-                        disabled={!me.isHost || !canAll}
-                        onclick={() => game.setRuleset('all')}><Icon name="eyes" /></button
+                        class:off={!me.isHost || !canAll}
+                        aria-disabled={!me.isHost || !canAll}
+                        onclick={() => (!me.isHost ? flashHint(`${hostName} picks who guesses.`) : !canAll ? flashHint('Everyone guesses needs 3 players.') : game.setRuleset('all'))}><Icon name="eyes" /></button
                     >
                 </div>
                 <p class="note">
@@ -527,6 +530,7 @@
             </div>
         {/if}
         {#if game.modelError && game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER'}<p class="note">The AI could not load on this device; another player's device writes its answer.</p>{/if}
+        {#if (game.phase === 'REVEAL' || game.phase === 'GUESSING') && game.answers.length > 0 && !game.hasAnswered('AI')}<p class="note">No AI answer came this round: the device writing it dropped out.</p>{/if}
         {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
         {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
     </div>
