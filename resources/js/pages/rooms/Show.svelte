@@ -82,7 +82,7 @@
     function orbState(p: Player): OrbState {
         switch (game.phase) {
             case 'LOBBY':
-                if (p.modelFailed || (p.id === me.id && game.modelError)) return 'error';
+                if ((p.modelFailed && !p.noModel) || (p.id === me.id && game.modelError)) return 'error';
                 return p.modelReady ? 'idle' : 'loading';
             case 'QUESTION':
                 return p.id === game.askerId && isTyping(p.id) ? 'typing' : 'idle';
@@ -382,12 +382,14 @@
                 </p>
             </div>
             {#if game.modelError}<p class="err" role="alert">The AI could not load on this device. You can still play: another player's device writes its answer.</p>{/if}
-            {#if me.isHost && game.players.length >= 2 && game.allPlayersReady && !game.someoneHasModel}<p class="err">No device here could load the AI. Try again, or pick the small model.</p>{/if}
+            {#if game.needsComputer}<p class="err" role="status">Someone needs to join from a computer. The AI runs on a computer; phones and tablets play without it.</p>
+            {:else if me.isHost && game.players.length >= 2 && game.allPlayersReady && !game.someoneHasModel}<p class="err">No device here could load the AI. Try again, or pick the small model.</p>{/if}
+            {#if me.noModel && !game.needsComputer}<p class="note">This device plays without downloading the AI: a computer in the room writes its answer.</p>{/if}
             <div class="row">
                 <button class="circ s" type="button" aria-label="Leave room" title="Leave room" onclick={leave}><Icon name="leave" /></button>
                 {#if me.isHost}
-                    {@const ok = game.allPlayersReady && game.someoneHasModel && game.players.length >= 2}
-                    <button class="circ l solid" type="button" disabled={!ok} aria-label={ok ? 'Start the round' : `Start the round (waiting, ${readyCount} of ${game.players.length} ready)`} title="Start the round" onclick={() => game.startGame()}>
+                    {@const ok = game.someoneHasModel && game.players.length >= 2}
+                    <button class="circ l solid" type="button" disabled={!ok} aria-label={ok ? 'Start the round' : game.players.length < 2 ? 'Start the round (waiting for a second player)' : 'Start the round (waiting for a device with the AI)'} title="Start the round" onclick={() => game.startGame()}>
                         <Icon name="play" />
                         <svg class="wait" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 - (readyCount / Math.max(game.players.length, 2)) * 100} /></svg>
                     </button>
@@ -400,7 +402,7 @@
                     <span style="width:44px" aria-hidden="true"></span>
                 {/if}
             </div>
-            <p class="line">{game.players.length < 2 ? 'Share the code to invite players.' : me.isHost ? 'Start when all are ready.' : 'The host starts.'}</p>
+            <p class="line">{game.players.length < 2 ? 'Share the code to invite players.' : me.isHost ? (game.someoneHasModel ? 'Start when you like.' : 'Start once a device has the AI.') : 'The host starts.'}</p>
         {:else if game.phase === 'QUESTION'}
             {#if game.isAsker}
                 <p class="line">Ask the room.</p>

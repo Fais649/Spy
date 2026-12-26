@@ -74,7 +74,7 @@ export class WebRTCService {
         });
 
         this.channel.listenForWhisper('model-ready', (payload: { senderId: string }) => {
-            gameStore.handlePeerMessage({ type: 'MODEL_READY', data: {}, senderId: payload.senderId });
+            gameStore.handlePeerMessage({ type: 'MODEL_READY', data: payload, senderId: payload.senderId });
         });
     }
 
@@ -149,6 +149,8 @@ export class WebRTCService {
         dataChannel.onopen = () => {
             console.log(`WebRTC Data Channel active with peer: ${peerId}`);
             this.sendToPeer(peerId, 'SYNC_PLAYER', gameStore.localPlayer);
+            const model = gameStore.modelStateMessage();
+            if (model) this.sendToPeer(peerId, model.type, model.data);
             if (gameStore.localPlayer.isHost) this.sendToPeer(peerId, 'SYNC_STATE', gameStore.getSnapshot());
         };
 
@@ -193,8 +195,8 @@ export class WebRTCService {
     }
 
     sendModelReady() {
-        this.whisper('model-ready', {});
-        this.broadcast('MODEL_READY', {});
+        this.whisper('model-ready', { cap: gameStore.localPlayer.cap });
+        this.broadcast('MODEL_READY', { cap: gameStore.localPlayer.cap });
     }
 
     // Sends message to a SPECIFIC connected peer over WebRTC

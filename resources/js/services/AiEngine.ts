@@ -27,6 +27,41 @@ export interface ModelInfo {
     size: string;
 }
 
+/** Phones and tablets never load a model: too big for their memory, and it froze the page while its player typed. */
+export function isPhoneOrTablet(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod|Android|Mobile|Silk|Kindle|BlackBerry|Opera Mini|IEMobile/i.test(ua)) return true;
+    // iPadOS reports itself as a Mac; a Mac with a touch screen is an iPad.
+    return /Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1;
+}
+
+let gpuCheck: Promise<boolean> | null = null;
+/** Whether this browser offers WebGPU with a usable adapter. */
+export function hasWebGPU(): Promise<boolean> {
+    gpuCheck ??= (async () => {
+        if (typeof navigator === 'undefined' || !('gpu' in navigator)) return false;
+        try {
+            return !!(await (navigator as any).gpu.requestAdapter());
+        } catch {
+            return false;
+        }
+    })();
+    return gpuCheck;
+}
+
+/** What this device can do with the model: webgpu, wasm (a computer without WebGPU: only when nobody has WebGPU), none (phones). */
+export type AiCapability = 'webgpu' | 'wasm' | 'none';
+export async function aiCapability(): Promise<AiCapability> {
+    try {
+        if (localStorage.getItem('spyFakeAi') === '1') return localStorage.getItem('spyFakeCap') as AiCapability || (isPhoneOrTablet() ? 'none' : 'webgpu');
+    } catch {
+        /* no storage */
+    }
+    if (isPhoneOrTablet()) return 'none';
+    return (await hasWebGPU()) ? 'webgpu' : 'wasm';
+}
+
 export const availableModels: ModelInfo[] = [
     { id: 'smollm2-360m-instruct', name: 'SmolLM2 360M', size: '369 MB' },
     { id: 'gemma-3-1b-it', name: 'Gemma 3 1B (Google)', size: '859 MB' },
@@ -134,15 +169,7 @@ class AIEngine {
     }
 
     private async detectDevice(): Promise<'webgpu' | 'wasm'> {
-        if (typeof navigator !== 'undefined' && 'gpu' in navigator) {
-            try {
-                const adapter = await (navigator as any).gpu.requestAdapter();
-                if (adapter) return 'webgpu';
-            } catch {
-                // WebGPU not available
-            }
-        }
-        return 'wasm';
+        return (await hasWebGPU()) ? 'webgpu' : 'wasm';
     }
 
     async generateAnswer(question: string): Promise<string> {

@@ -1,4 +1,4 @@
-import { ai, availableModels, type ModelLoadProgress } from '@/services/AiEngine';
+import { ai, aiCapability, availableModels, type AiCapability, type ModelLoadProgress } from '@/services/AiEngine';
 import { api, ApiError, setGuest, type RoundResult, type RoundState } from '@/services/api';
 import { rtc } from '@/services/WebRTCService';
 import { freePalette } from '@/spy/look';
@@ -14,7 +14,15 @@ export interface Player {
     modelReady: boolean;
     /** The model could not load on this device: plays as a human, never writes the AI's answer. */
     modelFailed?: boolean;
+    /** Page version: 2 since phones stopped loading the model. Older pages send nothing here. */
+    ver?: number;
+    /** What the device can do with the model (pages from version 2 on). */
+    cap?: AiCapability;
+    /** Plays without the model on purpose (phone, or a computer without WebGPU while another device has it): ready, no error. */
+    noModel?: boolean;
 }
+
+export const PAGE_VERSION = 2;
 
 export interface Answer {
     id: number;
@@ -61,7 +69,7 @@ export class GameEngine {
     departed = $state<Player[]>([]);
     error = $state<string | null>(null);
 
-    localPlayer = $state<Player>({ id: '', name: localStorage.getItem('displayName') || '', isHost: false, score: 0, modelReady: false });
+    localPlayer = $state<Player>({ id: '', name: localStorage.getItem('displayName') || '', isHost: false, score: 0, modelReady: false, ver: PAGE_VERSION });
 
     modelLoadProgress = $state<number>(0);
     modelLoadMessage = $state<string>('');
@@ -76,6 +84,9 @@ export class GameEngine {
     /** Host: points of players who dropped out, given back when the same guest comes back. */
     private pastScores: Record<string, number> = {};
     private aiGrace = false;
+    private aiWritingRound: number | null = null;
+    private capCheck: Promise<AiCapability> | null = null;
+    private wasmWatch: ReturnType<typeof setInterval> | null = null;
 
     on(fn: (e: GameEvent) => void) {
         this.listeners.add(fn);
@@ -96,6 +107,10 @@ export class GameEngine {
     get someoneHasModel(): boolean {
         return this.players.some((p) => p.modelReady);
     }
+    /** Every device in the room plays without the model on purpose (phones only): a computer has to join. */
+    get needsComputer(): boolean {
+        return this.players.length > 0 && this.players.every((p) => p.noModel) && !this.players.some((p) => p.cap === 'wasm');
+    }
     get isAsker() {
         return this.localPlayer.id === this.askerId;
     }
@@ -115,7 +130,48 @@ export class GameEngine {
     }
 
     // ---------- the AI model ----------
+    private capability(): Promise<AiCapability> {
+        this.capCheck ??= aiCapability().then((c) => (this.localPlayer.cap = c));
+        return this.capCheck;
+    }
+    /** Another device has (or is about to have) the model, so a computer without WebGPU need not run it on the CPU. */
+    private someoneElseCanRun(): boolean {
+        return this.players.some(
+            (p) => p.id !== this.localPlayer.id && (p.modelReady || (p.cap === 'webgpu' && !p.modelFailed) || (p.ver === undefined && !p.modelFailed)),
+        );
+    }
+    private markNoModel() {
+        this.modelError = null;
+        this.modelLoadProgress = 0;
+        const changed = !this.localPlayer.noModel || !this.localPlayer.modelFailed || this.localPlayer.modelReady;
+        this.localPlayer.noModel = true;
+        // Older pages know only "failed": for them that means plays as a human, ready.
+        this.localPlayer.modelFailed = true;
+        this.localPlayer.modelReady = false;
+        if (changed) rtc.broadcast('MODEL_FAILED', { noModel: true, cap: this.localPlayer.cap });
+    }
+    /** A computer without WebGPU waits while another device has the model, and steps in when none does. */
+    private watchForWasm() {
+        if (this.wasmWatch) return;
+        this.wasmWatch = setInterval(() => {
+            if (this.localPlayer.cap !== 'wasm' || this.localPlayer.modelReady || !this.localPlayer.noModel) return;
+            if (!this.someoneElseCanRun()) this.startModelLoad();
+        }, 3000);
+    }
+    /** The state of my model, for a peer whose link just opened (it may have missed the broadcast). */
+    modelStateMessage(): { type: string; data: any } | null {
+        if (this.localPlayer.modelReady) return { type: 'MODEL_READY', data: { cap: this.localPlayer.cap } };
+        if (this.localPlayer.modelFailed) return { type: 'MODEL_FAILED', data: { noModel: !!this.localPlayer.noModel, cap: this.localPlayer.cap } };
+        return null;
+    }
+
     async startModelLoad(): Promise<void> {
+        const cap = await this.capability();
+        if (cap === 'none') return this.markNoModel();
+        if (cap === 'wasm') {
+            this.watchForWasm();
+            if (this.someoneElseCanRun()) return this.markNoModel();
+        }
         if (ai.status === 'ready' && ai.currentModelId === this.settings.model) {
             this.markModelReady();
             return;
@@ -129,6 +185,7 @@ export class GameEngine {
         this.modelError = null;
         if (this.localPlayer.modelFailed) {
             this.localPlayer.modelFailed = false;
+            this.localPlayer.noModel = false;
             rtc.broadcast('MODEL_LOADING', {});
         }
         try {
@@ -142,6 +199,7 @@ export class GameEngine {
     private markModelFailed(message: string) {
         this.modelError = message || 'failed';
         if (this.localPlayer.modelFailed) return;
+        this.localPlayer.noModel = false;
         this.localPlayer.modelReady = false;
         this.localPlayer.modelFailed = true;
         rtc.broadcast('MODEL_FAILED', {});
@@ -149,6 +207,7 @@ export class GameEngine {
     private markModelReady() {
         this.localPlayer.modelReady = true;
         this.localPlayer.modelFailed = false;
+        this.localPlayer.noModel = false;
         this.modelLoadProgress = 1;
         this.modelError = null;
         rtc.sendModelReady();
@@ -165,7 +224,7 @@ export class GameEngine {
         const modelChanged = s.model !== this.settings.model || !this.localPlayer.modelReady;
         this.settings = { ...s };
         if (modelChanged && availableModels.some((m) => m.id === s.model)) {
-            if (ai.currentModelId !== s.model || ai.status !== 'ready') {
+            if ((ai.currentModelId !== s.model || ai.status !== 'ready') && !this.localPlayer.noModel) {
                 this.localPlayer.modelReady = false;
                 rtc.broadcast('MODEL_LOADING', {});
             }
@@ -191,6 +250,10 @@ export class GameEngine {
             this.departed = this.departed.filter((p) => p.id !== player.id);
             if (back !== undefined && this.localPlayer.isHost) setTimeout(() => rtc.sendToPeer(player.id, 'SYNC_STATE', this.getSnapshot()), 300);
             this.emit({ type: 'joined', playerId: player.id });
+        } else if (player.ver !== undefined && player.id !== this.localPlayer.id) {
+            // A newer page tells its model state with its details; the presence list only knew the name.
+            const p = this.players.find((x) => x.id === player.id)!;
+            Object.assign(p, { ver: player.ver, cap: player.cap, noModel: player.noModel, modelReady: player.modelReady, modelFailed: player.modelFailed });
         }
         if (this.localPlayer.isHost) this.assignPalettes();
     }
@@ -213,8 +276,8 @@ export class GameEngine {
         this.players = this.players.filter((p) => p.id !== playerId);
         if (this.roundNumber > 0) this.departed = [...this.departed, { ...leaving }];
         if (leaving.isHost && this.players.length > 0) {
-            const ready = this.players.filter((p) => p.modelReady);
-            const next = ready.length > 0 ? ready[0] : this.players[0];
+            // The same choice on every device: a device with the model first, then the lowest id.
+            const next = [...this.players].sort((a, b) => Number(b.modelReady) - Number(a.modelReady) || a.id.localeCompare(b.id))[0];
             next.isHost = true;
             if (next.id === this.localPlayer.id) this.localPlayer.isHost = true;
         }
@@ -223,7 +286,7 @@ export class GameEngine {
         }
         this.emit({ type: 'left', playerId });
         // The device writing the AI's answer is gone: the next device with the model writes it.
-        if (wasWriter && this.phase === 'ANSWERING' && this.currentQuestion && !this.answers.some((a) => a.authorId === 'AI')) {
+        if ((wasWriter || leaving.isHost) && this.phase === 'ANSWERING' && this.currentQuestion && !this.answers.some((a) => a.authorId === 'AI')) {
             this.generateAiAnswer(this.currentQuestion);
         }
         if (this.phase === 'ANSWERING') this.checkAnswerCompletion();
@@ -237,10 +300,30 @@ export class GameEngine {
         this.askerId = sorted[i === -1 ? 0 : (i + 1) % sorted.length].id;
     }
 
+    /**
+     * Who writes the AI's answer: the host if its device has the model (also when the host asks), else a computer
+     * with the model (WebGPU first, lowest id). Every device computes the same from the same player list.
+     */
     private getAiGeneratorId(): string | null {
+        const ready = this.players.filter((p) => p.modelReady);
+        if (ready.length === 0) return null;
+        const host = ready.find((p) => p.isHost);
+        if (host) return host.id;
+        const rank = (p: Player) => (p.cap === 'webgpu' ? 0 : p.cap === 'wasm' ? 1 : p.cap === undefined ? 2 : 3);
+        return [...ready].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))[0].id;
+    }
+    /** The choice pages before version 2 make: the lowest id with the model that does not ask. */
+    private legacyAiGeneratorId(): string | null {
         const ready = this.players.filter((p) => p.modelReady);
         const others = ready.filter((p) => p.id !== this.askerId).sort((a, b) => a.id.localeCompare(b.id));
         return others[0]?.id ?? ready[0]?.id ?? null;
+    }
+    /** Whether this device writes the AI's answer. With older pages in the room it also writes when they would expect it to: the server keeps the first AI answer only. */
+    private iWriteAi(): boolean {
+        if (!this.localPlayer.modelReady) return false;
+        const me = this.localPlayer.id;
+        if (this.getAiGeneratorId() === me) return true;
+        return this.players.some((p) => p.ver === undefined) && this.legacyAiGeneratorId() === me;
     }
 
     private resetRound() {
@@ -298,8 +381,9 @@ export class GameEngine {
     }
 
     private async generateAiAnswer(question: string) {
-        if (this.localPlayer.id !== this.getAiGeneratorId() || this.roundId === null) return;
+        if (!this.iWriteAi() || this.roundId === null || this.aiWritingRound === this.roundId) return;
         const round = this.roundId;
+        this.aiWritingRound = round;
         let text: string;
         try {
             text = (await ai.generateAnswer(question)).trim().slice(0, 190) || '...';
@@ -552,6 +636,8 @@ export class GameEngine {
                 if (p) {
                     p.modelReady = true;
                     p.modelFailed = false;
+                    p.noModel = false;
+                    if (d.cap) p.cap = d.cap;
                 }
                 break;
             }
@@ -560,6 +646,7 @@ export class GameEngine {
                 if (p) {
                     p.modelReady = false;
                     p.modelFailed = false;
+                    p.noModel = false;
                 }
                 break;
             }
@@ -568,6 +655,8 @@ export class GameEngine {
                 if (p) {
                     p.modelReady = false;
                     p.modelFailed = true;
+                    p.noModel = !!d.noModel;
+                    if (d.cap) p.cap = d.cap;
                 }
                 break;
             }

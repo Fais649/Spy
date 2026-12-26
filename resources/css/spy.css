@@ -205,3 +205,7 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .ans:disabled { cursor: default; }
 .ans.own { border-style: dotted; color: var(--quiet); }
 .orb[data-state=loading] .hoop { opacity: .6; border-style: dashed; animation: spin 6s linear infinite; }
+
+/* Send with too few or too many words: looks waiting, still answers a tap with what is missing. */
+.circ.wait { background: var(--ground); color: #9a9a9a; border: 1px dashed #9a9a9a; }
+.hint { margin: 0; font-size: 14px; color: var(--ink); border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 14px; max-width: 32ch; text-align: center; }
