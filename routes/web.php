@@ -4,6 +4,7 @@ use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
@@ -20,6 +21,7 @@ Route::middleware('throttle:rounds')->withoutMiddleware([
     StartSession::class,
     ShareErrorsFromSession::class,
     ValidateCsrfToken::class,
+    PreventRequestForgery::class,
     HandleInertiaRequests::class,
     HandleAppearance::class,
 ])->group(function () {

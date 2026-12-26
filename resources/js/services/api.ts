@@ -17,7 +17,11 @@ export class ApiError extends Error {
     }
 }
 
-async function call<T = any>(method: 'GET' | 'POST', url: string, body?: unknown): Promise<T> {
+async function call<T = any>(
+    method: 'GET' | 'POST',
+    url: string,
+    body?: unknown,
+): Promise<T> {
     const res = await fetch(url, {
         method,
         credentials: 'same-origin',
@@ -26,7 +30,10 @@ async function call<T = any>(method: 'GET' | 'POST', url: string, body?: unknown
             'Content-Type': 'application/json',
             'X-Guest-ID': guest.id,
             'X-Guest-Sig': guest.sig,
-            'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '',
+            'X-CSRF-TOKEN':
+                document.querySelector<HTMLMetaElement>(
+                    'meta[name="csrf-token"]',
+                )?.content || '',
         },
         body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -70,12 +77,33 @@ export interface RoundResult {
 }
 
 export const api = {
-    createRound: (code: string, question: string, ruleset: string, players: string[]) =>
-        call<{ round_id: number; ruleset: 'one' | 'all'; fell_back: boolean }>('POST', `/rooms/${code}/rounds`, { question, ruleset, players }),
-    answer: (round: number, text: string, isAi = false) => call<{ answer_id: number }>('POST', `/rounds/${round}/answers`, { text, ai: isAi }),
-    voting: (round: number) => call<RoundState>('POST', `/rounds/${round}/voting`),
-    guess: (round: number, answerId: number) => call<RoundState>('POST', `/rounds/${round}/guesses`, { answer_id: answerId }),
-    absent: (round: number, playerId: string) => call<RoundState>('POST', `/rounds/${round}/absent`, { player_id: playerId }),
+    createRound: (
+        code: string,
+        question: string,
+        ruleset: string,
+        players: string[],
+    ) =>
+        call<{ round_id: number; ruleset: 'one' | 'all'; fell_back: boolean }>(
+            'POST',
+            `/rooms/${code}/rounds`,
+            { question, ruleset, players },
+        ),
+    answer: (round: number, text: string, isAi = false) =>
+        call<{ answer_id: number }>('POST', `/rounds/${round}/answers`, {
+            text,
+            ai: isAi,
+        }),
+    voting: (round: number) =>
+        call<RoundState>('POST', `/rounds/${round}/voting`),
+    guess: (round: number, answerId: number) =>
+        call<RoundState>('POST', `/rounds/${round}/guesses`, {
+            answer_id: answerId,
+        }),
+    absent: (round: number, playerId: string) =>
+        call<RoundState>('POST', `/rounds/${round}/absent`, {
+            player_id: playerId,
+        }),
     state: (round: number) => call<RoundState>('GET', `/rounds/${round}`),
-    latest: (code: string) => call<{ round: RoundState | null }>('GET', `/rooms/${code}/round`),
+    latest: (code: string) =>
+        call<{ round: RoundState | null }>('GET', `/rooms/${code}/round`),
 };

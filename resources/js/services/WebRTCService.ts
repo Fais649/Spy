@@ -34,14 +34,22 @@ export class WebRTCService {
         this.channel = window.Echo.join(`room.${roomId}`);
 
         this.channel.here((users: Array<{ id: string; name: string }>) => {
-            const alone = users.filter((u) => u.id !== gameStore.localPlayer.id).length === 0;
+            const alone =
+                users.filter((u) => u.id !== gameStore.localPlayer.id)
+                    .length === 0;
             // Host on arrival only in an empty room; otherwise the current host's SYNC_STATE says who hosts.
             if (alone) gameStore.localPlayer.isHost = true;
             users.forEach((user) => {
                 this.members.add(user.id);
                 this.cancelLeave(user.id);
                 if (user.id === gameStore.localPlayer.id) return;
-                gameStore.addPlayer({ id: user.id, name: user.name, isHost: false, score: 0, modelReady: false });
+                gameStore.addPlayer({
+                    id: user.id,
+                    name: user.name,
+                    isHost: false,
+                    score: 0,
+                    modelReady: false,
+                });
             });
             if (!alone) {
                 this.introduce();
@@ -52,16 +60,29 @@ export class WebRTCService {
         });
 
         // Sent by the server (RoundController): who guessed (never what), and the closed round.
-        this.channel.listen('.guess-made', (e: { round_id: number; voter_id: string }) => gameStore.onGuessMade(e));
-        this.channel.listen('.round-closed', (result: any) => gameStore.applyResult(result));
+        this.channel.listen(
+            '.guess-made',
+            (e: { round_id: number; voter_id: string }) =>
+                gameStore.onGuessMade(e),
+        );
+        this.channel.listen('.round-closed', (result: any) =>
+            gameStore.applyResult(result),
+        );
 
         this.channel.joining((user: { id: string; name: string }) => {
             this.members.add(user.id);
             const back = this.cancelLeave(user.id);
-            gameStore.addPlayer({ id: user.id, name: user.name, isHost: false, score: 0, modelReady: false });
+            gameStore.addPlayer({
+                id: user.id,
+                name: user.name,
+                isHost: false,
+                score: 0,
+                modelReady: false,
+            });
             // Tell the newcomer who I am; the host also tells where the game stands.
             this.introduce(user.id);
-            if (gameStore.localPlayer.isHost) this.sendToPeer(user.id, 'SYNC_STATE', gameStore.getSnapshot());
+            if (gameStore.localPlayer.isHost)
+                this.sendToPeer(user.id, 'SYNC_STATE', gameStore.getSnapshot());
             if (back) gameStore.playerBack(user.id);
         });
 
@@ -79,20 +100,43 @@ export class WebRTCService {
             );
         });
 
-        this.channel.listenForWhisper('game', (payload: { type: string; data: any; senderId: string; targetId?: string }) => {
-            if (!payload || payload.senderId === gameStore.localPlayer.id) return;
-            if (payload.targetId && payload.targetId !== gameStore.localPlayer.id) return;
-            this.cancelLeave(payload.senderId);
-            gameStore.handlePeerMessage(payload);
-        });
+        this.channel.listenForWhisper(
+            'game',
+            (payload: {
+                type: string;
+                data: any;
+                senderId: string;
+                targetId?: string;
+            }) => {
+                if (!payload || payload.senderId === gameStore.localPlayer.id)
+                    return;
+                if (
+                    payload.targetId &&
+                    payload.targetId !== gameStore.localPlayer.id
+                )
+                    return;
+                this.cancelLeave(payload.senderId);
+                gameStore.handlePeerMessage(payload);
+            },
+        );
 
         // Pages from before 2026-12-26 send model-ready as a whisper; they also need a reload (see GameStore.oldPages).
-        this.channel.listenForWhisper('model-ready', (payload: { senderId: string }) => {
-            gameStore.handlePeerMessage({ type: 'MODEL_READY', data: payload ?? {}, senderId: payload?.senderId });
-        });
-        this.channel.listenForWhisper('signal', (payload: { senderId: string }) => {
-            if (payload?.senderId) gameStore.markOldPage(payload.senderId);
-        });
+        this.channel.listenForWhisper(
+            'model-ready',
+            (payload: { senderId: string }) => {
+                gameStore.handlePeerMessage({
+                    type: 'MODEL_READY',
+                    data: payload ?? {},
+                    senderId: payload?.senderId,
+                });
+            },
+        );
+        this.channel.listenForWhisper(
+            'signal',
+            (payload: { senderId: string }) => {
+                if (payload?.senderId) gameStore.markOldPage(payload.senderId);
+            },
+        );
 
         this.bindConnection();
     }
@@ -102,19 +146,34 @@ export class WebRTCService {
         if (this.boundConnection) return;
         this.boundConnection = true;
         const pusher = window.Echo?.connector?.pusher;
-        pusher?.connection?.bind('state_change', (s: { previous: string; current: string }) => {
-            if (s.current === 'connected' && s.previous !== 'connected' && this.channel) this.resync();
-        });
+        pusher?.connection?.bind(
+            'state_change',
+            (s: { previous: string; current: string }) => {
+                if (
+                    s.current === 'connected' &&
+                    s.previous !== 'connected' &&
+                    this.channel
+                )
+                    this.resync();
+            },
+        );
         // Back from a locked screen or a dead network: reconnect at once instead of waiting for the next retry.
         const wake = () => {
             if (!this.channel) return;
             const state = pusher?.connection?.state;
-            if (state && state !== 'connected' && state !== 'connecting') pusher.connect();
+            if (state && state !== 'connected' && state !== 'connecting')
+                pusher.connect();
             this.resync();
         };
-        document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wake());
+        document.addEventListener(
+            'visibilitychange',
+            () => document.visibilityState === 'visible' && wake(),
+        );
         window.addEventListener('online', wake);
-        window.addEventListener('pageshow', (e) => (e as PageTransitionEvent).persisted && wake());
+        window.addEventListener(
+            'pageshow',
+            (e) => (e as PageTransitionEvent).persisted && wake(),
+        );
     }
 
     resync() {
@@ -125,7 +184,10 @@ export class WebRTCService {
 
     /** My player card and model state, to everybody or to one device. */
     introduce(targetId?: string) {
-        const send = (type: string, data: any) => (targetId ? this.sendToPeer(targetId, type, data) : this.broadcast(type, data));
+        const send = (type: string, data: any) =>
+            targetId
+                ? this.sendToPeer(targetId, type, data)
+                : this.broadcast(type, data);
         send('SYNC_PLAYER', JSON.parse(JSON.stringify(gameStore.localPlayer)));
         const model = gameStore.modelStateMessage();
         if (model) send(model.type, model.data);
@@ -137,7 +199,8 @@ export class WebRTCService {
         if (this.stateTimer) clearTimeout(this.stateTimer);
         this.broadcast('STATE_PLEASE', {});
         this.stateTimer = setTimeout(() => {
-            if (!this.stateHeard && this.channel) this.broadcast('STATE_PLEASE', {});
+            if (!this.stateHeard && this.channel)
+                this.broadcast('STATE_PLEASE', {});
         }, 2000);
     }
 
@@ -149,7 +212,12 @@ export class WebRTCService {
         return true;
     }
 
-    private send(payload: { type: string; data: any; senderId: string; targetId?: string }) {
+    private send(payload: {
+        type: string;
+        data: any;
+        senderId: string;
+        targetId?: string;
+    }) {
         if (!this.channel) return;
         try {
             this.channel.whisper('game', payload);
@@ -163,11 +231,20 @@ export class WebRTCService {
     }
 
     sendToPeer(peerId: string, type: string, data: any) {
-        this.send({ type, data, senderId: gameStore.localPlayer.id, targetId: peerId });
+        this.send({
+            type,
+            data,
+            senderId: gameStore.localPlayer.id,
+            targetId: peerId,
+        });
     }
 
     whisper(type: string, data: any) {
-        if (this.channel) this.channel.whisper(type, { ...data, senderId: gameStore.localPlayer.id });
+        if (this.channel)
+            this.channel.whisper(type, {
+                ...data,
+                senderId: gameStore.localPlayer.id,
+            });
     }
 
     sendModelReady() {
