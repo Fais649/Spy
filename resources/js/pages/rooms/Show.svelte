@@ -29,7 +29,7 @@
     const nameOf = (id: string | null | undefined, you = 'You') => (id === me.id ? you : (game.players.find((p) => p.id === id) ?? game.departed.find((p) => p.id === id))?.name ?? 'Someone');
     const asker = $derived(game.players.find((p) => p.id === game.askerId) ?? game.departed.find((p) => p.id === game.askerId) ?? null);
     const look = (id: string) => lookFor(id, game.palettes[id]);
-    const answered = (id: string) => game.answers.some((a) => a.authorId === id);
+    const answered = (id: string) => game.hasAnswered(id);
     const isTyping = (id: string) => now - (game.typing[id] ?? 0) < 2200;
     const myAnswer = $derived(game.answers.find((a) => a.authorId === me.id) ?? null);
     const others = $derived(game.players.filter((p) => p.id !== game.askerId));
@@ -37,6 +37,37 @@
     const found = $derived((result?.found ?? 0) > 0);
     const maxScore = $derived(Math.max(0, ...game.players.map((p) => p.score)));
     const winner = $derived([...game.players].sort((a, b) => b.score - a.score)[0] ?? null);
+    let startTried = $state(false);
+    let tapHint = $state('');
+    let tapHintTimer: ReturnType<typeof setTimeout> | undefined;
+    function flashHint(text: string) {
+        tapHint = text;
+        clearTimeout(tapHintTimer);
+        tapHintTimer = setTimeout(() => (tapHint = ''), 4000);
+    }
+    const names = (list: Player[]) => {
+        const n = list.map((p) => (p.id === me.id ? 'you' : p.name));
+        return n.length <= 1 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`;
+    };
+    /** What the lobby waits for, in words with names. */
+    const lobbyWait = $derived.by(() => {
+        if (game.players.length < 2) return 'waiting for a second player: share the code';
+        if (game.someoneHasModel) return '';
+        if (game.needsComputer) return 'someone needs to join from a computer';
+        const loading = game.loadingPlayers;
+        if (loading.length) return `waiting for the AI to load on ${names(loading)}`;
+        return 'no device here could load the AI: someone needs to join from a computer';
+    });
+    const lobbyLine = $derived.by(() => {
+        const away = game.players.filter((p) => p.away);
+        const awayNote = away.length ? ` ${names(away)} ${away.length === 1 ? 'is' : 'are'} away.` : '';
+        if (game.players.length < 2) return 'Share the code to invite players.';
+        if (!me.isHost) {
+            const host = game.players.find((p) => p.isHost);
+            return (lobbyWait ? `${lobbyWait[0].toUpperCase()}${lobbyWait.slice(1)}. ` : '') + `${host ? host.name : 'The host'} starts.` + awayNote;
+        }
+        return (lobbyWait ? `${lobbyWait[0].toUpperCase()}${lobbyWait.slice(1)}.` : 'Start when you like.') + awayNote;
+    });
     const readyCount = $derived(game.players.filter((p) => p.modelReady || p.modelFailed).length);
     const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
     const ordered = $derived.by(() => {
@@ -80,6 +111,7 @@
     const angleOf = (id?: string) => SEAT_ANGLES[(id && seatMap[id]) || 0];
 
     function orbState(p: Player): OrbState {
+        if (p.away && game.phase !== 'GAME_OVER') return 'out';
         switch (game.phase) {
             case 'LOBBY':
                 if ((p.modelFailed && !p.noModel) || (p.id === me.id && game.modelError)) return 'error';
@@ -125,7 +157,7 @@
                 badge: game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER' && p.id === game.askerId && game.roundNumber > 0 ? 'eye' : null,
                 score,
                 center: game.phase === 'GAME_OVER' && p.id === winner?.id,
-                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${st === 'loading' ? ', downloading the AI' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
+                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${st === 'loading' ? ', downloading the AI' : ''}${p.away ? ', away' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
             };
         }
         for (const p of game.departed) {
@@ -345,7 +377,7 @@
                     oninput={() => matrix?.pulse(0, 0, 0.5)}
                     onkeydown={(e) => e.key === 'Enter' && enter()}
                 />
-                <button class="circ s solid" type="button" aria-label="Enter the room" title="Enter the room" disabled={!nameInput.trim()} onclick={enter}><Icon name="arrow" /></button>
+                <button class="circ s solid" class:wait={!nameInput.trim()} type="button" aria-label="Enter the room" title="Enter the room" aria-disabled={!nameInput.trim()} onclick={() => (nameInput.trim() ? enter() : flashHint('Type your name first.'))}><Icon name="arrow" /></button>
             </label>
         {:else if game.phase === 'LOBBY'}
             <button class="pill codepill" type="button" onclick={share} aria-label="Share invite link for room {room.code.split('').join(' ')}" title="Share invite link">
@@ -389,7 +421,7 @@
                 <button class="circ s" type="button" aria-label="Leave room" title="Leave room" onclick={leave}><Icon name="leave" /></button>
                 {#if me.isHost}
                     {@const ok = game.someoneHasModel && game.players.length >= 2}
-                    <button class="circ l solid" type="button" disabled={!ok} aria-label={ok ? 'Start the round' : game.players.length < 2 ? 'Start the round (waiting for a second player)' : 'Start the round (waiting for a device with the AI)'} title="Start the round" onclick={() => game.startGame()}>
+                    <button class="circ l solid" class:wait={!ok} type="button" aria-disabled={!ok} aria-label={ok ? 'Start the round' : `Start the round (${lobbyWait})`} title="Start the round" onclick={() => (ok ? game.startGame() : (startTried = true))}>
                         <Icon name="play" />
                         <svg class="wait" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" pathLength="100" stroke-dasharray="100" stroke-dashoffset={100 - (readyCount / Math.max(game.players.length, 2)) * 100} /></svg>
                     </button>
@@ -402,7 +434,8 @@
                     <span style="width:44px" aria-hidden="true"></span>
                 {/if}
             </div>
-            <p class="line">{game.players.length < 2 ? 'Share the code to invite players.' : me.isHost ? (game.someoneHasModel ? 'Start when you like.' : 'Start once a device has the AI.') : 'The host starts.'}</p>
+            {#if game.reloadPlayers.length}<p class="err" role="status">Ask {names(game.reloadPlayers)} to reload the page: {game.reloadPlayers.length === 1 ? 'their page is' : 'their pages are'} out of date.</p>{/if}
+            <p class="line" class:hint={startTried && !(game.someoneHasModel && game.players.length >= 2)} role={startTried ? 'alert' : undefined}>{lobbyLine}</p>
         {:else if game.phase === 'QUESTION'}
             {#if game.isAsker}
                 <p class="line">Ask the room.</p>
@@ -415,10 +448,10 @@
             <p class="q">{game.currentQuestion}</p>
             {#if game.isAsker}
                 <p class="line">Everyone answers. So does the AI.</p>
-                {@render countDots(others.map((p) => p.id), game.answers.map((a) => a.authorId))}
+                {@render countDots(others.map((p) => p.id), [...game.answers.map((a) => a.authorId), ...game.serverAnswered])}
             {:else if myAnswer}
                 <p class="quote">{myAnswer.text}</p>
-                {@render countDots(others.map((p) => p.id), game.answers.map((a) => a.authorId))}
+                {@render countDots(others.map((p) => p.id), [...game.answers.map((a) => a.authorId), ...game.serverAnswered])}
             {:else}
                 <WordEntry placeholder="Your answer, 5 to 10 words" label="Send answer" bind:value={answer} ontype={() => game.sendTyping()} onsend={(t) => game.submitAnswer(t)} />
             {/if}
@@ -431,7 +464,7 @@
                 <p class="line">{game.myGuess !== null ? 'Waiting for the others.' : 'Which one is the AI?'}</p>
                 {@render answerPills(true)}
                 {#if game.myGuess === null}
-                    <button class="circ l solid" type="button" aria-label="This one is the AI" title="This one is the AI" disabled={selected === null} onclick={() => selected !== null && game.guess(selected)}><Icon name="eye" /></button>
+                    <button class="circ l solid" class:wait={selected === null} type="button" aria-label="This one is the AI" title="This one is the AI" aria-disabled={selected === null} onclick={() => (selected !== null ? game.guess(selected) : flashHint('Tap the answer you think is the AI first.'))}><Icon name="eye" /></button>
                 {/if}
                 {#if game.roundRuleset === 'all'}{@render countDots(game.voters.length ? game.voters : game.players.map((p) => p.id), game.voted)}{/if}
             {:else}
@@ -495,6 +528,7 @@
         {/if}
         {#if game.modelError && game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER'}<p class="note">The AI could not load on this device; another player's device writes its answer.</p>{/if}
         {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
+        {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
     </div>
 </main>
 <div class="sr" aria-live="polite">{status}</div>

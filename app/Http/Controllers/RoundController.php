@@ -117,6 +117,20 @@ class RoundController extends Controller
         return $this->state($round);
     }
 
+    /** The room's latest round, open or closed, so a device that missed a message finds where the game stands. */
+    public function latest(Request $request, Room $room): JsonResponse
+    {
+        $this->player($request);
+        $round = Round::where('room_id', $room->id)->latest('id')->first();
+        if ($round === null) {
+            return response()->json(['round' => null]);
+        }
+        $round->closeIfDone();
+        $round->refresh();
+
+        return response()->json(['round' => $round->isClosed() ? ['closed' => true, 'result' => $round->result()] : $round->progress()]);
+    }
+
     public function show(Request $request, Round $round): JsonResponse
     {
         $this->player($request);

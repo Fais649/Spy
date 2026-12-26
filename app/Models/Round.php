@@ -106,12 +106,29 @@ class Round extends Model
         ];
     }
 
-    /** While open: only who has guessed, never what. */
+    /** Seconds the players have to answer, counted from the question. */
+    public const ANSWER_SECONDS = 60;
+
+    /**
+     * While open: who has answered and guessed, never who wrote which answer or what anybody picked. The answers
+     * come without authors, sorted by text, so a device that missed a message can catch up from the server.
+     */
     public function progress(): array
     {
+        $answers = $this->answers()->get(['id', 'author_id', 'text']);
+        $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
+
         return [
             'round_id' => $this->id,
             'closed' => false,
+            'question' => $this->question,
+            'asker_id' => $this->asker_id,
+            'ruleset' => $this->ruleset,
+            'fell_back' => (bool) $this->fell_back,
+            'answered' => $answers->pluck('author_id')->values()->all(),
+            'answers' => $answers->sortBy('text')->map(fn ($a) => ['id' => $a->id, 'text' => $a->text])->values()->all(),
+            'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
+            'voting' => $this->vote_ends_at !== null,
             'voted' => $this->guesses()->pluck('voter_id')->all(),
             'voters' => $this->voters,
             'vote_ends_at' => $this->vote_ends_at?->toIso8601String(),
