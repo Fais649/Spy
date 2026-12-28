@@ -236,6 +236,7 @@ test('Shield works by itself, costs its energy then, and is used up', function (
 });
 
 test('Shield without the energy does not work', function () {
+    config(['cards.cards.peek.cost' => 1]);
     card_game($this);
     $id = card_round($this, ['ann' => ['frame'], 'bob' => ['shield', 'frame', 'peek']], gameRound: 4);
     write_as($this, $id, ['dan']);
@@ -282,6 +283,7 @@ test('Second guess: the round waits, only the holder sees the votes, and may cha
     call_as($this, 'ann', 'POST', "/rounds/$id/second", ['slot' => $slots['ann']])->assertStatus(409)->assertJson(['error' => 'own_answer']);
     $res = call_as($this, 'ann', 'POST', "/rounds/$id/second", ['slot' => $slots['AI']])->assertOk()->assertJsonPath('closed', true);
     expect($res->json('result.points'))->toEqual(['ann' => 1, 'bob' => 1, 'cat' => 2]);
+    expect($res->json('result.cards.plays.0'))->toMatchArray(['card' => 'second', 'changed' => true, 'from' => $slots['bob']]);
 });
 
 test('Second guess not used in time: the vote stays and the round closes', function () {
@@ -292,7 +294,8 @@ test('Second guess not used in time: the vote stays and the round closes', funct
     write_ai($this, $id);
     expect(vote_all($this, $id, VOTES)['closed'])->toBeFalse();
     $this->travel(11)->seconds();
-    call_as($this, 'bob', 'GET', "/rounds/$id")->assertJsonPath('closed', true)->assertJsonPath('result.points.ann', 1);
+    call_as($this, 'bob', 'GET', "/rounds/$id")->assertJsonPath('closed', true)->assertJsonPath('result.points.ann', 1)
+        ->assertJsonPath('result.cards.plays.0.changed', false)->assertJsonPath('result.cards.plays.0.from', slots_by_author($id)['AI']);
 });
 
 test('everyone guesses: the asker plays cards on answers, but none that need an own one', function () {

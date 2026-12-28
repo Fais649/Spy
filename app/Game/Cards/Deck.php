@@ -61,6 +61,25 @@ final class Deck
         return $atLow;
     }
 
+    /** Points from which the leader starts the last third of a game to `target`; null when that rule is off. */
+    public static function boostFrom(int $target): ?int
+    {
+        return config('cards.last_third_bonus') ? intdiv($target * (int) config('cards.last_third_from') + 99, 100) : null;
+    }
+
+    /**
+     * The players whose right guess gives more this round: the last places, once somebody has enough points.
+     *
+     * @param  array<string, int>  $totals  every player of the round, before it
+     * @return array<int, string>
+     */
+    public static function boosted(array $totals, int $target): array
+    {
+        $from = self::boostFrom($target);
+
+        return $from === null || $totals === [] || max($totals) < $from ? [] : self::lastPlaces($totals);
+    }
+
     /**
      * Cards offered to one player at the draw step: 2 for last place (alone or shared), else 1.
      *

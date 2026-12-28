@@ -24,6 +24,10 @@ export interface CardRules {
     modes: string[];
     /** Points to win a game with cards starts with. */
     target: number;
+    /** The leader's points from which the last place scores more, in a game to `target`; null: that rule is off. */
+    boost_from?: number | null;
+    /** The line to show when that begins. */
+    boost_text?: string;
     start_energy: number;
     max_energy: number;
     hand_limit: number;
@@ -72,6 +76,10 @@ export interface CardState {
     /** Gag on me; `text` reads like "exactly 5 words". */
     gag: { words: number; exact: boolean; text: string } | null;
     disguised: boolean;
+    /** Players whose right guess gives more this round; the same list for everybody. */
+    boost?: string[];
+    /** As in CardRules, for the points to win of this game. */
+    boost_from?: number | null;
     /** What happened to my hand after the last round (Pickpocket). */
     news: { kind: 'took' | 'lost'; player: string; card: CardKey }[];
     /** Second guess: the short window after everyone voted. Counts only for who played it. */
@@ -96,11 +104,13 @@ export interface PlayedCard {
     against: number | null;
     /** Second guess: the vote was changed. */
     changed: boolean;
+    /** Second guess: the answer slot of the first vote. */
+    from?: number | null;
 }
 
 export interface PointReason {
     points: number;
-    kind: 'found' | 'double_right' | 'double_wrong' | 'taken' | 'self';
+    kind: 'found' | 'double_right' | 'double_wrong' | 'last_right' | 'taken' | 'self';
     voter: string;
     author: string | null;
     named: string | null;
@@ -116,6 +126,7 @@ export interface CardResult {
     gagged: string[];
     disguised: string[];
     reasons: Record<string, PointReason[]>;
+    boost?: string[];
 }
 
 const GROUPS: [string, CardKey[]][] = [
@@ -289,6 +300,8 @@ export function reasonText(
             return 'found the AI with Double or nothing';
         case 'double_wrong':
             return 'Double or nothing, wrong pick';
+        case 'last_right':
+            return 'right guess from last place';
         case 'self':
             return `no point for ${owner === me ? 'your' : 'their'} own vote`;
         case 'taken': {

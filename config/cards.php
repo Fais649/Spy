@@ -31,6 +31,12 @@ return [
     // True: Swap shows the other answer (people's only, already written) before the player decides; one look per card
     // and round.
     'swap_preview' => true,
+    // True: near the end a right guess of the last player (all of them on a shared last place, nobody when all are level)
+    // gives last_third_points more in that round. It begins once somebody starts a round with last_third_from percent of
+    // the points to win, rounded up: 7 of 10.
+    'last_third_bonus' => true,
+    'last_third_from' => 70,
+    'last_third_points' => 1,
     // How long Second guess may look at the votes once everyone has voted.
     'second_guess_seconds' => 10,
 
@@ -42,8 +48,8 @@ return [
     'cards' => [
         'peek' => [
             'name' => 'Peek',
-            'cost' => 1,
-            'weight' => 3,
+            'cost' => 2,
+            'weight' => 1,
             'needs_target' => true,
             'rulesets' => ['all', 'auto'],
             'min_players' => 3,
