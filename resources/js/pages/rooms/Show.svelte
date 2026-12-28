@@ -4,38 +4,45 @@
     import { availableModels } from '@/services/AiEngine';
     import { api } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
+    import CardGallery from '@/spy/CardGallery.svelte';
+    import type { CardRules } from '@/spy/cards';
+    import CardShow from '@/spy/CardShow.svelte';
+    import CardSwitch from '@/spy/CardSwitch.svelte';
+    import CardTable from '@/spy/CardTable.svelte';
+    import type { Asking, Opened } from '@/spy/CardTable.svelte';
+    import Connection from '@/spy/Connection.svelte';
+    import { Fx } from '@/spy/fx';
+    import type { Hand } from '@/spy/hand';
     import Icon from '@/spy/Icon.svelte';
     import { lookFor, PALETTES } from '@/spy/look';
     import type { Matrix } from '@/spy/matrix';
-    import Orb, { type OrbState } from '@/spy/Orb.svelte';
-    import {
-        anglesFor,
-        assignSeats,
-        ringFor,
-        type SeatView,
-    } from '@/spy/seats';
+    import Orb from '@/spy/Orb.svelte';
+    import type { OrbState } from '@/spy/Orb.svelte';
+    import { angleAt, assignSeats, MAX_PLAYERS } from '@/spy/seats';
+    import type { SeatView } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
+    import type { Choice, Table } from '@/spy/table.svelte';
     import WordEntry from '@/spy/WordEntry.svelte';
-    import {
-        game,
-        MIN_PLAYERS_ALL,
-        TARGETS,
-        type Player,
-    } from '@/stores/GameStore.svelte';
+    import { game, MIN_PLAYERS_ALL, TARGETS } from '@/stores/GameStore.svelte';
+    import type { Player } from '@/stores/GameStore.svelte';
 
     let {
         room,
         guest,
-        maxPlayers = 8,
         wordLimit = false,
+        cardRules = null,
+        maxPlayers = MAX_PLAYERS,
     }: {
         room: { id: number; code: string };
         guest: { id: string; sig: string };
-        maxPlayers?: number;
         wordLimit?: boolean;
+        cardRules?: CardRules | null;
+        maxPlayers?: number;
     } = $props();
     // svelte-ignore state_referenced_locally
     game.wordLimit = wordLimit;
+    // svelte-ignore state_referenced_locally
+    game.cardRules = cardRules;
     // svelte-ignore state_referenced_locally
     game.maxPlayers = maxPlayers;
 
@@ -49,6 +56,22 @@
     let copied = $state(false);
     let now = $state(Date.now());
     let seatMap = $state<Record<string, number>>({});
+
+    // A game with cards: everything stands on the table, which knows the places (CardTable.svelte).
+    let table = $state.raw<Table | null>(null);
+    let hand = $state.raw<Hand | null>(null);
+    let asking = $state.raw<Asking | null>(null);
+    let opened = $state.raw<Opened | null>(null);
+    /** A card is being read or carried: the panel steps back. */
+    let cardUp = $state(false);
+    let panel = $state<HTMLElement>();
+    /** What the orbs show at the end of a round with cards. */
+    let cardStep = $state<'show' | 'gain' | 'total'>('show');
+    let gallery = $state(false);
+    let lost = $state(false);
+    /** Who has just left, for a few seconds. */
+    let leftName = $state('');
+    let secondPick = $state<number | null>(null);
 
     const csrf =
         document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
@@ -81,6 +104,31 @@
     );
     const others = $derived(game.players.filter((p) => p.id !== game.askerId));
     const result = $derived(game.result);
+    /** This game is played with cards: the table takes the place of the column, from the first question to the last result. */
+    const onTable = $derived(
+        joined &&
+            !!cardRules &&
+            !game.full &&
+            !game.catchingUp &&
+            game.settings.cards &&
+            game.cardsAllowed &&
+            game.phase !== 'LOBBY' &&
+            game.phase !== 'GAME_OVER',
+    );
+    const secondNow = $derived(
+        game.phase === 'GUESSING' && game.cards?.second?.yours
+            ? game.cards.second
+            : null,
+    );
+    const choose = $derived(
+        game.phase === 'ANSWERING' ? (game.cards?.draw?.choose ?? null) : null,
+    );
+    const boosted = $derived(
+        (game.phase === 'ROUND_RESULT'
+            ? result?.cards?.boost
+            : game.cards?.boost) ?? [],
+    );
+    const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
     const found = $derived((result?.found ?? 0) > 0);
     const maxScore = $derived(Math.max(0, ...game.players.map((p) => p.score)));
     /** The server names the winners; a shared win (same total at the target) has several. */
@@ -98,7 +146,11 @@
     );
     const winnersLine = $derived.by(() => {
         const ids = winnerIds;
-        if (ids.length === 0) return '';
+
+        if (ids.length === 0) {
+            return '';
+        }
+
         const youWin = ids.includes(me.id);
         const others = ids.filter((id) => id !== me.id).map((id) => nameOf(id));
         const list = youWin ? ['You', ...others] : others;
@@ -106,20 +158,31 @@
             list.length <= 1
                 ? (list[0] ?? '')
                 : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
-        if (ids.length === 1) return `${text} ${youWin ? 'win' : 'wins'}.`;
+
+        if (ids.length === 1) {
+            return `${text} ${youWin ? 'win' : 'wins'}.`;
+        }
+
         const pts =
             game.result?.totals?.[ids[0]] ??
             game.players.find((p) => p.id === ids[0])?.score ??
             game.target;
+
         return `${text} win together, ${pts} points each.`;
     });
     const modeNote = $derived.by(() => {
-        if (game.settings.ruleset === 'all' && !canAll)
+        if (game.settings.ruleset === 'all' && !canAll) {
             return 'Everyone guesses needs 3 players.';
-        if (game.settings.ruleset === 'all')
+        }
+
+        if (game.settings.ruleset === 'all') {
             return "Everyone picks the AI's answer.";
-        if (game.settings.ruleset === 'auto')
+        }
+
+        if (game.settings.ruleset === 'auto') {
             return "Nobody asks: a random question each round. Everyone answers and picks the AI's answer.";
+        }
+
         return "The asker picks the AI's answer.";
     });
     let startTried = $state(false);
@@ -132,19 +195,31 @@
     }
     const names = (list: Player[]) => {
         const n = list.map((p) => (p.id === me.id ? 'you' : p.name));
+
         return n.length <= 1
             ? (n[0] ?? '')
             : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`;
     };
     /** What the lobby waits for, in words with names. */
     const lobbyWait = $derived.by(() => {
-        if (game.players.length < 2)
+        if (game.players.length < 2) {
             return 'waiting for a second player: share the code';
-        if (game.someoneHasModel) return '';
-        if (game.needsComputer) return 'someone needs to join from a computer';
+        }
+
+        if (game.someoneHasModel) {
+            return '';
+        }
+
+        if (game.needsComputer) {
+            return 'someone needs to join from a computer';
+        }
+
         const loading = game.loadingPlayers;
-        if (loading.length)
+
+        if (loading.length) {
             return `waiting for the AI to load on ${names(loading)}`;
+        }
+
         return 'no device here could load the AI: someone needs to join from a computer';
     });
     const lobbyLine = $derived.by(() => {
@@ -152,9 +227,14 @@
         const awayNote = away.length
             ? ` ${names(away)} ${away.length === 1 ? 'is' : 'are'} away.`
             : '';
-        if (game.players.length < 2) return 'Share the code to invite players.';
+
+        if (game.players.length < 2) {
+            return 'Share the code to invite players.';
+        }
+
         if (!me.isHost) {
             const host = game.players.find((p) => p.isHost);
+
             return (
                 (lobbyWait
                     ? `${lobbyWait[0].toUpperCase()}${lobbyWait.slice(1)}. `
@@ -163,6 +243,7 @@
                 awayNote
             );
         }
+
         return (
             (lobbyWait
                 ? `${lobbyWait[0].toUpperCase()}${lobbyWait.slice(1)}.`
@@ -183,11 +264,13 @@
         answerId?: number;
     };
     const ordered = $derived.by((): Shown[] => {
-        if (!result)
+        if (!result) {
             return game.answers.map((a) => ({
                 ...a,
                 authorId: a.mine ? me.id : '',
             }));
+        }
+
         return result.answers.map((a, i) => ({
             id: a.slot ?? i,
             text: a.text,
@@ -207,8 +290,10 @@
      * state at once), never with reduced motion. The end state is the plain layout.
      */
     function flyVotes(node: HTMLElement, live: boolean) {
-        if (!live || matchMedia('(prefers-reduced-motion: reduce)').matches)
+        if (!live || matchMedia('(prefers-reduced-motion: reduce)').matches) {
             return;
+        }
+
         requestAnimationFrame(() => {
             const box = node.getBoundingClientRect();
             const orbs = [
@@ -253,7 +338,8 @@
                 flights.push(a);
                 // The name appears when its orb has landed.
                 const name = el.parentElement?.querySelector('.pn');
-                if (name)
+
+                if (name) {
                     flights.push(
                         name.animate(
                             [
@@ -267,6 +353,7 @@
                             { duration: total, fill: 'both' },
                         ),
                     );
+                }
             });
             // Back to the resting layers once every orb has landed (or the animations were cancelled).
             Promise.allSettled(flights.map((a) => a.finished)).then(() =>
@@ -278,31 +365,14 @@
     const noAi = $derived(
         !!result && !result.answers.some((a) => a.author_id === 'AI'),
     );
-    /** Six places, as always; eight from the seventh player on. */
-    const ring = $derived(
-        game.full
-            ? ringFor(maxPlayers)
-            : ringFor(
-                  new Set([...game.players, ...game.departed].map((p) => p.id))
-                      .size,
-              ),
-    );
-    // More than six people in the round: names next to the orbs, colours alone no longer tell everybody apart.
-    const named = $derived(
-        !!result &&
-            (ring === 8 ||
-                new Set([
-                    ...result.voters,
-                    ...result.answers
-                        .map((a) => a.author_id)
-                        .filter((id) => id !== 'AI'),
-                ]).size > 6),
-    );
     const scorerOne = $derived.by(() => {
         // One guesses only: who scores from the asker's pick.
-        if (!result || result.ruleset !== 'one' || askerGuess === null)
+        if (!result || result.ruleset !== 'one' || askerGuess === null) {
             return null;
+        }
+
         const a = result.answers.find((x) => x.id === askerGuess);
+
         return a ? (a.author_id === 'AI' ? game.askerId : a.author_id) : null;
     });
 
@@ -313,25 +383,71 @@
             me.id,
             game.players,
             game.departed.map((p) => p.id),
+            maxPlayers,
         );
         const ids = Object.keys(map);
+
         if (
             ids.length !== Object.keys(seatMap).length ||
             ids.some((id) => map[id] !== seatMap[id])
-        )
+        ) {
             seatMap = map;
+        }
     });
-    const angleOf = (id?: string) => anglesFor(ring)[(id && seatMap[id]) || 0];
+    /** Who sits on the ring, in its order. In the lobby everybody has one of the free places; in the game they share it. */
+    const ring = $derived(
+        [...game.players, ...game.departed]
+            .filter(
+                (p, i, all) =>
+                    seatMap[p.id] !== undefined &&
+                    all.findIndex((q) => q.id === p.id) === i,
+            )
+            .sort((a, b) => seatMap[a.id] - seatMap[b.id])
+            .map((p) => p.id),
+    );
+    // More than six people in the round: names next to the orbs, colours alone no longer tell everybody apart.
+    const named = $derived(
+        !!result &&
+            (ring.length > 6 ||
+                new Set([
+                    ...result.voters,
+                    ...result.answers
+                        .map((a) => a.author_id)
+                        .filter((id) => id !== 'AI'),
+                ]).size > 6),
+    );
+    const angleOf = (id?: string) => {
+        const seat = (id && seatMap[id]) || 0;
+
+        if (!joined || game.phase === 'LOBBY') {
+            return angleAt(seat, Math.max(maxPlayers, ring.length));
+        }
+
+        return angleAt(Math.max(0, ring.indexOf(id ?? '')), ring.length);
+    };
+    const tablePlayers = $derived(
+        ring.map((id) => ({
+            id,
+            name: nameOf(id),
+            angle: angleOf(id),
+            look: look(id),
+        })),
+    );
 
     function orbState(p: Player): OrbState {
-        if (p.away && game.phase !== 'GAME_OVER') return 'out';
+        if (p.away && game.phase !== 'GAME_OVER') {
+            return 'out';
+        }
+
         switch (game.phase) {
             case 'LOBBY':
                 if (
                     (p.modelFailed && !p.noModel) ||
                     (p.id === me.id && game.modelError)
-                )
+                ) {
                     return 'error';
+                }
+
                 return p.modelReady ? 'idle' : 'loading';
             case 'QUESTION':
                 return p.id === game.askerId && isTyping(p.id)
@@ -340,67 +456,126 @@
             case 'REVEAL':
                 return 'idle';
             case 'ANSWERING':
-                if (answered(p.id)) return 'done';
+                if (answered(p.id)) {
+                    return 'done';
+                }
+
                 return isTyping(p.id) ? 'typing' : 'idle';
             case 'GUESSING':
-                if (game.roundRuleset === 'one')
+                if (game.roundRuleset === 'one') {
                     return p.id === game.askerId ? 'thinking' : 'idle';
+                }
+
                 return game.voted.includes(p.id) ? 'done' : 'idle';
             case 'ROUND_RESULT':
-                if (showScores)
+                if (showScores) {
                     return p.score === maxScore && maxScore > 0
                         ? 'chosen'
                         : 'idle';
+                }
+
+                if (onTable && result?.cards && cardStep !== 'gain') {
+                    return 'idle';
+                }
+
                 return (result?.points[p.id] ?? 0) > 0 ? 'chosen' : 'idle';
             default:
                 return 'idle';
         }
     }
     const seats = $derived.by(() => {
-        const list: (SeatView | null)[] = Array.from(
-            { length: ring },
-            (_, i) =>
-                ({
-                    key: `e${i}`,
-                    state: 'empty',
-                    label: 'free seat',
-                }) as SeatView,
-        );
+        const list: SeatView[] = [];
+
+        if (!joined || (game.phase === 'LOBBY' && !game.full)) {
+            for (let i = 0; i < maxPlayers; i++) {
+                if (!joined ? i > 0 : !Object.values(seatMap).includes(i)) {
+                    list.push({
+                        key: `free${i}`,
+                        angle: angleAt(i, Math.max(maxPlayers, ring.length)),
+                        state: 'empty',
+                        label: 'free seat',
+                    });
+                }
+            }
+        }
+
         if (!joined) {
             const l = lookFor(nameInput || '?', undefined);
-            list[0] = {
+            list.push({
                 key: 'me',
+                angle: angleAt(0, 1),
                 colors: l.colors,
                 seed: l.seed,
                 state: 'idle',
                 label: 'your orb',
                 center: true,
-            };
+            });
+
             return list;
         }
-        if (game.full)
+
+        if (game.full) {
             // Somebody sits everywhere; who it is stays in the room.
-            return list.map((_, i) => ({
-                key: `t${i}`,
-                colors: PALETTES[i],
+            return Array.from({ length: maxPlayers }, (_, i) => ({
+                key: `taken${i}`,
+                angle: angleAt(i, maxPlayers),
+                colors: PALETTES[i % PALETTES.length],
                 seed: i,
                 state: 'idle' as const,
                 label: 'taken seat',
             }));
+        }
+
+        const aimed = table?.aimed ?? null;
+        const choice: Choice[] | null = onTable
+            ? (table?.choice ?? null)
+            : null;
+
         for (const p of game.players) {
-            const i = seatMap[p.id];
-            if (i === undefined) continue;
+            if (seatMap[p.id] === undefined) {
+                continue;
+            }
+
             const l = look(p.id);
             const pts = result?.points[p.id] ?? 0;
             let score = '';
-            if (game.phase === 'ROUND_RESULT')
-                score = showScores ? String(p.score) : pts ? `+${pts}` : '';
-            if (game.phase === 'GAME_OVER')
+
+            if (game.phase === 'ROUND_RESULT') {
+                if (onTable && result?.cards) {
+                    score =
+                        cardStep === 'show'
+                            ? ''
+                            : cardStep === 'gain' && pts
+                              ? signed(pts)
+                              : String(p.score);
+                } else {
+                    score = showScores
+                        ? String(p.score)
+                        : pts
+                          ? signed(pts)
+                          : '';
+                }
+            }
+
+            if (game.phase === 'GAME_OVER') {
                 score = p.id === winner?.id ? '' : String(p.score);
+            }
+
             const wins = game.phase === 'GAME_OVER' && winnerIds.includes(p.id);
             const st = orbState(p);
-            list[i] = {
+            const played = ['ANSWERING', 'REVEAL', 'GUESSING'].includes(
+                game.phase,
+            )
+                ? (game.cards?.counts[p.id] ?? 0)
+                : 0;
+            const boost = onTable && boosted.includes(p.id);
+            list.push({
                 key: p.id,
+                angle: angleOf(p.id),
+                ink: l.ink,
+                boost,
+                ring: aimed?.id === p.id ? look(aimed.by).ring : null,
+                pick: choice?.find((t) => t.id === p.id) ?? null,
                 name: p.name,
                 colors: l.colors,
                 seed: l.seed,
@@ -420,20 +595,27 @@
                         : null,
                 score,
                 center: game.phase === 'GAME_OVER' && p.id === winner?.id,
-                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${st === 'loading' ? ', downloading the AI' : ''}${p.away ? ', away' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
-            };
+                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${played ? `, ${played} ${played === 1 ? 'card' : 'cards'} face down` : ''}${boost ? ', last: a right guess counts double' : ''}${st === 'loading' ? ', downloading the AI' : ''}${p.away ? ', away' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
+            });
         }
+
         for (const p of game.departed) {
-            const i = seatMap[p.id];
-            if (i === undefined || game.players.some((q) => q.id === p.id))
+            if (
+                seatMap[p.id] === undefined ||
+                game.players.some((q) => q.id === p.id)
+            ) {
                 continue;
-            list[i] = {
+            }
+
+            list.push({
                 key: p.id,
+                angle: angleOf(p.id),
                 name: p.name,
                 state: 'out',
                 label: `${p.name} left`,
-            };
+            });
         }
+
         return list;
     });
     const stageSize = $derived.by(() => {
@@ -443,24 +625,46 @@
             game.phase === 'LOBBY' ||
             game.phase === 'GAME_OVER' ||
             (game.phase === 'ROUND_RESULT' && showScores)
-        )
+        ) {
             return '' as const;
-        if (game.phase === 'QUESTION' || game.phase === 'ANSWERING')
+        }
+
+        if (game.phase === 'QUESTION' || game.phase === 'ANSWERING') {
             return 'mid' as const;
+        }
+
         return 'small' as const;
     });
 
     // ---------- the matrix follows the game ----------
     const matrixKey = $derived.by(() => {
-        if (!joined) return 'scan';
-        if (game.full) return 'full';
-        if (game.phase === 'ROUND_RESULT')
-            return showScores ? 'scores' : found ? 'lock' : 'away';
+        if (!joined) {
+            return 'scan';
+        }
+
+        if (game.full) {
+            return 'full';
+        }
+
+        if (game.phase === 'ROUND_RESULT') {
+            return showScores
+                ? 'scores'
+                : onTable && result?.cards && cardStep === 'show'
+                  ? 'cards'
+                  : found
+                    ? 'lock'
+                    : 'away';
+        }
+
         return game.phase;
     });
     $effect(() => {
         const m = matrix;
-        if (!m) return;
+
+        if (!m) {
+            return;
+        }
+
         switch (matrixKey) {
             case 'scan':
                 m.show('scan');
@@ -482,6 +686,10 @@
                 break;
             case 'REVEAL':
             case 'GUESSING':
+                m.show('eye', { open: 1 });
+                break;
+            case 'cards':
+                m.gaze(null);
                 m.show('eye', { open: 1 });
                 break;
             case 'lock':
@@ -508,31 +716,51 @@
         }
     });
     $effect(() => {
-        if (matrixKey === 'LOBBY') matrix?.set({ ring: readyCount / ring });
+        if (matrixKey === 'LOBBY') {
+            matrix?.set({
+                ring: readyCount / Math.max(game.players.length, 2),
+            });
+        }
     });
     $effect(() => {
-        if (matrixKey === 'ANSWERING')
+        if (matrixKey === 'ANSWERING') {
             matrix?.set({
                 text: String(game.roundTimer),
                 frac: game.roundTimer / 60,
             });
+        }
     });
     $effect(() => {
         if (
             matrixKey === 'GUESSING' &&
             game.roundRuleset === 'all' &&
             game.voteSecondsLeft !== null
-        )
+        ) {
             matrix?.set({
                 clock: game.voteSecondsLeft / game.voteSecondsTotal,
             });
+        }
     });
     $effect(() => {
-        if (game.phase !== 'ROUND_RESULT') showScores = false;
-        if (game.phase !== 'GUESSING') selected = null;
+        if (game.phase !== 'ROUND_RESULT') {
+            showScores = false;
+        }
+
+        if (game.phase !== 'GUESSING') {
+            selected = null;
+        }
+
         if (game.phase === 'QUESTION') {
             question = '';
             answer = '';
+        }
+
+        if (game.phase !== 'ROUND_RESULT') {
+            cardStep = 'show';
+        }
+
+        if (!game.cards?.second?.yours) {
+            secondPick = null;
         }
     });
     function lookAt(e: Event) {
@@ -543,7 +771,11 @@
     // ---------- joining and leaving ----------
     function enter() {
         const name = nameInput.trim().slice(0, 16);
-        if (!name) return;
+
+        if (!name) {
+            return;
+        }
+
         localStorage.setItem('displayName', name);
         document.cookie = `displayName=${encodeURIComponent(name)}; path=/; max-age=31536000`;
         game.localPlayer.name = name;
@@ -554,13 +786,19 @@
     /** The same guest id for this tab and room across reloads and tab restarts, so a player comes back as themselves. */
     function tabGuest(): { id: string; sig: string } {
         const key = `spyGuest:${room.code}`;
+
         try {
             const kept = JSON.parse(sessionStorage.getItem(key) || 'null');
-            if (kept?.id && kept?.sig) return kept;
+
+            if (kept?.id && kept?.sig) {
+                return kept;
+            }
+
             sessionStorage.setItem(key, JSON.stringify(guest));
         } catch {
             /* no storage: a new guest each time */
         }
+
         return guest;
     }
     function leave() {
@@ -569,19 +807,25 @@
             rtc.leaveRoom(room.id);
             void api.leaveSeat(room.code).catch(() => {});
         }
+
         try {
             sessionStorage.removeItem(`spyGuest:${room.code}`);
         } catch {
             /* ignore */
         }
+
         window.location.href = '/';
     }
     async function share() {
         const url = `${location.origin}/rooms/${room.code}`;
+
         try {
-            if (navigator.share && matchMedia('(pointer: coarse)').matches)
+            if (navigator.share && matchMedia('(pointer: coarse)').matches) {
                 await navigator.share({ title: 'Spy', url });
-            else await navigator.clipboard.writeText(url);
+            } else {
+                await navigator.clipboard.writeText(url);
+            }
+
             copied = true;
             matrix?.flash();
             setTimeout(() => (copied = false), 1500);
@@ -592,36 +836,110 @@
 
     let off: (() => void) | undefined;
     let clock: ReturnType<typeof setInterval>;
+    let leftTimer: ReturnType<typeof setTimeout> | undefined;
     onMount(() => {
         document.title = `Spy · ${room.code}`;
-        if (nameInput) enter();
+
+        if (nameInput) {
+            enter();
+        }
+
         off = game.on((e) => {
             const m = matrix;
-            if (!m) return;
-            if (e.type === 'joined') m.pulseAngle(angleOf(e.playerId), 1);
-            if (e.type === 'typing') m.pulseAngle(angleOf(e.playerId), 0.3);
-            if (e.type === 'answered' || e.type === 'guessed')
+
+            if (!m) {
+                return;
+            }
+
+            if (e.type === 'joined') {
                 m.pulseAngle(angleOf(e.playerId), 1);
-            if (e.type === 'left') m.pulse(0, 0, 1);
-            if (e.type === 'timeup') m.flash();
+            }
+
+            if (e.type === 'typing') {
+                m.pulseAngle(angleOf(e.playerId), 0.3);
+            }
+
+            if (e.type === 'answered' || e.type === 'guessed') {
+                m.pulseAngle(angleOf(e.playerId), 1);
+            }
+
+            if (e.type === 'left') {
+                m.pulse(0, 0, 1);
+                leftName = game.departed.at(-1)?.name ?? '';
+                clearTimeout(leftTimer);
+                leftTimer = setTimeout(() => (leftName = ''), 6000);
+            }
+
+            if (e.type === 'timeup') {
+                m.flash();
+            }
         });
         clock = setInterval(() => (now = Date.now()), 500);
     });
     onDestroy(() => {
         off?.();
         clearInterval(clock);
-        if (joined) rtc.leaveRoom(room.id);
+        clearTimeout(leftTimer);
+
+        if (joined) {
+            rtc.leaveRoom(room.id);
+        }
     });
 
+    /** The winners' colours fly out of the eye. */
+    function cheer(canvas: HTMLCanvasElement) {
+        const fx = new Fx(canvas);
+        const timers = winnerIds.map((id, i) =>
+            setTimeout(
+                () => {
+                    const at = document
+                        .querySelector(
+                            `.stage [data-id="${CSS.escape(id)}"] .orb`,
+                        )
+                        ?.getBoundingClientRect();
+
+                    if (at) {
+                        fx.burst(
+                            {
+                                x: at.x + at.width / 2,
+                                y: at.y + at.height / 2,
+                            },
+                            look(id).colors,
+                        );
+                    }
+                },
+                650 + i * 300,
+            ),
+        );
+
+        return {
+            destroy() {
+                timers.forEach(clearTimeout);
+                fx.stop();
+            },
+        };
+    }
+    const standings = $derived(
+        [...game.players].sort((a, b) => b.score - a.score),
+    );
+
     const status = $derived.by(() => {
-        if (!joined) return 'Type your name.';
-        if (game.full) return 'This room is full.';
+        if (!joined) {
+            return 'Type your name.';
+        }
+
+        if (game.full) {
+            return 'This room is full.';
+        }
+
         switch (game.phase) {
             case 'LOBBY':
                 return `Room ${room.code.split('').join(' ')}. ${readyCount} of ${game.players.length} ready.`;
             case 'QUESTION':
-                if (game.settings.ruleset === 'auto')
+                if (game.settings.ruleset === 'auto') {
                     return 'A random question is coming.';
+                }
+
                 return game.isAsker
                     ? game.wordLimit
                         ? 'You ask. Write a question of 5 to 10 words.'
@@ -648,6 +966,7 @@
             case 'GAME_OVER':
                 return winnersLine;
         }
+
         return '';
     });
 </script>
@@ -656,7 +975,7 @@
     <ul class="answers">
         {#each ordered as a, i (a.id)}
             {@const own = a.mine}
-            <li style="display:contents">
+            <li class:pickrow={interactive}>
                 {#if interactive}
                     <button
                         class="ans"
@@ -671,6 +990,14 @@
                             matrix?.set({ pupil: 0.16 });
                         }}>{a.text}</button
                     >
+                    {#if interactive && selected === a.id && game.myGuess === null}<button
+                            class="circ s"
+                            type="button"
+                            aria-label="This one is the AI"
+                            title="This one is the AI"
+                            onclick={() => game.guess(a.id)}
+                            ><Icon name="eye" /></button
+                        >{/if}
                 {:else}
                     <span
                         class="ans"
@@ -681,6 +1008,19 @@
             </li>
         {/each}
     </ul>
+{/snippet}
+
+{#snippet wrote(id: string | null, text: string | null)}
+    <p class="told">
+        <span
+            ><Orb
+                colors={look(id ?? '').colors}
+                seed={look(id ?? '').seed}
+            />{nameOf(id)}</span
+        >
+        <span>{text === null ? 'has no answer of their own.' : 'wrote:'}</span>
+        {#if text !== null}<q>{text}</q>{/if}
+    </p>
 {/snippet}
 
 {#snippet countDots(ids: string[], done: string[])}
@@ -694,15 +1034,23 @@
     </div>
 {/snippet}
 
-<main class="col">
+<Connection bind:lost />
+<main
+    class="col"
+    class:table={onTable}
+    class:lobby={joined && game.phase === 'LOBBY'}
+    class:lost-room={lost}
+>
     <Stage
         {seats}
         size={stageSize}
-        {ring}
-        scored={game.phase === 'ROUND_RESULT'}
+        fit={onTable && table
+            ? { m: table.m, o: table.o, cx: table.cx, cy: table.cy }
+            : null}
+        onpick={(id) => hand?.pick(id)}
         bind:matrix
     />
-    <div class="panel">
+    <div class="panel" class:away={cardUp && !asking} bind:this={panel}>
         {#if !joined}
             <p class="line">Your name</p>
             <label class="field" style="max-width:300px">
@@ -869,6 +1217,34 @@
                         >
                     {/each}
                 </div>
+                {#if cardRules}
+                    <div class="row">
+                        <CardSwitch
+                            rules={cardRules}
+                            on={game.settings.cards && game.cardsAllowed}
+                            off={!me.isHost || !game.cardsAllowed}
+                            label="Play with cards"
+                            ontoggle={() =>
+                                !me.isHost
+                                    ? flashHint(
+                                          `${hostName} picks if you play with cards.`,
+                                      )
+                                    : !game.cardsAllowed
+                                      ? flashHint(
+                                            'No cards in One guesses: only one player picks.',
+                                        )
+                                      : game.setCards(!game.settings.cards)}
+                        />
+                        {#if game.settings.cards && game.cardsAllowed}<button
+                                class="circ s"
+                                type="button"
+                                aria-label="See all cards"
+                                title="See all cards"
+                                onclick={() => (gallery = true)}
+                                ><Icon name="cards" /></button
+                            >{/if}
+                    </div>
+                {/if}
                 <p class="note">
                     {modeNote} First to {game.settings.target} points wins.
                 </p>
@@ -891,87 +1267,90 @@
                     This device plays without downloading the AI: a computer in
                     the room writes its answer.
                 </p>{/if}
-            <div class="row">
-                <button
-                    class="circ s"
-                    type="button"
-                    aria-label="Leave room"
-                    title="Leave room"
-                    onclick={leave}><Icon name="leave" /></button
-                >
-                {#if me.isHost}
-                    {@const ok =
-                        game.someoneHasModel &&
-                        game.players.length >= 2 &&
-                        !game.starting}
-                    <button
-                        class="circ l solid"
-                        class:wait={!ok}
-                        type="button"
-                        aria-disabled={!ok}
-                        aria-label={ok
-                            ? 'Start the round'
-                            : `Start the round (${lobbyWait})`}
-                        title="Start the round"
-                        onclick={() =>
-                            ok
-                                ? game.startGame()
-                                : (game.reportStartWaiting(),
-                                  (startTried = true))}
-                    >
-                        <Icon name="play" />
-                        <svg
-                            class="wait"
-                            viewBox="0 0 100 100"
-                            aria-hidden="true"
-                            ><circle
-                                cx="50"
-                                cy="50"
-                                r="49"
-                                pathLength="100"
-                                stroke-dasharray="100"
-                                stroke-dashoffset={100 -
-                                    (readyCount /
-                                        Math.max(game.players.length, 2)) *
-                                        100}
-                            /></svg
-                        >
-                    </button>
-                {:else}
-                    <span
-                        class="circ l"
-                        role="img"
-                        aria-label="Waiting for the host to start"
-                        title="Waiting for the host"><Icon name="wait" /></span
-                    >
-                {/if}
-                {#if game.modelError}
+            <div class="start">
+                <div class="row">
                     <button
                         class="circ s"
                         type="button"
-                        aria-label="Try the AI download again"
-                        title="Try again"
-                        onclick={() => game.startModelLoad()}
-                        ><Icon name="retry" /></button
+                        aria-label="Leave room"
+                        title="Leave room"
+                        onclick={leave}><Icon name="leave" /></button
                     >
-                {:else}
-                    <span style="width:44px" aria-hidden="true"></span>
-                {/if}
+                    {#if me.isHost}
+                        {@const ok =
+                            game.someoneHasModel &&
+                            game.players.length >= 2 &&
+                            !game.starting}
+                        <button
+                            class="circ l solid"
+                            class:wait={!ok}
+                            type="button"
+                            aria-disabled={!ok}
+                            aria-label={ok
+                                ? 'Start the round'
+                                : `Start the round (${lobbyWait})`}
+                            title="Start the round"
+                            onclick={() =>
+                                ok
+                                    ? game.startGame()
+                                    : (game.reportStartWaiting(),
+                                      (startTried = true))}
+                        >
+                            <Icon name="play" />
+                            <svg
+                                class="wait"
+                                viewBox="0 0 100 100"
+                                aria-hidden="true"
+                                ><circle
+                                    cx="50"
+                                    cy="50"
+                                    r="49"
+                                    pathLength="100"
+                                    stroke-dasharray="100"
+                                    stroke-dashoffset={100 -
+                                        (readyCount /
+                                            Math.max(game.players.length, 2)) *
+                                            100}
+                                /></svg
+                            >
+                        </button>
+                    {:else}
+                        <span
+                            class="circ l"
+                            role="img"
+                            aria-label="Waiting for the host to start"
+                            title="Waiting for the host"
+                            ><Icon name="wait" /></span
+                        >
+                    {/if}
+                    {#if game.modelError}
+                        <button
+                            class="circ s"
+                            type="button"
+                            aria-label="Try the AI download again"
+                            title="Try again"
+                            onclick={() => game.startModelLoad()}
+                            ><Icon name="retry" /></button
+                        >
+                    {:else}
+                        <span style="width:44px" aria-hidden="true"></span>
+                    {/if}
+                </div>
+                {#if game.reloadPlayers.length}<p class="err" role="status">
+                        Ask {names(game.reloadPlayers)} to reload the page: {game
+                            .reloadPlayers.length === 1
+                            ? 'their page is'
+                            : 'their pages are'} out of date.
+                    </p>{/if}
+                <p
+                    class="line"
+                    class:hint={startTried &&
+                        !(game.someoneHasModel && game.players.length >= 2)}
+                    role={startTried ? 'alert' : undefined}
+                >
+                    {lobbyLine}
+                </p>
             </div>
-            {#if game.reloadPlayers.length}<p class="err" role="status">
-                    Ask {names(game.reloadPlayers)} to reload the page: {game
-                        .reloadPlayers.length === 1
-                        ? 'their page is'
-                        : 'their pages are'} out of date.
-                </p>{/if}
-            <p
-                class="line"
-                class:hint={startTried &&
-                    !(game.someoneHasModel && game.players.length >= 2)}
-                role={startTried ? 'alert' : undefined}
-            >
-                {lobbyLine}
-            </p>
         {:else if game.phase === 'QUESTION' && game.settings.ruleset === 'auto'}
             <p class="line">A random question is coming.</p>
             {#if me.isHost && game.error}
@@ -1008,30 +1387,131 @@
                 game.noAsker && game.voters.length
                     ? game.voters
                     : others.map((p) => p.id)}
-            <p class="q">{game.currentQuestion}</p>
-            {#if game.isAsker}
-                <p class="line">Everyone answers. So does the AI.</p>
-                {@render countDots(answerers, game.answeredIds)}
-            {:else if game.sittingOut}
-                <p class="line">
-                    You joined during this round: you play from the next one.
+            {@const missing = game.players.filter(
+                (p) =>
+                    answerers.includes(p.id) &&
+                    !game.hasAnswered(p.id) &&
+                    !p.away,
+            )}
+            {#if choose === 'keep'}
+                <p class="q">
+                    Last place draws {game.cards?.draw?.cards.length === 2
+                        ? 'two'
+                        : 'more'}.
                 </p>
-                {@render countDots(answerers, game.answeredIds)}
-            {:else if myAnswer}
-                <p class="quote">{myAnswer.text}</p>
-                {@render countDots(answerers, game.answeredIds)}
+                <p class="line">Keep one.</p>
+                <div class="two" data-two></div>
+            {:else if asking && cardRules}
+                <p class="q">Change names with {nameOf(asking.target)}?</p>
+                {@render wrote(asking.target, asking.text)}
+                <div class="row">
+                    <button
+                        class="pill"
+                        type="button"
+                        onclick={() => asking?.answer(false)}>Not now</button
+                    >
+                    <button
+                        class="pill solid"
+                        type="button"
+                        onclick={() => asking?.answer(true)}
+                        >{cardRules.names.swap} names</button
+                    >
+                </div>
+            {:else if opened}
+                <p class="line">
+                    You played <b>{opened.name}</b>{opened.target
+                        ? ` on ${nameOf(opened.target)}`
+                        : ''}.
+                </p>
+                <div class="row">
+                    <button class="pill" type="button" onclick={opened.close}
+                        >{opened.back ? 'Leave it' : 'Back'}</button
+                    >
+                    {#if opened.back}<button
+                            class="pill solid"
+                            type="button"
+                            onclick={opened.back}>Take it back</button
+                        >{/if}
+                </div>
             {:else}
-                <WordEntry
-                    placeholder={wordLimit
-                        ? 'Your answer, 5 to 10 words'
-                        : 'Your answer'}
-                    limit={wordLimit}
-                    label="Send answer"
-                    bind:value={answer}
-                    ontype={() => game.sendTyping()}
-                    onsend={(t) => game.submitAnswer(t)}
-                />
+                <p class="q">{game.currentQuestion}</p>
+                {#if choose === 'drop'}
+                    <p class="line" role="status">
+                        Your hand is full. Put one card away.
+                    </p>
+                {:else}
+                    {#if cardRules}
+                        {#each game.cards?.news ?? [] as n, i (i)}<p
+                                class="note"
+                            >
+                                {n.kind === 'took'
+                                    ? `You took ${cardRules.names[n.card]} from ${nameOf(n.player)}.`
+                                    : `${nameOf(n.player)} took your ${cardRules.names[n.card]}.`}
+                            </p>{/each}
+                        {#if boosted.length && !game.hasAnswered(me.id) && cardRules.boost_text}<p
+                                class="note"
+                            >
+                                {cardRules.boost_text}
+                            </p>{/if}
+                        {#each game.cards?.played.filter((p) => p.peek) ?? [] as p (p.id)}
+                            {@render wrote(p.target, p.peek?.text ?? null)}
+                        {/each}
+                    {/if}
+                    {#if game.isAsker}
+                        <p class="line">Everyone answers. So does the AI.</p>
+                    {:else if game.sittingOut}
+                        <p class="line">
+                            You joined during this round: you play from the next
+                            one.
+                        </p>
+                    {:else if game.cards?.disguised && cardRules}
+                        {#if game.hasAnswered(me.id)}
+                            <p class="quote">
+                                The AI answers for you. You see it at the vote.
+                            </p>
+                        {:else}
+                            <button
+                                class="pill solid"
+                                type="button"
+                                onclick={() => game.submitDisguise(answer)}
+                                >The AI answers for you</button
+                            >
+                        {/if}
+                    {:else if myAnswer}
+                        <p class="quote">{myAnswer.text}</p>
+                    {:else}
+                        {@const gag = game.cards?.gag}
+                        {#if gag}<p class="hint" role="alert">
+                                Somebody gagged you: {gag.text}.
+                            </p>{/if}
+                        <WordEntry
+                            placeholder={gag
+                                ? `Your answer, ${gag.text}`
+                                : wordLimit
+                                  ? 'Your answer, 5 to 10 words'
+                                  : 'Your answer'}
+                            limit={wordLimit || !!gag}
+                            min={gag ? (gag.exact ? gag.words : 1) : 5}
+                            max={gag ? gag.words : 10}
+                            label="Send answer"
+                            bind:value={answer}
+                            ontype={() => game.sendTyping()}
+                            onsend={(t) => game.submitAnswer(t)}
+                        />
+                    {/if}
+                    {#if game.isAsker || game.sittingOut || game.hasAnswered(me.id)}
+                        {@render countDots(answerers, game.answeredIds)}
+                        <p class="note" role="status">
+                            {missing.length
+                                ? `Waiting for ${names(missing)}.`
+                                : 'Waiting for the AI.'}
+                        </p>
+                    {/if}
+                {/if}
             {/if}
+            {#if game.cardError}<p class="hint" role="alert">
+                    {game.cardError}
+                </p>{/if}
             {#if game.fellBack}<p class="note">
                     Two players: only the asker guesses this round.
                 </p>{/if}
@@ -1041,32 +1521,75 @@
                     {game.currentQuestion}
                 </p>{/if}
             {@render answerPills(false)}
+        {:else if game.phase === 'GUESSING' && secondNow?.counts}
+            {@const counts = secondNow.counts}
+            {@const mine = secondNow.pick}
+            {@const chosen = secondPick ?? mine}
+            <p class="line">
+                The votes are open: keep yours, or tap another.
+                {secondNow.seconds_left} seconds.
+            </p>
+            <ul class="answers">
+                {#each ordered as a (a.id)}
+                    <li style="display:contents">
+                        <button
+                            class="ans"
+                            class:own={a.mine}
+                            style="animation:none"
+                            type="button"
+                            disabled={a.mine}
+                            aria-pressed={chosen === a.id}
+                            aria-label="{a.text}{a.mine
+                                ? ' (your answer)'
+                                : ''}, {counts[a.id] ?? 0} {counts[a.id] === 1
+                                ? 'vote'
+                                : 'votes'} from others{mine === a.id
+                                ? ', your vote'
+                                : ''}"
+                            onclick={() => (secondPick = a.id)}
+                            >{a.text}<span class="tally" aria-hidden="true"
+                                >{#each Array.from( { length: counts[a.id] ?? 0 } ) as _, i (i)}<i
+                                    ></i>{/each}</span
+                            ></button
+                        >
+                    </li>
+                {/each}
+            </ul>
+            <div class="row wrap">
+                <button
+                    class="pill"
+                    type="button"
+                    onclick={() => game.secondGuess(null)}>Keep my vote</button
+                >
+                <button
+                    class="pill solid"
+                    class:wait={chosen === mine}
+                    type="button"
+                    aria-disabled={chosen === mine}
+                    onclick={() =>
+                        chosen === mine || chosen === null
+                            ? flashHint('Tap another answer first.')
+                            : game.secondGuess(chosen)}
+                    ><Icon name="eye" />Change to this</button
+                >
+            </div>
+            {#if game.cardError}<p class="hint" role="alert">
+                    {game.cardError}
+                </p>{/if}
         {:else if game.phase === 'GUESSING'}
             {#if game.iGuess}
                 <p class="line">
                     {game.myGuess !== null
                         ? 'Waiting for the others.'
-                        : 'Which one is the AI?'}
+                        : selected !== null
+                          ? 'Sure? Press the eye.'
+                          : 'Which one is the AI?'}
                 </p>
                 {@render answerPills(true)}
-                {#if game.myGuess === null}
-                    <button
-                        class="circ l solid"
-                        class:stay={ring === 8 && selected !== null}
-                        class:wait={selected === null}
-                        type="button"
-                        aria-label="This one is the AI"
-                        title="This one is the AI"
-                        aria-disabled={selected === null}
-                        onclick={() =>
-                            selected !== null
-                                ? game.guess(selected)
-                                : flashHint(
-                                      'Tap the answer you think is the AI first.',
-                                  )}><Icon name="eye" /></button
-                    >
-                {/if}
-                {#if game.roundRuleset !== 'one'}{@render countDots(
+                {#if game.cardError}<p class="hint" role="alert">
+                        {game.cardError}
+                    </p>{/if}
+                {#if game.roundRuleset !== 'one' && !onTable}{@render countDots(
                         game.voters.length
                             ? game.voters
                             : game.players.map((p) => p.id),
@@ -1080,6 +1603,23 @@
                 </p>
                 {@render answerPills(false)}
             {/if}
+        {:else if game.phase === 'ROUND_RESULT' && onTable && result?.cards && cardRules && table}
+            {#key result.round_id}
+                <CardShow
+                    {result}
+                    rules={cardRules}
+                    {table}
+                    {nameOf}
+                    {hostName}
+                    onstep={(step) => (cardStep = step)}
+                    onnext={() =>
+                        game.winners.length || game.someoneHasModel
+                            ? game.advanceAfterResult()
+                            : flashHint(
+                                  'Someone needs to join from a computer: no device here has the AI any more.',
+                              )}
+                />
+            {/key}
         {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
             <div class="grp">
                 <h2>
@@ -1216,7 +1756,20 @@
                 >
             {/if}
         {:else if game.phase === 'GAME_OVER'}
+            <canvas class="cheer" aria-hidden="true" use:cheer></canvas>
             <h2>{winnersLine}</h2>
+            <ol class="standings">
+                {#each standings as p (p.id)}
+                    <li class:won={winnerIds.includes(p.id)}>
+                        <Orb
+                            colors={look(p.id).colors}
+                            seed={look(p.id).seed}
+                        />
+                        <b>{nameOf(p.id)}</b>
+                        <span class="p">{p.score}</span>
+                    </li>
+                {/each}
+            </ol>
             <div class="row">
                 <button
                     class="circ s"
@@ -1256,8 +1809,28 @@
             >
                 No AI answer came this round: the device writing it dropped out.
             </p>{/if}
+        {#if leftName && game.phase !== 'LOBBY'}<p class="note" role="status">
+                {leftName} left. The game goes on.
+            </p>{/if}
         {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
         {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
     </div>
+    {#if onTable && cardRules && panel}
+        <CardTable
+            rules={cardRules}
+            players={tablePlayers}
+            {panel}
+            {matrix}
+            bind:table
+            bind:hand
+            bind:asking
+            bind:opened
+            bind:up={cardUp}
+        />
+    {/if}
 </main>
+{#if gallery && cardRules}<CardGallery
+        rules={cardRules}
+        onclose={() => (gallery = false)}
+    />{/if}
 <div class="sr" aria-live="polite">{status}</div>

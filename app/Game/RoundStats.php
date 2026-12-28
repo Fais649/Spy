@@ -2,6 +2,7 @@
 
 namespace App\Game;
 
+use App\Game\Cards\CardTable;
 use App\Models\Round;
 use Illuminate\Support\Facades\DB;
 
@@ -45,8 +46,8 @@ final class RoundStats
             'caught' => $caught,
             'ai_answer' => $ai ? mb_substr($ai->text, 0, 200) : null,
             'ai_words' => $ai ? self::words($ai->text) : null,
-            'cards_used' => false,
-            'cards' => null,
+            'cards_used' => (bool) $round->cards,
+            'cards' => $round->cards ? json_encode((new CardTable($round))->playedCards()) : null,
             'test' => (bool) $round->test,
             'created_at' => now(),
         ]);
