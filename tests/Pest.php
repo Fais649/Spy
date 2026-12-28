@@ -18,6 +18,9 @@ pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
 
+// Card rule tests need the Laravel app only for config/cards.php.
+pest()->extend(TestCase::class)->in('Unit/Cards');
+
 /*
 |--------------------------------------------------------------------------
 | Expectations
