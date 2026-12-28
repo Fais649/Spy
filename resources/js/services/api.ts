@@ -151,8 +151,9 @@ export const api = {
     /** This page closes; still sent while it does. */
     aiClosing: (code: string, page: string) =>
         call('POST', `/rooms/${code}/ai`, { page, closing: true }, true),
-    /** Keeps my seat in the room, or asks for one (409 when the room is full). */
-    seat: (code: string) => call<{ ok: true }>('POST', `/rooms/${code}/seat`),
+    /** Keeps my seat in the room, or asks for one (409 when the room is full). `page`: the number of the newest page. */
+    seat: (code: string) =>
+        call<{ ok: true; page?: number }>('POST', `/rooms/${code}/seat`),
     /** Gives my seat back; still sent while the page is closing. */
     leaveSeat: (code: string) =>
         call<{ ok: true }>('DELETE', `/rooms/${code}/seat`, undefined, true),

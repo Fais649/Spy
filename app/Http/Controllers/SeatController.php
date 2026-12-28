@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Game\AiDevices;
 use App\Game\Guest;
+use App\Game\PageVersion;
 use App\Game\Seats;
 use App\Models\Room;
 use Illuminate\Http\JsonResponse;
@@ -19,7 +20,7 @@ class SeatController extends Controller
     {
         abort_unless($this->seats->claim($room->id, $this->player($request)), 409, 'room_full');
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'page' => PageVersion::NEWEST]);
     }
 
     public function destroy(Request $request, Room $room): JsonResponse
