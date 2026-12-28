@@ -28,7 +28,7 @@ if ($step === 'same') {
                 $diff[] = json_encode($row)."\n        ".json_encode($n);
             }
         }
-        $say("$mode: ".count($a).' replies the same as on v2; the new field "cards" was only '.implode(' / ', array_unique($fields)), $diff === [], count($diff)." differ:\n        ".implode("\n        ", $diff));
+        $say("$mode: ".count($a).' replies the same as on v2; the only new fields: '.implode(' / ', array_unique($fields)), $diff === [], count($diff)." differ:\n        ".implode("\n        ", $diff));
     }
 }
 if ($step === 'before') {
