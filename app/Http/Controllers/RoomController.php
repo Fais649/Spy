@@ -23,7 +23,7 @@ class RoomController extends Controller
             $code = RoomCode::random();
         } while (Room::where('code', $code)->orWhere('name', $code)->orWhere('slug', strtolower($code))->exists());
 
-        $room = Room::create(['name' => $code, 'slug' => strtolower($code), 'code' => $code]);
+        $room = Room::create(['name' => $code, 'slug' => strtolower($code), 'code' => $code, 'ruleset' => 'auto']);
 
         return redirect()->route('rooms.show', $room->code);
     }
@@ -46,6 +46,7 @@ class RoomController extends Controller
 
         return Inertia::render('rooms/Show', [
             'room' => ['id' => $room->id, 'code' => $room->code],
+            'ruleset' => $room->ruleset,
             'guest' => Guest::issue(),
             'maxPlayers' => Seats::max(),
             'wordLimit' => (bool) config('spy.word_limit'),

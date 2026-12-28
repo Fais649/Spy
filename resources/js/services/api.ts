@@ -121,8 +121,6 @@ export interface AiLoadReport {
 }
 
 export const api = {
-    aiLoad: (code: string, report: AiLoadReport) =>
-        call('POST', `/rooms/${code}/ai-load`, report),
     /** Keeps my seat in the room, or asks for one (409 when the room is full). */
     seat: (code: string) => call<{ ok: true }>('POST', `/rooms/${code}/seat`),
     /** Gives my seat back; still sent while the page is closing. */

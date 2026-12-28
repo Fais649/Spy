@@ -167,6 +167,7 @@ test('eight players play a round: eight answers with the AI, eight votes, nothin
     foreach ($authors as $p) {
         $this->withHeaders(seat_headers($p))->postJson("/rounds/$id/answers", ['text' => "secret $p ".str_repeat('x', 150)])->assertCreated();
     }
+    ai_ready('p2');
     $this->withHeaders(seat_headers('p2'))->postJson("/rounds/$id/answers", ['text' => 'machine', 'ai' => true])->assertCreated();
     expect($this->withHeaders(seat_headers('p2'))->getJson("/rounds/$id")->content())->not->toContain('secret p3')->not->toContain('machine');
     $open = $this->withHeaders(seat_headers('p1'))->postJson("/rounds/$id/voting")->assertOk();

@@ -1,6 +1,9 @@
 <?php
 
+use App\Game\AiDevices;
+use App\Models\Room;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /*
@@ -44,7 +47,10 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+/** Only this player's device has the AI, so it has the job (see App\Game\AiDevices). */
+function ai_ready(string $player): void
 {
-    // ..
+    DB::table('ai_devices')->where('player_id', '!=', $player)->delete();
+    app(AiDevices::class)->report(Room::latest('id')->firstOrFail(), $player,
+        ['page' => "page-$player", 'can' => 'webgpu', 'state' => 'ready', 'model' => 'stand-in']);
 }

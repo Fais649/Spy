@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AiLoadController;
 use App\Models\Room;
+use Illuminate\Log\LogManager;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -54,4 +55,15 @@ test('a flood is braked', function () {
     }
     report_load($this)->assertStatus(429);
     expect($this->lines)->toHaveCount(30);
+});
+
+test('only the lines about loading the AI go to the output of the container, not errors with their details', function () {
+    $file = tempnam(sys_get_temp_dir(), 'ai');
+    config(['logging.channels.ai_load.handler_with.stream' => $file, 'logging.channels.single.path' => $file.'.log']);
+    Log::swap(new LogManager(app()));
+    Log::channel('stack')->notice('ai-load event=ready room=KX7Q');
+    Log::channel('stack')->error('SQL error', ['text' => 'an answer of a player']);
+    expect(file_get_contents($file))->toContain('ai-load event=ready room=KX7Q')->not->toContain('SQL')->not->toContain('player');
+    expect(file_get_contents($file.'.log'))->toContain('SQL error')->toContain('ai-load event=ready');
+    array_map(unlink(...), [$file, $file.'.log']);
 });

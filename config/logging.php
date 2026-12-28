@@ -1,5 +1,6 @@
 <?php
 
+use App\Logging\OnlyAiLoad;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -54,7 +55,8 @@ return [
 
         'stack' => [
             'driver' => 'stack',
-            'channels' => explode(',', (string) env('LOG_STACK', 'single')),
+            // The lines about loading the AI also go to the container's output; nothing else of the log does.
+            'channels' => [...explode(',', (string) env('LOG_STACK', 'single')), 'ai_load'],
             'ignore_exceptions' => false,
         ],
 
@@ -103,6 +105,14 @@ return [
             ],
             'formatter' => env('LOG_STDERR_FORMATTER'),
             'processors' => [PsrLogMessageProcessor::class],
+        ],
+
+        'ai_load' => [
+            'driver' => 'monolog',
+            'level' => 'notice',
+            'handler' => StreamHandler::class,
+            'handler_with' => ['stream' => env('AI_LOAD_LOG', 'php://stderr')],
+            'tap' => [OnlyAiLoad::class],
         ],
 
         'syslog' => [

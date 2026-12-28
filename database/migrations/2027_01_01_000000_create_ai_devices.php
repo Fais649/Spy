@@ -28,13 +28,16 @@ return new class extends Migration
         Schema::table('rooms', function (Blueprint $table) {
             $table->string('ai_device', 40)->nullable();     // the one player whose device runs the AI
             $table->string('ai_before', 40)->nullable();     // who had the job before, when it moved
+            $table->string('ai_why', 10)->nullable();        // why it moved: gone or failed
+            $table->string('ruleset', 10)->default('one');   // the mode the room plays: rooms from before keep theirs
+            $table->unsignedInteger('ai_try')->default(0);   // goes up with every "Try again"
         });
     }
 
     public function down(): void
     {
         Schema::table('rooms', function (Blueprint $table) {
-            $table->dropColumn(['ai_device', 'ai_before']);
+            $table->dropColumn(['ai_device', 'ai_before', 'ai_why', 'ruleset', 'ai_try']);
         });
         Schema::dropIfExists('ai_devices');
     }

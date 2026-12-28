@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\GuessMade;
+use App\Game\AiDevices;
 use App\Game\Guest;
 use App\Game\Questions;
 use App\Game\RoundStats;
@@ -91,13 +92,17 @@ class RoundController extends Controller
             'ruleset' => 'required|in:one,all,auto',
             'players' => 'required|array|min:1|max:'.Seats::max(),
             'players.*' => 'string|max:40',
-            'ai_device' => 'nullable|string|max:40',
         ]);
         $players = array_values(array_unique([...$data['players'], $caller]));
         $ruleset = Scoring::effectiveRuleset($data['ruleset'], count($players));
         $auto = $ruleset === 'auto';
-        // The device that opens the round names the one that writes the AI's answer; none yet: the first to ask gets it.
-        $aiDevice = in_array($data['ai_device'] ?? null, $players, true) ? $data['ai_device'] : null;
+        // The server names the device that writes the AI's answer; what older pages send as ai_device is not read.
+        $aiDevice = app(AiDevices::class)->chosen($room);
+        $aiDevice = in_array($aiDevice, $players, true) ? $aiDevice : null;
+
+        if ($room->ruleset !== $data['ruleset']) {
+            $room->update(['ruleset' => $data['ruleset']]);   // the room keeps the mode it plays, also after a reload
+        }
 
         $question = $auto ? Questions::draw($room->id) : $data['question'];
         $round = Round::create([
@@ -127,7 +132,7 @@ class RoundController extends Controller
         ], 201);
     }
 
-    /** A device with the model asks for the job of writing the AI's answer (see Round::claimAi). */
+    /** A device asks whether the job of writing the AI's answer is its own (see Round::claimAi). */
     public function claimAi(Request $request, Round $round): JsonResponse
     {
         $player = $this->player($request);
@@ -153,7 +158,7 @@ class RoundController extends Controller
         abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
         abort_unless($this->takesPart($round, $player), 403, 'not_in_room');
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
-        // The AI's answer comes only from the device that has the job (or gets it now, because it is free).
+        // The AI's answer comes only from the device that has the job (see AiDevices).
         abort_if($author === 'AI' && ! $round->claimAi($player), 403, 'another device writes the answer of the AI');
 
         try {
