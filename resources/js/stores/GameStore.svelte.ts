@@ -826,7 +826,7 @@ export class GameEngine {
         // here after each try, asked again up to twice, then cut or replaced by a stored answer.
         const rule = lengthRule(this.wordLimit, this.humanLengths);
         const shaped = await shapeAnswer(
-            (r) => ai.generateAnswer(question, r),
+            (r, again) => ai.generateAnswer(question, r, again),
             rule,
         );
         const text = shaped.text.slice(0, 190);

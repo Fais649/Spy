@@ -110,7 +110,7 @@ export interface Shaped {
  * upper bound, or (if every try was too short or empty) takes a stored answer that fits.
  */
 export async function shapeAnswer(
-    generate: (rule: LengthRule) => Promise<string>,
+    generate: (rule: LengthRule, again: boolean) => Promise<string>,
     rule: LengthRule,
     attempts = 3,
     rand: () => number = Math.random,
@@ -121,7 +121,7 @@ export async function shapeAnswer(
         let text = '';
 
         try {
-            text = cleanAnswer(await generate(rule));
+            text = cleanAnswer(await generate(rule, i > 1));
         } catch {
             text = '';
         }
