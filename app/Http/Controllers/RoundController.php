@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Events\GuessMade;
 use App\Game\Guest;
+use App\Game\Questions;
 use App\Game\Scoring;
 use App\Models\Answer;
 use App\Models\Room;
 use App\Models\Round;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Rounds live on the server so that guesses stay hidden until the round closes. The game's flow
@@ -18,7 +20,7 @@ use Illuminate\Http\Request;
 class RoundController extends Controller
 {
     /** Seconds to guess: the asker alone has time, everyone together has a clock. */
-    public const VOTE_SECONDS = ['one' => 600, 'all' => 45];
+    public const VOTE_SECONDS = ['one' => 600, 'all' => 45, 'auto' => 45];
 
     private function player(Request $request): string
     {
@@ -28,28 +30,51 @@ class RoundController extends Controller
         return $id;
     }
 
+    /** A new game in the room: its rounds count together, up to the points to win the host picked. */
+    public function game(Request $request, Room $room): JsonResponse
+    {
+        $this->player($request);
+        $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS)]);
+        $room->increment('game');
+        $room->update(['target' => $data['target']]);
+
+        return response()->json(['game' => $room->game, 'target' => $room->target], 201);
+    }
+
+    /**
+     * A new round. With 'one' and 'all' the asker sends the question; with 'auto' nobody asks: the host's device
+     * opens the round and the server draws the question.
+     */
     public function store(Request $request, Room $room): JsonResponse
     {
-        $asker = $this->player($request);
+        $caller = $this->player($request);
         $data = $request->validate([
-            'question' => 'required|string|max:200',
-            'ruleset' => 'required|in:one,all',
-            'players' => 'required|array|min:1|max:6',
+            'question' => 'required_unless:ruleset,auto|nullable|string|max:200',
+            'ruleset' => 'required|in:one,all,auto',
+            'players' => 'required|array|min:1|max:8',
             'players.*' => 'string|max:40',
         ]);
-        $players = array_values(array_unique([...$data['players'], $asker]));
+        $players = array_values(array_unique([...$data['players'], $caller]));
         $ruleset = Scoring::effectiveRuleset($data['ruleset'], count($players));
+        $auto = $ruleset === 'auto';
 
         $round = Round::create([
             'room_id' => $room->id,
-            'asker_id' => $asker,
-            'question' => $data['question'],
+            'asker_id' => $auto ? '' : $caller,
+            'question' => $auto ? Questions::draw($room->id) : $data['question'],
             'ruleset' => $ruleset,
             'fell_back' => $ruleset !== $data['ruleset'],
-            'voters' => $ruleset === 'all' ? $players : [$asker],
+            'voters' => $ruleset === 'one' ? [$caller] : $players,
+            'game' => $room->game,
         ]);
 
-        return response()->json(['round_id' => $round->id, 'ruleset' => $round->ruleset, 'fell_back' => $round->fell_back], 201);
+        return response()->json([
+            'round_id' => $round->id,
+            'ruleset' => $round->ruleset,
+            'fell_back' => $round->fell_back,
+            'question' => $round->question,
+            'voters' => $round->voters,
+        ], 201);
     }
 
     public function answer(Request $request, Round $round): JsonResponse
@@ -58,35 +83,54 @@ class RoundController extends Controller
         $data = $request->validate(['text' => 'required|string|max:200', 'ai' => 'boolean']);
         $author = ($data['ai'] ?? false) ? 'AI' : $player;
 
-        abort_if($round->isClosed() || $round->vote_ends_at !== null, 409, 'answers are closed');
+        abort_if($round->isClosed() || $round->isLocked() || $round->vote_ends_at !== null, 409, 'answers are closed');
         abort_if($author === $round->asker_id, 422, 'the asker does not answer');
+        // Without an asker, the players of the round answer; who joined later (or left) plays from the next round.
+        abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
 
-        $answer = Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => trim($data['text'])]);
+        Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => trim($data['text'])]);
 
-        return response()->json(['answer_id' => $answer->id], 201);
+        // No answer id: ids follow the order of arrival, and nothing before the reveal may hint at the AI's answer.
+        return response()->json(['ok' => true], 201);
+    }
+
+    /** The answers close and their order is fixed (the reveal): every device gets the same list. */
+    public function reveal(Request $request, Round $round): JsonResponse
+    {
+        $player = $this->player($request);
+        if (! $round->isClosed()) {
+            $round->lockAnswers();
+        }
+
+        return $this->view($round, $player);
     }
 
     /** Guessing starts: the clock starts once, whoever asks first. */
     public function voting(Request $request, Round $round): JsonResponse
     {
-        $this->player($request);
+        $player = $this->player($request);
         if ($round->vote_ends_at === null && ! $round->isClosed()) {
-            $round->update(['vote_ends_at' => now()->addSeconds(self::VOTE_SECONDS[$round->ruleset])]);
+            $round->lockAnswers();
+            DB::table('rounds')->where('id', $round->id)->whereNull('vote_ends_at')
+                ->update(['vote_ends_at' => now()->addSeconds(self::VOTE_SECONDS[$round->ruleset] ?? 45)]);
         }
 
-        return $this->state($round);
+        return $this->view($round, $player);
     }
 
     public function guess(Request $request, Round $round): JsonResponse
     {
         $voter = $this->player($request);
-        $data = $request->validate(['answer_id' => 'required|integer']);
+        // The pick is a slot in the round's order (0, 1, ...): answer ids are not shown before the reveal.
+        $data = $request->validate(['slot' => 'required|integer|min:0']);
 
         $round->closeIfDone();
         abort_if($round->isClosed(), 409, 'the round is closed');
         abort_unless(in_array($voter, $round->voters, true), 403, 'you do not guess this round');
-        $answer = $round->answers()->whereKey($data['answer_id'])->first();
+        abort_unless($round->isLocked(), 409, 'the answers are not shown yet');
+        $answerId = $round->answer_order[$data['slot']] ?? null;
+        $answer = $answerId === null ? null : $round->answers()->whereKey($answerId)->first();
         abort_unless($answer !== null, 422, 'no such answer');
         if ($answer->author_id === $voter) {
             return response()->json(['message' => 'you cannot pick your own answer', 'error' => 'own_answer'], 422);
@@ -101,20 +145,20 @@ class RoundController extends Controller
         }
         $round->closeIfDone();
 
-        return $this->state($round);
+        return $this->view($round, $voter);
     }
 
     /** A player left: they no longer count as missing; a guess they already made stays. */
     public function absent(Request $request, Round $round): JsonResponse
     {
-        $this->player($request);
+        $player = $this->player($request);
         $data = $request->validate(['player_id' => 'required|string|max:40']);
         if (! $round->isClosed()) {
             $round->update(['voters' => array_values(array_diff($round->voters, [$data['player_id']]))]);
             $round->closeIfDone();
         }
 
-        return $this->state($round);
+        return $this->view($round, $player);
     }
 
     /** The room's latest round, open or closed, so a device that missed a message finds where the game stands. */
@@ -130,24 +174,24 @@ class RoundController extends Controller
         if ($round->isClosed()) {
             return response()->json(['round' => ['closed' => true, 'result' => $round->result()]]);
         }
-        // Only my own answer is marked as mine (a reloaded page shows it again); the others stay anonymous.
-        $mine = $round->answers()->where('author_id', $player)->value('id');
 
-        return response()->json(['round' => [...$round->overview(), 'mine' => $mine]]);
+        // Only my own answer is marked as mine (a reloaded page shows it again); the others stay anonymous.
+        return response()->json(['round' => $round->overview($player)]);
     }
 
     public function show(Request $request, Round $round): JsonResponse
     {
-        $this->player($request);
+        $player = $this->player($request);
         $round->closeIfDone();
 
-        return $this->state($round);
+        return $this->view($round, $player);
     }
 
-    private function state(Round $round): JsonResponse
+    /** The round as this player may see it: the result once closed, else the open round without authors. */
+    private function view(Round $round, string $player): JsonResponse
     {
         $round->refresh();
 
-        return response()->json($round->isClosed() ? ['closed' => true, 'result' => $round->result()] : $round->progress());
+        return response()->json($round->isClosed() ? ['closed' => true, 'result' => $round->result()] : $round->overview($player));
     }
 }

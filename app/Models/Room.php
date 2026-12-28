@@ -16,7 +16,14 @@ class Room extends Model
         'name',
         'slug',
         'code',
+        'game',
+        'target',
     ];
+
+    protected function casts(): array
+    {
+        return ['game' => 'integer', 'target' => 'integer'];
+    }
 
     /**
      * @return HasMany<User, Room>

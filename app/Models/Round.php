@@ -4,29 +4,34 @@ namespace App\Models;
 
 use App\Events\RoundClosed;
 use App\Game\Scoring;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Random\Randomizer;
 
 /**
  * @property int $id
  * @property int $room_id
- * @property string $asker_id
+ * @property string $asker_id '' in rounds without an asker ('auto')
  * @property string $question
- * @property string $ruleset
+ * @property string $ruleset 'one', 'all' or 'auto'
  * @property bool $fell_back
  * @property array<int, string> $voters
+ * @property int $game
+ * @property array<int, int>|null $answer_order answer ids in the order every device shows them (set when answers close)
  * @property \Carbon\CarbonImmutable|null $vote_ends_at
  * @property \Carbon\CarbonImmutable|null $closed_at
+ * @property \Carbon\CarbonImmutable|null $created_at
  */
 class Round extends Model
 {
-    protected $fillable = ['room_id', 'asker_id', 'question', 'ruleset', 'fell_back', 'voters', 'vote_ends_at', 'closed_at'];
+    protected $fillable = ['room_id', 'asker_id', 'question', 'ruleset', 'fell_back', 'voters', 'game', 'answer_order', 'vote_ends_at', 'closed_at'];
 
     protected function casts(): array
     {
-        return ['voters' => 'array', 'fell_back' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
+        return ['voters' => 'array', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Room, Round> */
@@ -52,6 +57,12 @@ class Round extends Model
         return $this->closed_at !== null;
     }
 
+    /** The answers are closed and their order is fixed (from the reveal on). */
+    public function isLocked(): bool
+    {
+        return $this->answer_order !== null;
+    }
+
     public function timeIsUp(): bool
     {
         return $this->vote_ends_at !== null && now()->greaterThanOrEqualTo($this->vote_ends_at);
@@ -65,12 +76,42 @@ class Round extends Model
         return array_diff($this->voters, $done) === [];
     }
 
+    /**
+     * Closes the answers once and fixes the order every device shows them in: a fair shuffle on the server,
+     * so it says nothing about who wrote what or who answered first. Whoever asks first wins; later calls keep it.
+     */
+    public function lockAnswers(): void
+    {
+        if ($this->isLocked()) {
+            return;
+        }
+        $ids = $this->answers()->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $order = (new Randomizer)->shuffleArray($ids);
+        DB::table('rounds')->where('id', $this->id)->whereNull('answer_order')->update(['answer_order' => json_encode($order)]);
+        $this->refresh();
+    }
+
+    /**
+     * The answers in the round's order. Answers that are not in the order (none once locked; rounds from before
+     * the order existed) follow by id.
+     *
+     * @return Collection<int, Answer>
+     */
+    public function orderedAnswers(): Collection
+    {
+        $answers = $this->answers()->orderBy('id')->get(['id', 'author_id', 'text']);
+        $rank = array_flip($this->answer_order ?? []);
+
+        return $answers->sortBy(fn (Answer $a) => [$rank[$a->id] ?? PHP_INT_MAX, $a->id])->values();
+    }
+
     /** Closes the round once, when everyone guessed or the time is up, and tells the room. */
     public function closeIfDone(): bool
     {
         if ($this->isClosed() || ! ($this->allGuessed() || $this->timeIsUp())) {
             return false;
         }
+        $this->lockAnswers();
         $won = DB::table('rounds')->where('id', $this->id)->whereNull('closed_at')->update(['closed_at' => now()]) === 1;
         $this->refresh();
         if ($won) {
@@ -85,24 +126,62 @@ class Round extends Model
         return $won;
     }
 
-    /** What everybody sees once the round is closed: who wrote what, who guessed what, the points. */
+    /**
+     * Points of the game this round belongs to, counted on the server from every closed round of that game up to
+     * this one: player id => total.
+     *
+     * @return array<string, int>
+     */
+    public function gameTotals(): array
+    {
+        $rows = DB::table('guesses')
+            ->join('answers', 'answers.id', '=', 'guesses.answer_id')
+            ->join('rounds', 'rounds.id', '=', 'guesses.round_id')
+            ->where('rounds.room_id', $this->room_id)
+            ->where('rounds.game', $this->game)
+            ->where('rounds.id', '<=', $this->id)
+            ->whereNotNull('rounds.closed_at')
+            ->get(['guesses.voter_id', 'guesses.answer_id', 'answers.author_id']);
+        $totals = [];
+        foreach ($rows as $row) {
+            $points = Scoring::score([['voter_id' => $row->voter_id, 'answer_id' => (int) $row->answer_id]], [(int) $row->answer_id => $row->author_id])['points'];
+            foreach ($points as $id => $p) {
+                $totals[$id] = ($totals[$id] ?? 0) + $p;
+            }
+        }
+        ksort($totals);
+
+        return $totals;
+    }
+
+    /**
+     * What everybody sees once the round is closed: who wrote what (in the round's order), who guessed what,
+     * the round's points, the game's totals and, when the target is reached, the winners (decided here).
+     */
     public function result(): array
     {
-        $answers = $this->answers()->orderBy('id')->get(['id', 'author_id', 'text']);
+        $answers = $this->orderedAnswers();
+        $slot = $answers->pluck('id')->flip()->all();
         $guesses = $this->guesses()->orderBy('id')->get(['voter_id', 'answer_id'])
-            ->map(fn ($g) => ['voter_id' => $g->voter_id, 'answer_id' => (int) $g->answer_id])->all();
+            ->map(fn ($g) => ['voter_id' => $g->voter_id, 'answer_id' => (int) $g->answer_id, 'slot' => $slot[(int) $g->answer_id] ?? null])->all();
         $authors = $answers->pluck('author_id', 'id')->all();
         $score = Scoring::score($guesses, $authors);
+        $target = (int) ($this->room?->target ?? Scoring::DEFAULT_TARGET);
+        $totals = $this->gameTotals();
 
         return [
             'round_id' => $this->id,
             'ruleset' => $this->ruleset,
             'ai_answer_id' => $answers->firstWhere('author_id', 'AI')?->id,
-            'answers' => $answers->map(fn ($a) => ['id' => $a->id, 'author_id' => $a->author_id, 'text' => $a->text])->all(),
+            'answers' => $answers->values()->map(fn ($a, $i) => ['id' => $a->id, 'slot' => $i, 'author_id' => $a->author_id, 'text' => $a->text])->all(),
             'guesses' => $guesses,
             'points' => (object) $score['points'],
             'found' => $score['found'],
             'voters' => array_values(array_unique(array_merge($this->voters, array_column($guesses, 'voter_id')))),
+            'game' => $this->game,
+            'target' => $target,
+            'totals' => (object) $totals,
+            'winners' => Scoring::winners($totals, $target),
         ];
     }
 
@@ -123,22 +202,29 @@ class Round extends Model
     }
 
     /**
-     * The open round for a device that missed a message: the question, who has answered (never who wrote which
-     * answer), the answers without authors sorted by text, and the time left to answer.
+     * The open round as one player may see it. Before the answers close: the question, who has answered (sorted,
+     * so it says nothing about the order of the answers) and only my own answer's text. From the reveal on: the
+     * answers in the round's order as slots (0, 1, ...) with their texts, never ids or authors, and which slot is mine.
      */
-    public function overview(): array
+    public function overview(string $player): array
     {
-        $answers = $this->answers()->get(['id', 'author_id', 'text']);
+        $answers = $this->orderedAnswers();
         $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
+        $answered = $answers->pluck('author_id')->sort()->values()->all();
+        $mine = $answers->search(fn (Answer $a) => $a->author_id === $player);
 
         return [
             ...$this->progress(),
             'question' => $this->question,
-            'asker_id' => $this->asker_id,
+            'asker_id' => $this->asker_id === '' ? null : $this->asker_id,
             'ruleset' => $this->ruleset,
             'fell_back' => (bool) $this->fell_back,
-            'answered' => $answers->pluck('author_id')->values()->all(),
-            'answers' => $answers->sortBy('text')->map(fn ($a) => ['id' => $a->id, 'text' => $a->text])->values()->all(),
+            'game' => $this->game,
+            'answered' => $answered,
+            'locked' => $this->isLocked(),
+            'answers' => $this->isLocked() ? $answers->values()->map(fn ($a, $i) => ['slot' => $i, 'text' => $a->text])->all() : [],
+            'mine' => $mine === false ? null : ($this->isLocked() ? $mine : null),
+            'mine_text' => $mine === false ? null : $answers[$mine]->text,
             'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
             'voting' => $this->vote_ends_at !== null,
         ];

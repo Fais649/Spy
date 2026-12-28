@@ -1,0 +1,676 @@
+# Questions for "Nobody asks" (ruleset 'auto'): one per line, drawn at random, no repeats in a room until all are used.
+# Short, open, answerable by anyone in a few words. No fact quizzes: the answer should say something about the person.
+# Lines starting with # and empty lines are skipped. tests/Unit/QuestionsTest.php checks count, length and near-duplicates.
+
+# Food and drink
+What is the best pizza topping?
+What food could you eat every day?
+What is the worst ice cream flavour you can imagine?
+What snack do you hide from other people?
+What would you put on a sandwich nobody else would?
+What does breakfast look like on a perfect day?
+What dish would you cook to impress someone?
+What food smells better than it tastes?
+What is your go-to midnight snack?
+What drink do you order when you can't decide?
+What food did you hate as a kid but love now?
+What vegetable deserves more respect?
+What would your signature cocktail be called?
+What is the most overrated dessert?
+What should never go on a pizza?
+What is the best thing to dip fries in?
+What would you name your own restaurant?
+What food makes you instantly happy?
+What is the perfect topping for popcorn?
+What is the strangest food combination you enjoy?
+What breakfast cereal describes your personality?
+What would you serve at a picnic?
+What sauce would you put on everything?
+What is the best soup for a cold day?
+What fruit is the most annoying to eat?
+What would be on the menu at your birthday dinner?
+What is the best thing to eat at a movie?
+What food do you always order at a café?
+What is the most comforting smell in a kitchen?
+What would you bake for a neighbour?
+What is the best sandwich bread?
+What candy would you never share?
+What would your last meal of the week be?
+What is the best way to eat an egg?
+What would you put in the ultimate salad?
+What is the most disappointing fast food?
+What food is better cold than hot?
+What tea or coffee order says the most about someone?
+What food would you invent if you could?
+What is the most satisfying food to cook?
+What do you always buy at the supermarket?
+What spice could you not live without?
+What is the best cake for a celebration?
+What food would make a good superhero name?
+
+# Everyday life
+What is the first thing you do in the morning?
+What chore do you secretly enjoy?
+What chore would you pay anything to skip?
+What always makes you late?
+What is in your pocket right now, roughly?
+What do you do when you can't sleep?
+What small thing makes your whole day?
+What do you always forget to buy?
+What is your favourite way to waste time?
+What do you do on a lazy Sunday?
+What is the best part of coming home?
+What would you do with a free afternoon?
+What is the worst sound in the morning?
+What habit would you like to drop?
+What habit are you proud of?
+What do you do while waiting for the kettle?
+What is your secret way to relax?
+What do you always lose around the house?
+What is the most useful thing in your bag?
+What would make your commute better?
+What do you sing in the shower?
+What is the best excuse for staying in bed?
+What is the most boring task you do every week?
+What is your best tip for a rainy day?
+What do you do right before falling asleep?
+What do you never leave the house without?
+What makes a good weekend?
+What would you change about your bedroom?
+What do you do when the internet goes down?
+What do you always have too many of at home?
+What is your favourite place to sit at home?
+What is your personal record for doing nothing?
+What would you like to be better at doing quickly?
+What do you do to cheer yourself up?
+What is the best way to spend a long train ride?
+What is your favourite sound at night?
+What is a little luxury you allow yourself?
+What do you always do when you are nervous?
+What would your perfect alarm clock sound like?
+What is the messiest place in your home?
+What do you check first on your phone?
+What makes a good nap?
+What is the best day of the week and why?
+What part of the day do you like most?
+
+# Imagination and what-ifs
+What would you do if you were invisible for a day?
+What superpower would you pick for doing chores?
+What would you do with a time machine for one hour?
+What animal would you like to swap lives with for a day?
+What would you do if you won a small lottery prize?
+What would you buy first if money didn't matter?
+What would your house look like if you designed it?
+What would you do if you were the boss for a day?
+What would you name a new planet?
+What would you ask an alien first?
+What would you do if you could fly but only slowly?
+What would your robot butler be called?
+What rule would you add to your town?
+What would you put in a time capsule?
+What would you do if pets could talk?
+What would your pet say about you?
+What would you do with an extra hour every day?
+What talent would you like to have overnight?
+What would you do if you were a giant for a day?
+What would you do if you were tiny for a day?
+What would you do if you swapped bodies with a cat?
+What would be the theme of your own theme park?
+What would you invent to make life easier?
+What would you do if you found a door to another world?
+What would you bring to live on the moon?
+What would you do if it snowed in summer?
+What would you do if everyone had to sing instead of talk?
+What would you call your own holiday?
+What would your castle need to have?
+What would you do if you could talk to plants?
+What would you paint on a giant wall?
+What would you do if you were a ghost for a night?
+What job would you give a dragon?
+What would you do if you could freeze time?
+What would you do with a pocket full of magic beans?
+What would be your wizard name?
+What would you do with a free ticket anywhere?
+What would you do if you could live underwater?
+What would you do with a pet dinosaur?
+What would your spaceship look like?
+What would you do if gravity switched off for an hour?
+What would you wish for if wishes had to be small?
+What would you do if you were king or queen of the world?
+What would you put on your own coat of arms?
+What would you do if you could read minds for an hour?
+What would a perfect day in the year 3000 look like?
+What would you do if you were famous for a day?
+What would you do if your shadow came alive?
+What would be inside your secret room?
+What would you do if all cars disappeared?
+What would you do if you could teleport once a day?
+What would you change if you ran a school for a week?
+What would you build with a million LEGO bricks?
+What would you put in a museum about your life?
+
+# Opinions and preferences
+What is the best season?
+What is the most underrated holiday?
+What is the best board game?
+What is the best way to say hello?
+What is the best number?
+What is the best colour for a car?
+What is the most annoying word?
+What is the best word in any language?
+What is the best kind of weather?
+What is the most relaxing colour?
+What is the best smell in the world?
+What is the most useless invention?
+What makes a song catchy?
+What makes a good friend?
+What makes a good teacher?
+What makes a good party?
+What makes a good holiday?
+What makes a good name for a pet?
+What makes someone funny?
+What makes a room cosy?
+What is the best way to spend a birthday?
+What is the most overrated animal?
+What is the best sport to watch?
+What is the most fun sport to play badly?
+What is the best place to read a book?
+What is the best time to go for a walk?
+What is the best kind of shoe?
+What is the best thing about winter?
+What is the best thing about summer?
+What is the best game to play in a car?
+What is the best way to travel?
+What is the best invention of all time?
+What is the best kind of tree?
+What is the best thing about being a kid?
+What is the best thing about being a grown-up?
+What is the cutest animal sound?
+What is the best emoji?
+What is the best font for a birthday card?
+What is the best way to end a phone call?
+What is the best compliment to get?
+What is the best gift under five euros?
+What is the best thing to collect?
+What is the best smell after rain?
+What is the best name for a goldfish?
+What is the best time of year for a trip?
+What is the most fun way to get wet?
+What is the most satisfying sound?
+What is the best decoration for a room?
+What is the best way to celebrate good news?
+What is the best day to have a picnic?
+What is the best thing about Mondays?
+What is the best excuse for a party?
+
+# People and the group
+Who in your family is the funniest?
+What would your friends say you are best at?
+What do people always ask you for help with?
+What do you and your best friend argue about?
+What do people get wrong about you?
+What would your grandma say about your clothes?
+What would your childhood self think of you now?
+What advice would you give your younger self?
+What advice would you give a new neighbour?
+What makes you trust someone?
+What is the nicest thing a stranger did for you?
+What would you thank your parents for?
+What is the best thing a teacher ever said to you?
+What would you write in a birthday card for a friend?
+What is the funniest thing a kid has said to you?
+What do you have in common with everyone here?
+What would you cook for this whole group?
+What game would this group be great at?
+What would this group's band be called?
+What would this group's team colour be?
+What role would you play in a heist movie?
+What job would you give each person in a zombie film?
+What would you do on a road trip with this group?
+What would you bring to a group camping trip?
+What would your family's reality show be called?
+What is the best family tradition?
+What tradition would you start?
+What makes a good neighbour?
+What makes a good guest?
+What makes a good host?
+What is the best way to make a new friend?
+What would you name a club for people like you?
+What do you do when a friend is sad?
+What would your best friend order for you at a café?
+
+# Memories and the past
+What was your favourite toy as a kid?
+What did you want to be when you grew up?
+What was your favourite cartoon?
+What is a smell that reminds you of childhood?
+What was the best school trip?
+What did you collect as a child?
+What was the best present you ever got?
+What was your first pet's name or dream pet?
+What game did you play most as a kid?
+What was your favourite thing to do in summer holidays?
+What did you believe as a kid that wasn't true?
+What song reminds you of a good time?
+What is your earliest happy memory?
+What did you always get in trouble for?
+What was your favourite school subject?
+What was the best birthday party you went to?
+What was your favourite snack after school?
+What was your best Halloween costume or dream costume?
+What did your bedroom look like as a kid?
+What was the first thing you bought with your own money?
+What was the scariest film you saw as a kid?
+What was your favourite playground game?
+What did you do on rainy days as a kid?
+What hobby did you try and quit?
+What was the best holiday you have had?
+What was the funniest moment at a family dinner?
+What did your parents always say to you?
+What fashion trend do you regret?
+What did you name your bike or first car?
+What was your favourite book as a child?
+What was the hardest thing you learned to do?
+What did you dream about last night, roughly?
+What would you tell your first-day-of-school self?
+What memory always makes you laugh?
+
+# Feelings and small confessions
+What makes you laugh every time?
+What scares you a little, even now?
+What is your most irrational fear?
+What makes you feel brave?
+What makes you feel at home?
+What makes you instantly grumpy?
+What makes you feel proud?
+What do you do when you feel silly?
+What are you secretly good at?
+What is your guilty pleasure song?
+What is your guilty pleasure TV show?
+What is something you are weirdly picky about?
+What do you pretend to like?
+What do you get excited about too easily?
+What makes you cry happy tears?
+What would you never admit at work?
+What do you do when nobody is watching?
+What is your biggest pet peeve?
+What gives you the giggles at the wrong time?
+What is the silliest thing you are afraid of?
+What do you always overthink?
+What do you worry about that you shouldn't?
+What makes you feel lucky?
+What makes you feel old?
+What would you do if you felt bored forever?
+What do you do to calm down?
+
+# Animals and nature
+What animal are you most like?
+What animal would be the best roommate?
+What animal would make the best teacher?
+What animal would win a dance contest?
+What animal would you ride to work?
+What animal would be the rudest if it could talk?
+What animal deserves a better name?
+What would you name a pet snail?
+What is the best name for a cat?
+What is the best name for a dog?
+What would your dog's job be?
+What sound would a dragon make?
+What would a cat complain about?
+What would a dog write in its diary?
+What is the best animal to cuddle?
+What animal would you like to see in your garden?
+What is the funniest-looking animal?
+What would an owl's advice be?
+What would a penguin do on holiday?
+What is the best place in nature?
+What is the best flower?
+What would you plant in a garden?
+What would a squirrel do with a million nuts?
+What would a goat order at a restaurant?
+What would a horse be afraid of?
+What animal would be the best detective?
+What would a pigeon tweet?
+
+# Work, school and jobs
+What job would you be great at?
+What job would you do for free?
+What is the strangest job you can imagine?
+What job would you never do?
+What would you study if you went back to school?
+What would you teach if you were a teacher?
+What would your office look like if you designed it?
+What would you put in the perfect lunchbox?
+What would you rename Monday?
+What would you do on your first day as a pirate?
+What job would a robot be bad at?
+What job title would you give yourself?
+What would you do as a zookeeper for a day?
+What would you do as mayor for a week?
+What would your shop sell?
+What would your business card say?
+What would make meetings more fun?
+What should every school teach?
+What is the best part of a school day?
+What would you name your company?
+What is the best job for a morning person?
+What job looks easy but isn't?
+What would you do as an astronaut on your day off?
+
+# Things and places
+What is the best room in a house?
+What would your dream bedroom have?
+What is the best city to visit?
+What place would you like to see once?
+What would you pack for a weekend away?
+What is the most useful thing you own?
+What would you rescue from a fire, besides people and pets?
+What object do you have the most of?
+What would you never throw away?
+What is the best thing in your fridge right now?
+What would you put on a billboard?
+What would you write on a T-shirt?
+What would you engrave on a mug?
+What should every house have?
+What is the best kind of chair?
+What is the best gadget in a kitchen?
+What would you hang on your wall?
+What is the best kind of bag?
+What would you put in a welcome basket?
+What is the best kind of pillow?
+What would your car be like if you built it?
+What is the best place for a holiday house?
+What is the best kind of window view?
+What would you sell at a market stall?
+What is the best thing to find in an old box?
+What would you do in a library after closing time?
+What would you do in a toy shop at night?
+What would you do in a museum overnight?
+What is the best thing about trains?
+
+# Music, films and stories
+What song would play when you walk into a room?
+What song would you sing at karaoke?
+What film would you watch again tonight?
+What film character would you like as a friend?
+What cartoon character are you most like?
+What would the title of your biography be?
+What would your life's theme song be?
+What would your autobiography be called?
+What would be the title of your cookbook?
+What would be the plot of your action film?
+What would your superhero costume look like?
+What would your villain name be?
+What would you name your band?
+What instrument would you like to play?
+What fairy tale would you like to live in?
+What would happen in the sequel to your life?
+What book would you like to live inside?
+What would your talk show be about?
+What would your podcast be called?
+What would your film poster show?
+What song gets stuck in your head?
+What would you dance to at a wedding?
+What is the best song for a road trip?
+What is the best film snack?
+What would you name your first album?
+What kind of film would you star in?
+What would a film about your week be called?
+What would your fairy godmother give you?
+What story did you love being told as a kid?
+What would you write a book about?
+
+# Travel and adventure
+What would you do in a new city first?
+What would you never forget to pack?
+What is the best way to spend a long flight?
+What is the best souvenir?
+What would you do if you missed your train?
+What would you do with a week on a boat?
+What would you do on a desert island?
+What would you name your boat?
+What would you do on a hot air balloon ride?
+What would you do in the jungle for a day?
+What would you eat on a road trip?
+What would you do if you got lost in a forest?
+What would you do on a night train?
+What would you take on a picnic in the snow?
+What would you do in a cabin with no internet?
+What adventure would you like to try once?
+What would you do on a camping trip in the rain?
+What would you say to a tour guide?
+What would you do at a theme park first?
+
+# Silly and random
+What would a toaster say if it could talk?
+What would socks do when nobody is looking?
+What would a banana be afraid of?
+What would your fridge complain about?
+What would your chair say about you?
+What would your phone say about you?
+What would a cloud do on its day off?
+What would the moon do for fun?
+What would a snowman want for his birthday?
+What would a tree tweet about?
+What would a teapot dream about?
+What would a spoon's favourite food be?
+What would a pencil be scared of?
+What would your bed say if it could talk?
+What would a shoe want to be when it grows up?
+What would a lamp do on holiday?
+What would a cactus hug?
+What would a cookie say before being eaten?
+What would happen if cats ran the world?
+What would happen if it rained chocolate?
+What would happen if everyone had a tail?
+What would happen if you could only whisper?
+What would happen if Tuesdays were cancelled?
+What would happen if trees could walk?
+What would happen if cars could talk?
+What would happen if your reflection had a mind of its own?
+What would happen if pizza was healthy?
+What is the silliest word you know?
+What is the funniest name for a sandwich?
+What is the best name for a hamster?
+What is the best name for a robot?
+What is the best name for a pet rock?
+What would you name a cloud?
+What would you name a new colour?
+What would you name a new dance?
+What would you name a new dinosaur?
+What would you name a new ice cream flavour?
+What would you name a new sport?
+What would you name a new board game?
+What would you call a group of cats?
+What would you call a sandwich with no bread?
+What would you call a song about socks?
+
+# Choices and small dilemmas
+What would you rather give up: music or films?
+What would you rather be: a wizard or a pirate?
+What would you rather have: a dragon or a unicorn?
+What would you rather live in: a castle or a treehouse?
+What would you rather eat forever: pizza or pasta?
+What would you rather explore: space or the ocean?
+What would you rather be: always hot or always cold?
+What would you rather skip: breakfast or dinner?
+What would you rather lose: your keys or your phone?
+What would you rather be good at: singing or dancing?
+What would you rather have: more time or more money?
+What would you rather be: a cat or a dog?
+What would you rather do: sing in public or dance in public?
+What would you rather travel by: train or boat?
+What would you rather have: a robot or a talking pet?
+What would you rather live without: coffee or chocolate?
+What would you rather visit: the past or the future?
+What would you rather be: very tall or very small?
+What would you rather keep: your sense of smell or taste?
+What would you rather have: a garden or a balcony?
+
+# Hobbies and fun
+What hobby would you start tomorrow?
+What hobby looks fun but isn't?
+What is the most fun thing you did this year?
+What is the best game for a rainy afternoon?
+What would you build in a shed?
+What craft would you like to learn?
+What is the best thing to do at the beach?
+What is the best thing to do in the snow?
+What is the best thing to do on a long evening?
+What would you do at a fair first?
+What would you make out of cardboard?
+What is the best card game?
+What would you do with a box of crayons?
+What would you film if you made a video?
+What would you sculpt out of snow?
+What would you draw right now?
+What would you grow in a window box?
+What is the best outdoor game?
+What would you do at a sleepover?
+What is the best puzzle to solve?
+What sport would you invent?
+What would you do with a trampoline?
+What is the best thing to do in a park?
+What would you do with a box of old clothes?
+What would you do with a free bike for a day?
+
+# Little life questions
+What is the best advice you ever got?
+What is the best thing that happened this week?
+What is something you learned recently?
+What is something you would like to try this year?
+What is something that always works for you?
+What is something you can't say no to?
+What makes a day feel long?
+What would you like to get better at?
+What is your idea of a perfect evening?
+What is the best way to say thank you?
+What is the best way to say sorry?
+What is the kindest thing you can do for free?
+What would you do with a day off tomorrow?
+What would you like to learn from a grandparent?
+What would you put on a to-do list for fun?
+What is a small thing that makes you feel rich?
+What would make you smile right now?
+What would you like more of in your life?
+What would you do if you had a whole week of sleep-ins?
+What do you look forward to every year?
+What are you looking forward to this month?
+What is something you always say yes to?
+What is your favourite way to start a holiday?
+What would you put on a perfect playlist for Sunday?
+What makes you lose track of time?
+What is the best feeling in the world?
+What would you like to be remembered for at school?
+What would you name your future pet?
+What would you give a medal for?
+What would your motto be?
+What would be your rule for a happy life?
+What would you tell a robot about humans?
+What would you do if you had to live in your car for a day?
+What would you change about the weekend?
+What is the best word to describe today?
+What would you put in your dream sandwich shop?
+What would you do if your house was made of candy?
+
+# Seasons and celebrations
+What is the best part of a birthday?
+What is the best holiday food?
+What is the best thing about New Year?
+What would you dress up as for a party?
+What is the best game at a party?
+What would you put in a party bag?
+What is the best thing about autumn?
+What is the best thing about spring?
+What would you do on the first warm day of the year?
+What would you do on the first snow day?
+What would you wish for on a birthday candle?
+What makes a holiday feel special?
+What would you bring to a potluck?
+What would you do at a midnight feast?
+What would be on your perfect birthday cake?
+What would you do for a whole day of summer?
+What is the best present to give?
+
+# Senses
+What is the best sound in a kitchen?
+What is the best thing to touch?
+What is the softest thing you know?
+What is the best colour for a front door?
+What sound would you like as your doorbell?
+What smell would you put in a candle?
+What texture do you hate?
+What is the best thing to hear when you wake up?
+What colour would you paint your room?
+What is the best taste on a hot day?
+What sound reminds you of the sea?
+What is the loudest place you love?
+What colour describes your mood today?
+
+# Words and talking
+What word do you say too often?
+What is the nicest word you know?
+What phrase would you ban?
+What would you say to the person next to you on a plane?
+What would you write on a sticky note for a stranger?
+What would you shout from a mountain top?
+What would you whisper to a baby?
+What would you say if you met yourself?
+What is the best thing to say to cheer someone up?
+What would you put on a sign outside your house?
+What is the best way to start a story?
+What would you write in a fortune cookie?
+What is the best name for a street?
+What would you call your street if you could rename it?
+What would you name a town?
+What would you say to a sleepy dragon?
+What would you say in a one-word speech?
+What would you text your future self?
+What is the best way to say goodbye?
+
+# Small mysteries
+What do cats think about all day?
+What do dogs dream about?
+What is the moon thinking right now?
+Where do lost socks go?
+What is at the end of a rainbow?
+What do fish do for fun?
+What do birds talk about?
+What do trees remember?
+What does the wind want?
+What is under your bed, really?
+What do snails do on weekends?
+What do clouds look like to birds?
+What do babies think about?
+What does your fridge do at night?
+What do ants argue about?
+
+# A few more to mix it up
+What is the best way to eat a biscuit?
+What do you think about in the shower?
+What makes a good surprise?
+What should be on every playground?
+What would you put in a vending machine?
+What would you do with a sack of potatoes?
+What would you do with a room full of balloons?
+What would you do with a lake of jelly?
+What should be invented next?
+What is the best way to wake someone up gently?
+What is the best smell in a bakery?
+What would you change about the alphabet?
+What would you add to the rainbow?
+What would you put on a pizza for a dragon?
+What would a robot eat for breakfast?
+What would you do with a pet cloud?
+What would you name a talking teapot?
+What would you put in a pie for a giant?
+What is the best present for a grandparent?
+What is the best present for a baby?
+What would you serve at a tea party for toys?
+What is the best thing to shout on a rollercoaster?
+What would you do if you found a treasure map?
+What would you do if your cat brought you a gift?
+What would you do with a jar of fireflies?
+What is the best thing to build on a beach?
+What would you do if your shoes could run on their own?
