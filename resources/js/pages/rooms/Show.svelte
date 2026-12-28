@@ -820,7 +820,12 @@
 {/snippet}
 
 <Connection bind:lost />
-<main class="col" class:table={onTable} class:lost-room={lost}>
+<main
+    class="col"
+    class:table={onTable}
+    class:lobby={joined && game.phase === 'LOBBY'}
+    class:lost-room={lost}
+>
     <Stage
         {seats}
         size={stageSize}
@@ -1025,87 +1030,89 @@
                     This device plays without downloading the AI: a computer in
                     the room writes its answer.
                 </p>{/if}
-            <div class="row">
-                <button
-                    class="circ s"
-                    type="button"
-                    aria-label="Leave room"
-                    title="Leave room"
-                    onclick={leave}><Icon name="leave" /></button
-                >
-                {#if me.isHost}
-                    {@const ok =
-                        game.someoneHasModel &&
-                        game.players.length >= 2 &&
-                        !game.starting}
-                    <button
-                        class="circ l solid"
-                        class:wait={!ok}
-                        type="button"
-                        aria-disabled={!ok}
-                        aria-label={ok
-                            ? 'Start the round'
-                            : `Start the round (${lobbyWait})`}
-                        title="Start the round"
-                        onclick={() =>
-                            ok
-                                ? game.startGame()
-                                : (game.reportStartWaiting(),
-                                  (startTried = true))}
-                    >
-                        <Icon name="play" />
-                        <svg
-                            class="wait"
-                            viewBox="0 0 100 100"
-                            aria-hidden="true"
-                            ><circle
-                                cx="50"
-                                cy="50"
-                                r="49"
-                                pathLength="100"
-                                stroke-dasharray="100"
-                                stroke-dashoffset={100 -
-                                    (readyCount /
-                                        Math.max(game.players.length, 2)) *
-                                        100}
-                            /></svg
-                        >
-                    </button>
-                {:else}
-                    <span
-                        class="circ l"
-                        role="img"
-                        aria-label="Waiting for the host to start"
-                        title="Waiting for the host"><Icon name="wait" /></span
-                    >
-                {/if}
-                {#if game.modelError}
+            <div class="start">
+                <div class="row">
                     <button
                         class="circ s"
                         type="button"
-                        aria-label="Try the AI download again"
-                        title="Try again"
-                        onclick={() => game.startModelLoad()}
-                        ><Icon name="retry" /></button
+                        aria-label="Leave room"
+                        title="Leave room"
+                        onclick={leave}><Icon name="leave" /></button
                     >
-                {:else}
-                    <span style="width:44px" aria-hidden="true"></span>
-                {/if}
+                    {#if me.isHost}
+                        {@const ok =
+                            game.someoneHasModel &&
+                            game.players.length >= 2 &&
+                            !game.starting}
+                        <button
+                            class="circ l solid"
+                            class:wait={!ok}
+                            type="button"
+                            aria-disabled={!ok}
+                            aria-label={ok
+                                ? 'Start the round'
+                                : `Start the round (${lobbyWait})`}
+                            title="Start the round"
+                            onclick={() =>
+                                ok
+                                    ? game.startGame()
+                                    : (game.reportStartWaiting(),
+                                      (startTried = true))}
+                        >
+                            <Icon name="play" />
+                            <svg
+                                class="wait"
+                                viewBox="0 0 100 100"
+                                aria-hidden="true"
+                                ><circle
+                                    cx="50"
+                                    cy="50"
+                                    r="49"
+                                    pathLength="100"
+                                    stroke-dasharray="100"
+                                    stroke-dashoffset={100 -
+                                        (readyCount /
+                                            Math.max(game.players.length, 2)) *
+                                            100}
+                                /></svg
+                            >
+                        </button>
+                    {:else}
+                        <span
+                            class="circ l"
+                            role="img"
+                            aria-label="Waiting for the host to start"
+                            title="Waiting for the host"><Icon name="wait" /></span
+                        >
+                    {/if}
+                    {#if game.modelError}
+                        <button
+                            class="circ s"
+                            type="button"
+                            aria-label="Try the AI download again"
+                            title="Try again"
+                            onclick={() => game.startModelLoad()}
+                            ><Icon name="retry" /></button
+                        >
+                    {:else}
+                        <span style="width:44px" aria-hidden="true"></span>
+                    {/if}
+                </div>
+                {#if game.reloadPlayers.length}<p class="err" role="status">
+                        Ask {names(game.reloadPlayers)} to reload the page: {game
+                            .reloadPlayers.length === 1
+                            ? 'their page is'
+                            : 'their pages are'} out of date.
+                    </p>{/if}
+                <p
+                    class="line"
+                    class:hint={startTried &&
+                        !(game.someoneHasModel && game.players.length >= 2)}
+                    role={startTried ? 'alert' : undefined}
+                >
+                    {lobbyLine}
+                </p>
             </div>
-            {#if game.reloadPlayers.length}<p class="err" role="status">
-                    Ask {names(game.reloadPlayers)} to reload the page: {game
-                        .reloadPlayers.length === 1
-                        ? 'their page is'
-                        : 'their pages are'} out of date.
-                </p>{/if}
-            <p
-                class="line"
-                class:hint={startTried &&
-                    !(game.someoneHasModel && game.players.length >= 2)}
-                role={startTried ? 'alert' : undefined}
-            >
-                {lobbyLine}
-            </p>
         {:else if game.phase === 'QUESTION' && game.settings.ruleset === 'auto'}
             <p class="line">A random question is coming.</p>
             {#if me.isHost && game.error}

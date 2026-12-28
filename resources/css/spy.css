@@ -226,6 +226,13 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 
 /* Send with too few or too many words: looks waiting, still answers a tap with what is missing. */
 .circ.wait { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); }
+/* The lobby: starting stays in reach, however much there is to choose. */
+.start { position: sticky; bottom: 0; z-index: 3; width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: 18px 0 calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(#0000, var(--ground) 18px); }
+.lobby.col { padding-bottom: 0; }
+@media (max-height: 1000px) { .lobby .stage { --m: 150px; --orb: 42px; } }
+@media (max-height: 860px) { .lobby .stage { --m: 128px; --orb: 36px; } }
+@media (max-height: 760px) { .lobby .stage { --m: 104px; --orb: 32px; } .lobby .panel { gap: var(--s3); } .lobby .grp { gap: var(--s2); } }
 .hint { margin: 0; font-size: 14px; color: var(--ink); border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 14px; max-width: 32ch; text-align: center; }
 
 /* Analytics page (/stats): the same white, thin black lines. */
