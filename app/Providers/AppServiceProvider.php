@@ -47,6 +47,8 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('stats|'.$request->ip()),
             Limit::perHour(20)->by('stats-h|'.$request->ip()),
         ]);
+        // Log lines about loading the AI: a few per device and game.
+        RateLimiter::for('ai-load', fn (Request $request) => Limit::perMinute(30)->by('ai-load|'.$request->ip()));
         RateLimiter::for('rounds', fn (Request $request) => Limit::perMinute(1500)->by('rounds|'.$request->ip()));
     }
 

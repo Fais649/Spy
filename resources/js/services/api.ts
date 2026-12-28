@@ -114,7 +114,19 @@ export interface RoundResult {
     cards?: CardResult | null;
 }
 
+/** One line for the server's log: how loading the AI goes on this device. No names (see AiLoadController). */
+export interface AiLoadReport {
+    event: 'started' | 'ready' | 'failed' | 'start_waiting';
+    device: 'computer' | 'phone';
+    webgpu: boolean;
+    model: string;
+    seconds: number | null;
+    reason?: string;
+}
+
 export const api = {
+    aiLoad: (code: string, report: AiLoadReport) =>
+        call('POST', `/rooms/${code}/ai-load`, report),
     newGame: (code: string, target: number, cards: boolean) =>
         call<{ game: number; target: number; cards: boolean }>(
             'POST',
