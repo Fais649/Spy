@@ -27,12 +27,14 @@ export class ApiError extends Error {
 }
 
 async function call<T = any>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     url: string,
     body?: unknown,
+    keepalive = false,
 ): Promise<T> {
     const res = await fetch(url, {
         method,
+        keepalive,
         credentials: 'same-origin',
         headers: {
             Accept: 'application/json',
@@ -109,6 +111,11 @@ export interface RoundResult {
 }
 
 export const api = {
+    /** Keeps my seat in the room, or asks for one (409 when the room is full). */
+    seat: (code: string) => call<{ ok: true }>('POST', `/rooms/${code}/seat`),
+    /** Gives my seat back; still sent while the page is closing. */
+    leaveSeat: (code: string) =>
+        call<{ ok: true }>('DELETE', `/rooms/${code}/seat`, undefined, true),
     newGame: (code: string, target: number) =>
         call<{ game: number; target: number }>('POST', `/rooms/${code}/games`, {
             target,

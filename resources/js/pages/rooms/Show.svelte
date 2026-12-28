@@ -2,6 +2,7 @@
     // A room: the matrix in the middle, the players' orbs around it, one panel under it per phase.
     import { onDestroy, onMount } from 'svelte';
     import { availableModels } from '@/services/AiEngine';
+    import { api } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
     import Icon from '@/spy/Icon.svelte';
     import { lookFor } from '@/spy/look';
@@ -20,14 +21,18 @@
     let {
         room,
         guest,
+        maxPlayers = 8,
         wordLimit = false,
     }: {
         room: { id: number; code: string };
         guest: { id: string; sig: string };
+        maxPlayers?: number;
         wordLimit?: boolean;
     } = $props();
     // svelte-ignore state_referenced_locally
     game.wordLimit = wordLimit;
+    // svelte-ignore state_referenced_locally
+    game.maxPlayers = maxPlayers;
 
     let joined = $state(false);
     let nameInput = $state((localStorage.getItem('displayName') || '').trim());
@@ -40,6 +45,9 @@
     let now = $state(Date.now());
     let seatMap = $state<Record<string, number>>({});
 
+    const csrf =
+        document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
+            ?.content || '';
     const me = $derived(game.localPlayer);
     const nameOf = (id: string | null | undefined, you = 'You') =>
         id === me.id
@@ -404,6 +412,7 @@
     // ---------- the matrix follows the game ----------
     const matrixKey = $derived.by(() => {
         if (!joined) return 'scan';
+        if (game.full) return 'full';
         if (game.phase === 'ROUND_RESULT')
             return showScores ? 'scores' : found ? 'lock' : 'away';
         return game.phase;
@@ -414,6 +423,9 @@
         switch (matrixKey) {
             case 'scan':
                 m.show('scan');
+                break;
+            case 'full':
+                m.show('text', { text: 'FULL', ring: 1 });
                 break;
             case 'LOBBY':
                 m.show('text', { text: room.code, ring: 0 });
@@ -511,6 +523,11 @@
         return guest;
     }
     function leave() {
+        // Tell the room and give the seat back now, not when the others notice.
+        if (!game.full) {
+            rtc.leaveRoom(room.id);
+            void api.leaveSeat(room.code).catch(() => {});
+        }
         try {
             sessionStorage.removeItem(`spyGuest:${room.code}`);
         } catch {
@@ -557,6 +574,7 @@
 
     const status = $derived.by(() => {
         if (!joined) return 'Type your name.';
+        if (game.full) return 'This room is full.';
         switch (game.phase) {
             case 'LOBBY':
                 return `Room ${room.code.split('').join(' ')}. ${readyCount} of ${game.players.length} ready.`;
@@ -669,6 +687,28 @@
                     ><Icon name="arrow" /></button
                 >
             </label>
+        {:else if game.full}
+            <div class="grp" role="status">
+                <h2>This room is full.</h2>
+                <p class="line">
+                    {game.full === 'lost'
+                        ? `You were away for a while and somebody else has your seat in ${room.code}.`
+                        : `${maxPlayers} people are playing in ${room.code}. There is no free seat right now.`}
+                </p>
+                <p class="note">
+                    Keep this page open: when somebody leaves, you come in by
+                    yourself.
+                </p>
+            </div>
+            <form method="post" action="/rooms">
+                <input type="hidden" name="_token" value={csrf} />
+                <button class="pill solid wide" type="submit"
+                    ><Icon name="plus" />New room</button
+                >
+            </form>
+            <button class="pill wide" type="button" onclick={leave}
+                ><Icon name="leave" />Start page</button
+            >
         {:else if game.catchingUp}
             <p class="line" role="status">Joining the room…</p>
         {:else if game.phase === 'LOBBY'}

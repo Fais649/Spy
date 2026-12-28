@@ -33,6 +33,11 @@ export class WebRTCService {
 
         this.channel = window.Echo.join(`room.${roomId}`);
 
+        // A full room: the server refuses the channel (also after a reconnect, when my seat went to somebody else).
+        this.channel.error((e: { status?: number }) => {
+            if (e?.status === 403) gameStore.shutOut();
+        });
+
         this.channel.here((users: Array<{ id: string; name: string }>) => {
             const alone =
                 users.filter((u) => u.id !== gameStore.localPlayer.id)
