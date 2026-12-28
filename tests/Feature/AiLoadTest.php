@@ -12,6 +12,7 @@ beforeEach(function () {
     Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
     RateLimiter::clear(md5('ai-load'.'ai-load|127.0.0.1'));
     $this->lines = [];
+    Log::shouldReceive('channel')->with('ai_load')->andReturnSelf();
     Log::shouldReceive('notice')->andReturnUsing(function (string $line) {
         $this->lines[] = $line;
     });
@@ -57,13 +58,13 @@ test('a flood is braked', function () {
     expect($this->lines)->toHaveCount(30);
 });
 
-test('only the lines about loading the AI go to the output of the container, not errors with their details', function () {
+test('the lines reach the output of the container whatever the log settings are, and nothing else does', function () {
     $file = tempnam(sys_get_temp_dir(), 'ai');
-    config(['logging.channels.ai_load.handler_with.stream' => $file, 'logging.channels.single.path' => $file.'.log']);
+    config(['logging.default' => 'single', 'logging.channels.single' => ['driver' => 'single', 'path' => $file.'.log', 'level' => 'warning'],
+        'logging.channels.ai_load_output.handler_with.stream' => $file]);
     Log::swap(new LogManager(app()));
-    Log::channel('stack')->notice('ai-load event=ready room=KX7Q');
-    Log::channel('stack')->error('SQL error', ['text' => 'an answer of a player']);
-    expect(file_get_contents($file))->toContain('ai-load event=ready room=KX7Q')->not->toContain('SQL')->not->toContain('player');
-    expect(file_get_contents($file.'.log'))->toContain('SQL error')->toContain('ai-load event=ready');
+    report_load($this, ['event' => 'ready', 'seconds' => 40])->assertNoContent();
+    Log::error('SQL error', ['text' => 'an answer of a player']);
+    expect(file_get_contents($file))->toContain('ai-load event=ready room=KX7Q')->not->toContain('SQL')->and(substr_count(file_get_contents($file), "\n"))->toBe(1);
     array_map(unlink(...), [$file, $file.'.log']);
 });

@@ -32,7 +32,7 @@ class AiLoadController extends Controller
         if ($data['event'] === 'start_waiting') {
             abort_unless(in_array($reason, self::WAITS, true), 422, 'unknown reason');
         }
-        Log::notice(implode(' ', array_filter([
+        Log::channel('ai_load')->notice(implode(' ', array_filter([
             'ai-load',
             "event={$data['event']}",
             "room={$room->code}",
