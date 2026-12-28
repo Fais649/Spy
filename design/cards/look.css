@@ -1,0 +1,52 @@
+/* The look of the game, taken over from resources/css/spy.css (fonts, colours, spaces, stage, orbs, pills, answers).
+   New here: the dark set of the four colours. Everything about the cards is in cards.css. */
+@font-face { font-family: 'Punk Plot'; src: url('fonts/punk-plot.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Chakra Petch'; font-weight: 400; src: url('fonts/chakra-petch-400.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Chakra Petch'; font-weight: 700; src: url('fonts/chakra-petch-700.woff2') format('woff2'); font-display: block; }
+
+:root {
+  color-scheme: light;
+  --ink: #111; --ground: #fff; --quiet: #5f5f5f; --faint: #d6d6d6; --mute: #9a9a9a; --hover: #f3f3f3;
+  --font-heading: 'Punk Plot', 'Chakra Petch', system-ui, sans-serif;
+  --font-text: 'Chakra Petch', system-ui, sans-serif;
+  --s1: 5px; --s2: 8px; --s3: 13px; --s4: 21px; --s5: 34px; --s6: 55px; --s7: 89px;
+  --hair: 1px solid var(--ink);
+  --ease: cubic-bezier(.2,.7,.2,1);
+}
+:root[data-theme=dark] { color-scheme: dark; --ink: #f4f4f4; --ground: #0d0d0e; --quiet: #a6a6a6; --faint: #3a3a3c; --mute: #7d7d80; --hover: #1c1c1e; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; font-synthesis: none; background: var(--ground); }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 18px/1.35 var(--font-text); overflow-x: hidden; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Orb, after haus8's: a few soft colour blobs drifting inside a circle. */
+.orb { position: relative; display: block; width: var(--orb); height: var(--orb); flex: none; }
+.orb .body { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; }
+.orb .blob { position: absolute; left: 50%; top: 50%; width: 125%; height: 125%; margin: -62.5% 0 0 -62.5%; border-radius: 50%; }
+.orb .hoop, .orb .rip { position: absolute; inset: -5px; border-radius: 50%; border: var(--hair); opacity: 0; pointer-events: none; }
+.orb[data-state=typing] .rip { animation: rip 1.6s infinite ease-out; }
+.orb[data-state=done] .hoop { opacity: 1; }
+.orb.ai .body { background: var(--ground); box-shadow: inset 0 0 0 1px var(--ink); }
+.orb.ai canvas { width: 100%; height: 100%; display: block; }
+@keyframes rip { from { scale: 1; opacity: .7; } to { scale: 1.25; opacity: 0; } }
+
+.pill { height: 52px; padding: 0 var(--s4); border: var(--hair); border-radius: 999px; background: var(--ground); color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--s2); font-size: 16px; font-weight: 700; line-height: 1; white-space: nowrap; transition: background .15s, color .15s; }
+.pill.solid, .circ.solid { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.circ { width: 56px; height: 56px; padding: 0; border: var(--hair); border-radius: 50%; background: var(--ground); display: inline-grid; place-items: center; flex: none; position: relative; }
+.circ.s { width: 44px; height: 44px; }
+.circ svg, .pill svg { width: 22px; height: 22px; flex: none; }
+.circ.s svg { width: 18px; height: 18px; }
+@media (hover: hover) { .pill:not(.solid):hover, .circ:not(.solid):hover { background: var(--hover); } }
+.pill:active, .circ:active { scale: .97; }
+.circ.wait { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); }
+.q { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; max-width: 22ch; overflow-wrap: anywhere; text-wrap: balance; }
+.line { margin: 0; font-size: 16px; max-width: 34ch; text-wrap: balance; }
+.note { margin: 0; font-size: 14px; color: var(--quiet); max-width: 32ch; }
+.field { width: 100%; border: var(--hair); border-radius: 28px; background: var(--ground); display: flex; align-items: center; padding: 0 6px 0 50px; gap: var(--s2); min-height: 56px; }
+.field input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 15px 0; text-align: center; font-size: 18px; line-height: 1.4; }
+.field:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+::placeholder { color: var(--quiet); opacity: 1; }

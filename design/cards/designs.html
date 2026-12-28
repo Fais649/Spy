@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spy cards · two designs</title>
+<link rel="stylesheet" href="look.css"><link rel="stylesheet" href="cards.css">
+<style>
+/* Step 1: Disguise twice, front and back, and the hand on a phone. A is the paper card, B the ink card (chosen, cards.css). */
+body { padding: 20px 0 40px; }
+h1 { font: 40px/1 var(--font-heading); margin: 0 0 6px; } h2 { font: 26px/1 var(--font-heading); margin: 0; }
+main { max-width: 1240px; margin: 0 auto; padding: 0 16px; display: grid; gap: 34px; justify-items: center; text-align: center; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 358px), 1fr)); gap: 40px; width: 100%; }
+.des { display: grid; gap: 18px; justify-items: center; align-content: start; }
+.pair { position: relative; width: 358px; height: 240px; } 
+.hand { position: relative; width: 358px; height: 330px; border: var(--hair); border-radius: 34px; overflow: hidden; }
+.hand .eye { position: absolute; left: 50%; top: 24px; width: 110px; height: 110px; margin-left: -55px; }
+.hand .eye::after { content: ''; position: absolute; inset: -9px; border: var(--hair); border-radius: 50%; } .hand .eye canvas { width: 100%; height: 100%; }
+/* Design A */
+.paper .side { background: var(--ground); color: var(--ink); border: calc(1px / var(--k)) solid var(--ink); }
+.paper .side canvas { left: 50%; top: 2.2em; width: 17em; height: 17em; translate: -50% 0; }
+.paper .side.back canvas { top: 50%; translate: -50% -50%; }
+.paper .rim::after { background: var(--ground); }
+.paper .side::after { content: ''; position: absolute; left: 50%; top: 1.4em; width: 18.6em; height: 18.6em; translate: -50% 0; border: calc(1px / var(--k)) solid var(--ink); border-radius: 50%; }
+.paper .side.back::after { top: 50%; translate: -50% -50%; }
+.paper .words { top: 21em; text-align: center; left: 1.4em; right: 1.4em; } .paper .cost { justify-content: center; }
+</style>
+</head>
+<body>
+<main><div><h1>Disguise, twice</h1><p class="line">Front, back and the hand on a phone.</p></div>
+<div class="two"><section class="des" id="a"><h2>A. Paper</h2></section><section class="des" id="b"><h2>B. Ink</h2></section></div></main>
+<script src="dots.js"></script><script src="orb.js"></script>
+<script>
+const T = { disguise: ['Disguise', 4, "Your answer is the AI's answer."], peek: ['Peek', 1, 'See one answer before you write.'], gag: ['Gag', 2, 'They answer in 3 words.', 1], swap: ['Swap', 3, 'Your two answers change names.', 1] };
+const q = new URLSearchParams(location.search);
+if (q.get('theme') === 'dark' || (!q.get('theme') && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark';
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function card(key, paper, x, y, k, rot = 0, down = false) {
+    const [name, cost, text, rare] = T[key], el = document.createElement('div');
+    el.className = 'card' + (paper ? ' paper' : '') + (down ? ' down' : ''); if (rare) el.dataset.rare = '';
+    el.innerHTML = `<div class="turn"><div class="side front"><span class="rim"></span><canvas></canvas><div class="words"><span class="cost">${'<i></i>'.repeat(cost)}</span><b class="nm">${name}</b><span class="tx">${text}</span></div></div><div class="side back"><canvas></canvas></div></div>`;
+    el.style.cssText = `--k:${k};transform:translate(${x}px,${y}px) rotate(${rot}deg) scale(${k})`;
+    const [f, b] = el.querySelectorAll('canvas');
+    queueMicrotask(() => { for (const [c, p] of [[f, key], [b, 'back']]) { const d = new SpyDots.Dots(c, { picture: p, round: paper, cols: 25, fade: paper ? 0 : 1 }); d.paint(css(paper ? '--ink' : '--card-ink'), paper ? (css('--ink') === '#111' ? 'rgba(17,17,17,.22)' : 'rgba(255,255,255,.26)') : css('--card-dot')); d.live(true); } });
+    return el;
+}
+for (const id of ['a', 'b']) {
+    const paper = id === 'a', s = document.getElementById(id), pair = document.createElement('div'), hand = document.createElement('div');
+    pair.className = 'pair'; pair.style.height = '250px'; s.append(pair); pair.append(card('disguise', paper, 90, 125, 0.7), card('disguise', paper, 268, 125, 0.7, 0, true));
+    hand.className = 'hand'; hand.innerHTML = '<div class="eye"><canvas></canvas></div>'; s.append(hand);
+    const e = new SpyDots.Dots(hand.querySelector('canvas'), { picture: 'mirror', round: true, cols: 31, fade: 0 }); e.show('stage'); e.live(true);
+    e.paint(css('--ink'), css('--ink') === '#111' ? 'rgba(17,17,17,.22)' : 'rgba(255,255,255,.26)');
+    ['peek', 'disguise', 'gag', 'swap'].forEach((c, i) => { const o = i - 1.5; hand.append(card(c, paper, 179 + o * 78, 268 + o * o * 5, 0.46, o * 5)); });
+}
+</script>
+</body>
+</html>
