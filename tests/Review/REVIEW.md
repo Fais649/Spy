@@ -41,7 +41,7 @@ V2=<folder with v2> sh tests/Review/deploy.sh                   # v2 against new
 16. **M10: a player who reports themselves absent after writing cannot be hit but still plays cards.** They lose their vote. `CardTable.php:560`. Test `M10`.
 17. **M5 and M6: a round that was given up** keeps the cards played in it, and still takes cards while a newer round is open. `CardTable.php:515`, `:523`. Tests `M5`, `M6`.
 18. **M13: a vote that arrives in the instant the round closes on time** is answered with 200 and shown in the result, but gives no point. `RoundController.php:209-211`. Test `M13` (made with an injected request, not seen in the parallel runs).
-19. **I3: numbers outside `config/cards.php`.** `last_place_keep` is never read (the test sets 2 and one card stays). The 2 points and the -1 of Double are fixed in `Resolver.php:432`, `:440` and `Words.php:59`. Test `I3`.
+19. **I3: numbers outside `config/cards.php`.** `last_place_keep` is never read (the test sets 2 and one card stays). The 2 points and the -1 of Double are fixed in `Resolver.php:432`, `:440` and `Words.php:58`. Test `I3`.
 20. **I4: the result can be too big for Reverb (10,000 bytes).** With 8 players, three cards each and 144 Arabic letters per answer it has 16,799 bytes; without cards 10,280. Reverb then refuses it ("Payload too large", tried), and the pages get the result only with their next poll (every 2.5 s). 180 Latin letters fit. `app/Events/RoundClosed.php:31`. Test `I4`.
 21. **Two votes of one player at the same moment** give an error 500 for one of them (8 in 25 rounds with every vote sent twice). The vote counts once. The code is the same on v2. `RoundController.php:211`. `parallel.php` "last votes".
 
