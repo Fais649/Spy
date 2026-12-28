@@ -108,8 +108,8 @@ function without_new(mixed $v, array &$new): mixed
         return $v;
     }
     foreach ($v as $k => $x) {
-        if ($k === 'cards') {
-            $new[] = json_encode($x);
+        if ($k === 'cards' || $k === 'all_answered') {
+            $new[] = $k.' '.json_encode($x);
             unset($v[$k]);
 
             continue;

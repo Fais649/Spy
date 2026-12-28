@@ -181,6 +181,12 @@ export class GameEngine {
 
     private timerInterval: ReturnType<typeof setInterval> | null = null;
     private timerEnd = 0;
+    /** My clock stands until then: I am choosing one of two cards. */
+    private holdUntil = 0;
+    /** The answers close for everybody then (the last place may write longer than I). */
+    private revealEnd = 0;
+    /** My time to write is over; the reveal still waits for the last place. The clock shows how long. */
+    timeUp = $state(false);
     private voteInterval: ReturnType<typeof setInterval> | null = null;
     private syncInterval: ReturnType<typeof setInterval> | null = null;
     private revealTimer: ReturnType<typeof setTimeout> | null = null;
@@ -976,6 +982,7 @@ export class GameEngine {
         this.voters = r.voters ?? [];
         this.roundPlayers = this.players.map((p) => p.id);
         this.phase = 'ANSWERING';
+        this.holdUntil = this.revealEnd = 0;
         this.startWithEndTime(Date.now() + r.secondsLeft * 1000);
         this.emit({ type: 'question', playerId: r.askerId ?? undefined });
         if (this.settings.cards) this.syncSoon();
@@ -1091,11 +1098,15 @@ export class GameEngine {
         this.stopTimer();
         this.timerEnd = endTime;
         this.roundTimer = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+        let last = Date.now();
         this.timerInterval = setInterval(() => {
-            const remaining = Math.max(
-                0,
-                Math.ceil((this.timerEnd - Date.now()) / 1000),
-            );
+            const now = Date.now();
+            if (now < this.holdUntil) this.timerEnd += now - last;
+            last = now;
+            const mine = Math.ceil((this.timerEnd - now) / 1000);
+            const all = Math.ceil((this.revealEnd - now) / 1000);
+            this.timeUp = mine <= 0 && all > 0;
+            const remaining = Math.max(0, this.timeUp ? all : mine);
             this.roundTimer = remaining;
             if (
                 remaining <= 0 &&
@@ -1119,6 +1130,19 @@ export class GameEngine {
     private stopTimer() {
         if (this.timerInterval) clearInterval(this.timerInterval);
         this.timerInterval = null;
+        this.timeUp = false;
+    }
+
+    /** Choosing a card (last place) does not cost time to write: the server says how long. */
+    private takeTimes(p: RoundProgress) {
+        if (this.phase !== 'ANSWERING' || p.reveal_seconds_left === undefined)
+            return;
+        const now = Date.now();
+        const held = now < this.holdUntil;
+        this.holdUntil = p.answer_hold ? now + p.answer_hold * 1000 : 0;
+        this.revealEnd = now + p.reveal_seconds_left * 1000;
+        if ((held || p.answer_hold) && !this.aiGrace)
+            this.timerEnd = now + p.answer_seconds_left * 1000;
     }
 
     private checkAnswerCompletion() {
@@ -1152,11 +1176,25 @@ export class GameEngine {
         const round = this.roundId;
         if (round === null) return;
         api.reveal(round)
-            .then((s) => this.applyState(s))
+            .then((s) => {
+                if (!s.closed && s.locked === false && s.reveal_seconds_left)
+                    return this.backToAnswers(s);
+                this.applyState(s);
+            })
             .catch(() => {
                 this.lastSync = 0;
                 this.syncFromServer();
             });
+    }
+
+    /** The server still waits for the last place, who chose a card: the reveal came too early. */
+    private backToAnswers(s: RoundProgress) {
+        if (this.phase !== 'REVEAL' || s.round_id !== this.roundId) return;
+        if (this.revealTimer) clearTimeout(this.revealTimer);
+        this.revealTimer = null;
+        this.phase = 'ANSWERING';
+        this.startWithEndTime(Date.now() + s.answer_seconds_left * 1000);
+        this.takeAnswers(s);
     }
 
     private endAnsweringPhase() {
@@ -1228,6 +1266,7 @@ export class GameEngine {
             this.aiDevice = p.ai_device;
             this.aiFree = !!p.ai_free;
         }
+        this.takeTimes(p);
         if (p.mine_text) this.myAnswerText = p.mine_text;
         if (p.cards !== undefined) this.cards = p.cards;
         if (p.locked && p.answers)

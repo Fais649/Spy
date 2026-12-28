@@ -86,6 +86,10 @@ export interface RoundProgress {
     /** My own answer's text, if I answered. */
     mine_text: string | null;
     answer_seconds_left: number;
+    /** With cards: seconds my clock still stands because I choose a card. */
+    answer_hold?: number;
+    /** With cards: seconds until the answers close for everybody (somebody chose a card and may write longer). */
+    reveal_seconds_left?: number;
     voting: boolean;
     /** Whose device writes the AI's answer (older servers do not say). */
     ai_device?: string | null;

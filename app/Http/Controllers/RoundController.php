@@ -163,6 +163,7 @@ class RoundController extends Controller
         $this->mustHaveSeat($round->room_id, $player);
 
         abort_if($round->isClosed() || $round->isLocked() || $round->vote_ends_at !== null, 409, 'answers are closed');
+        abort_if($author !== 'AI' && $round->timeIsUpFor($author), 409, 'answers are closed');
         abort_if($author === $round->asker_id, 422, 'the asker does not answer');
         // Without an asker, the players of the round answer; who joined later (or left) plays from the next round.
         abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
@@ -222,7 +223,7 @@ class RoundController extends Controller
     public function reveal(Request $request, Round $round): JsonResponse
     {
         $player = $this->player($request);
-        if (! $round->isClosed()) {
+        if (! $round->isClosed() && ! $round->waitsForChoice()) {
             $round->lockAnswers();
         }
 
@@ -233,7 +234,7 @@ class RoundController extends Controller
     public function voting(Request $request, Round $round): JsonResponse
     {
         $player = $this->player($request);
-        if ($round->vote_ends_at === null && ! $round->isClosed()) {
+        if ($round->vote_ends_at === null && ! $round->isClosed() && ! $round->waitsForChoice()) {
             $round->lockAnswers();
             DB::table('rounds')->where('id', $round->id)->whereNull('vote_ends_at')
                 ->update(['vote_ends_at' => now()->addSeconds(self::VOTE_SECONDS[$round->ruleset] ?? 45)]);
