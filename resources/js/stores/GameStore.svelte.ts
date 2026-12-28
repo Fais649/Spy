@@ -17,7 +17,7 @@ import {
 } from '@/services/api';
 import { rtc } from '@/services/WebRTCService';
 import { freePalette } from '@/spy/look';
-import { countWords, lengthRule, shapeAnswer } from '@/spy/words';
+import { aiTries, countWords, lengthRule, shapeAnswer } from '@/spy/words';
 
 // The game between the browsers. Phases and typing travel as websocket whispers between the devices (see
 // WebRTCService); the host repeats where the game stands every few seconds. What must be trusted and must not
@@ -883,6 +883,7 @@ export class GameEngine {
         const shaped = await shapeAnswer(
             (r, again) => ai.generateAnswer(question, r, again),
             rule,
+            aiTries(this.localPlayer.cap === 'webgpu'),
         );
         const text = shaped.text.slice(0, 190);
         try {

@@ -106,6 +106,12 @@ export interface Shaped {
 }
 
 /**
+ * How often to ask for the right length. On the processor (no WebGPU) one try takes 12 to 19 seconds, and the third
+ * rarely helps.
+ */
+export const aiTries = (webgpu: boolean): number => (webgpu ? 3 : 2);
+
+/**
  * Asks the model up to `attempts` times for an answer within the rule's range; then cuts the best one down to the
  * upper bound, or (if every try was too short or empty) takes a stored answer that fits.
  */
