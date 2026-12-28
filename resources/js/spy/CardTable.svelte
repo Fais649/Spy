@@ -59,7 +59,7 @@
     /** The two drawn cards of the last place, until one is chosen. */
     let two: Card[] = [];
     let round: number | null = null;
-    let before = game.phase;
+    let before: string = game.phase;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const me = $derived(game.localPlayer.id);
@@ -89,6 +89,10 @@
                 automatic: false,
                 targets: null,
             };
+        }
+
+        if (game.timeUp) {
+            return { why: 'Time is up', automatic: false, targets: null };
         }
 
         return { why: d.why, automatic: d.automatic, targets: d.targets };
@@ -435,6 +439,7 @@
             10 +
             (parseFloat(getComputedStyle(layer.parentElement!).paddingTop) ||
                 0);
+        hand.safe = parseFloat(getComputedStyle(layer).paddingBottom) || 0;
         hand.away =
             result || typing || game.cards === null
                 ? 1
@@ -564,7 +569,8 @@
         });
     });
     $effect(() => {
-        const phase = game.phase;
+        // My time is up while somebody else still writes: no more cards.
+        const phase = game.timeUp ? 'TIME_UP' : game.phase;
         void game.cards;
         untrack(() => {
             if (phase !== 'ANSWERING') {
