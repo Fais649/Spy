@@ -2,6 +2,7 @@
     // A player's orb, after haus8 (src/ui/Orb.tsx): soft colour blobs drifting inside a circle. Speeds are
     // integrated into a phase, so a change of state changes how fast it drifts, never where it is.
     import { onDestroy, onMount } from 'svelte';
+    import { gradient } from './blobs';
     import Icon from './Icon.svelte';
     import { rnd } from './look';
     import { Matrix, RM, destroyMatrix, ticker } from './matrix';
@@ -27,14 +28,6 @@
         dark?: boolean;
         label?: string | null;
     } = $props();
-
-    const FALLOFF = Array.from({ length: 9 }, (_, k) => {
-        const o = k / 8;
-        const s = o * o * (3 - 2 * o);
-        return [o, Math.pow(1 - s, 1.6)];
-    });
-    const hexA = (hex: string, a: number) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
-    const gradient = (c: string) => `radial-gradient(circle closest-side, ${FALLOFF.map(([o, a]) => `${hexA(c, a)} ${Math.round(o * 100)}%`).join(',')})`;
 
     let el: HTMLDivElement;
     let canvas: HTMLCanvasElement | undefined = $state();
@@ -71,7 +64,7 @@
         ticker.add(tick);
         if (ai && canvas) {
             matrix = new Matrix(canvas, { n: 9 });
-            matrix.color = dark ? '#fff' : '#111';
+            if (dark) matrix.color = '#fff';
             matrix.show('noise');
         }
     });

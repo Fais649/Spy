@@ -30,7 +30,5 @@ createInertiaApp({
     },
 });
 
-// Spy is white only: no dark mode.
-
 // Listen for flash toast data from the server...
 initializeFlashToast();

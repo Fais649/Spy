@@ -1,0 +1,181 @@
+<script lang="ts">
+    // The end of a round with cards: the show (every played card turns over and does what it does to the answers), then
+    // who wrote what, who picked what and where the points come from. All of it is the server's result.
+    import { onDestroy, onMount } from 'svelte';
+    import type { RoundResult } from '@/services/api';
+    import { game } from '@/stores/GameStore.svelte';
+    import type { Card } from './card';
+    import { reasonText, stepsOf, type CardRules } from './cards';
+    import Icon from './Icon.svelte';
+    import { lookFor } from './look';
+    import Orb from './Orb.svelte';
+    import { Reveal } from './reveal';
+    import type { Table } from './table.svelte';
+
+    let {
+        result,
+        rules,
+        table,
+        nameOf,
+        hostName,
+        onstep,
+        onnext,
+    }: {
+        result: RoundResult;
+        rules: CardRules;
+        table: Table;
+        nameOf: (id: string | null | undefined, you?: string) => string;
+        hostName: string;
+        /** What the orbs show: nothing during the show, then the points of the round, then all points. */
+        onstep: (step: 'show' | 'gain' | 'total') => void;
+        onnext: () => void;
+    } = $props();
+
+    let list: HTMLElement;
+    let told: HTMLElement;
+    let showing = $state(true);
+    let points = $state(false);
+    let reveal: Reveal | null = null;
+    let big: { card: Card; place: Card['pos'] } | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let again = $state(false);
+
+    const me = $derived(game.localPlayer.id);
+    const noAi = $derived(!result.answers.some((a) => a.author_id === 'AI'));
+    const played = $derived((result.cards?.plays.length ?? 0) > 0);
+    const summary = $derived(
+        noAi
+            ? 'No AI this round: the device writing its answer dropped out.'
+            : `${result.found} of ${result.voters.length} found the AI.`,
+    );
+    const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+    const look = (id: string) => lookFor(id, game.palettes[id]);
+    const steps = $derived(
+        stepsOf(result.cards!, rules.names, me, (id) => nameOf(id)),
+    );
+
+    async function run(live: boolean) {
+        showing = true;
+        points = false;
+        onstep('show');
+        if (!live) reveal!.skip();
+        await reveal!.run();
+        if (!reveal) return;
+        showing = false;
+        told.textContent = played ? `${summary} Tap any card.` : summary;
+        for (const card of reveal.cards.values())
+            card.el.onclick = () => read(card);
+        if (live && !again) {
+            onstep('gain');
+            timer = setTimeout(() => onstep('total'), 1600);
+        } else onstep('total');
+    }
+    /** A card on the table, large, with what it did. */
+    function read(card: Card) {
+        const beat = reveal?.beatOf(card);
+        if (!beat || showing) return;
+        const was = big;
+        put();
+        if (was?.card === card) return;
+        reveal!.tell(beat);
+        big = { card, place: { ...card.pos } };
+        card.z(40).at(
+            {
+                ...table.eye(),
+                rot: 0,
+                k: Math.min(table.show * 1.35, (table.cy - 8) / 168),
+            },
+            280,
+        );
+        card.front.live(true);
+    }
+    function put() {
+        if (!big) return;
+        big.card.front.live(false);
+        big.card.z(5).at(big.place, 260);
+        big = null;
+        told.textContent = `${summary} Tap any card.`;
+    }
+    function replay() {
+        put();
+        clearTimeout(timer);
+        again = true;
+        for (const c of reveal!.cards.values()) c.el.onclick = null;
+        reveal!.rewind();
+        showing = true;
+        points = false;
+        onstep('show');
+        timer = setTimeout(() => run(true), 350);
+    }
+
+    onMount(() => {
+        reveal = new Reveal(table, result, rules, list, told);
+        run(game.resultLive);
+    });
+    onDestroy(() => {
+        clearTimeout(timer);
+        reveal?.stop();
+        reveal = null;
+    });
+</script>
+
+<p class="told" bind:this={told} aria-hidden={showing ? 'true' : undefined}>
+    {played ? 'All cards on the table.' : 'Who wrote what.'}
+</p>
+<ul class="answers show" class:done={!showing} hidden={points} bind:this={list}
+></ul>
+{#if points}
+    <ul class="pts">
+        {#each game.players as p (p.id)}
+            <li>
+                <Orb colors={look(p.id).colors} seed={look(p.id).seed} />
+                <span
+                    ><b>{nameOf(p.id)}</b>
+                    {#each result.cards?.reasons[p.id] ?? [] as r, i (i)}<small
+                            >{signed(r.points)}: {reasonText(
+                                r,
+                                p.id,
+                                me,
+                                nameOf,
+                            )}</small
+                        >{:else}<small>No points</small>{/each}</span
+                >
+                <span class="p">{signed(result.points[p.id] ?? 0)}</span>
+            </li>
+        {/each}
+    </ul>
+{/if}
+<div class="row">
+    {#if showing}
+        <button class="pill" type="button" onclick={() => reveal?.skip()}
+            >Skip</button
+        >
+    {:else}
+        {#if played}<button
+                class="circ"
+                type="button"
+                aria-label="Watch again"
+                title="Watch again"
+                onclick={replay}><Icon name="retry" /></button
+            >{/if}
+        <button
+            class="pill"
+            type="button"
+            aria-pressed={points}
+            onclick={() => (points = !points)}
+            >{points ? 'Answers' : 'Points'}</button
+        >
+        {#if game.localPlayer.isHost}
+            <button class="pill solid" type="button" onclick={onnext}
+                >{game.winners.length ? 'The winner' : 'Next round'}</button
+            >
+        {:else}
+            <span class="pill wait" role="status">Waiting for {hostName}</span>
+        {/if}
+    {/if}
+</div>
+<div class="sr" aria-live="polite">
+    {summary}
+    {#each steps as s (s.key)}{s.text}
+    {/each}
+</div>

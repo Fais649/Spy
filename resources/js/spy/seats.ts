@@ -1,24 +1,35 @@
 import type { OrbState } from './Orb.svelte';
 
-/** Six places around the matrix; you sit at the bottom, nearest your thumb. Radians, canvas orientation. */
-export const SEAT_ANGLES = [90, 150, 210, 270, 330, 30].map((d) => (d * Math.PI) / 180);
+/** Most players a room has, if the server does not say. */
+export const MAX_PLAYERS = 8;
+
+/**
+ * Where a player sits: you at the bottom, nearest your thumb, the others the same distance apart round the eye.
+ * Radians, canvas orientation.
+ */
+export const angleAt = (place: number, places: number) =>
+    ((90 + (360 / Math.max(places, 1)) * place) * Math.PI) / 180;
+/** At the top of the ring the name stands over the orb. */
+export const isUp = (angle: number) => Math.sin(angle) < -0.8;
 
 export type SeatView = {
     key: string;
+    angle: number;
     name?: string;
     colors?: string[];
     seed?: number;
+    /** The ink on this orb. */
+    ink?: string;
     state: OrbState;
     progress?: number | null;
     badge?: string | null;
     score?: string;
     label: string;
     center?: boolean;
-    /** Cards this player has face down this round. */
-    played?: number;
-    /** Part of the card step being shown. */
-    marked?: boolean;
+    /** A right guess of this player counts double this round (the last place, near the end). */
+    boost?: boolean;
+    /** A card is aimed at this player: the ring has the colours of the one who plays it. */
+    ring?: string | null;
+    /** While a player is being picked: why this one cannot be (null: can be). */
+    pick?: { why: string | null } | null;
 };
-
-/** How a player's orb looks (see lookFor). */
-export type SeatLook = { colors: string[]; seed: number };

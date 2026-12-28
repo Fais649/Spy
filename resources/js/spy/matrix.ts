@@ -29,6 +29,13 @@ export const ticker = {
 document.addEventListener('visibilitychange', () => { ticker.last = performance.now(); ticker.wake(); });
 RM.addEventListener?.('change', () => ticker.wake());
 
+// The ink of the page, light or dark.
+const DARK: MediaQueryList | null = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+const ink = { lit: '#111', dot: 'rgba(17,17,17,.22)' };
+const dip = () => { ink.lit = DARK?.matches ? '#f4f4f4' : '#111'; ink.dot = DARK?.matches ? 'rgba(244,244,244,.24)' : 'rgba(17,17,17,.22)'; };
+dip();
+DARK?.addEventListener?.('change', () => { dip(); all.forEach((m) => { m.dirty = true; }); ticker.wake(); });
+
 // Punk Plot's own grid (type/build-font.py in Fais649/punk-systems): each '#' is one dot here.
 const GL: Record<string, (number | string)[]> = {
   A:[0,'###','#.#','#.#','#.#','###','#.#','#.#'],B:[0,'##.','#.#','###','#.#','#.#','#.#','###'],C:[0,'###','#..','#..','#..','#..','#..','###'],
@@ -60,6 +67,7 @@ export function glyphDots(str: string) {
 }
 
 export type Shape = 'eye' | 'text' | 'timer' | 'lock' | 'noise' | 'scan';
+const all = new Set<Matrix>();
 export class Matrix {
   [key: string]: any;
   constructor(canvas: HTMLCanvasElement, { n = 31, still = false }: { n?: number; still?: boolean } = {}) {
@@ -82,7 +90,7 @@ export class Matrix {
     canvas.addEventListener('pointerleave', () => { this.pointer = null; });
     canvas.addEventListener('pointerdown', (e: PointerEvent) => { this.onPointer(e); this.pulse(this.pointer.x, this.pointer.y, 0.8); });
     this.tick = this.tick.bind(this);
-    ticker.add(this.tick);
+    ticker.add(this.tick); all.add(this);
   }
   resize() {
     const r = this.c.getBoundingClientRect(); const d = Math.min(devicePixelRatio || 1, 2);
@@ -234,10 +242,10 @@ export class Matrix {
       if (v < 0.12) { base.moveTo(x + rBase, y); base.arc(x, y, rBase, 0, TAU); }
       if (v > 0.06) { const rr = Math.max(rBase, rMax * Math.sqrt(v)); lit.moveTo(x + rr, y); lit.arc(x, y, rr, 0, TAU); }
     }
-    ctx.fillStyle = 'rgba(17,17,17,.22)'; ctx.fill(base);
-    ctx.fillStyle = this.color || '#111'; ctx.fill(lit);
+    ctx.fillStyle = ink.dot; ctx.fill(base);
+    ctx.fillStyle = this.color || ink.lit; ctx.fill(lit);
   }
 }
 if (typeof window !== 'undefined') addEventListener('pointermove', (e) => { (window as any).__pointer = { x: e.clientX, y: e.clientY, at: performance.now() }; ticker.wake(); }, { passive: true });
 
-export function destroyMatrix(m: Matrix) { ticker.remove(m.tick); m.ro?.disconnect(); }
+export function destroyMatrix(m: Matrix) { ticker.remove(m.tick); all.delete(m); m.ro?.disconnect(); }

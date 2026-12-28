@@ -4,7 +4,7 @@
     import { onMount } from 'svelte';
     import Icon from '@/spy/Icon.svelte';
     import type { Matrix } from '@/spy/matrix';
-    import type { SeatView } from '@/spy/seats';
+    import { angleAt, MAX_PLAYERS, type SeatView } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
 
     const ALPHABET = /[^ACDEFGHJKLMNPQRTUVWXY34679]/;
@@ -18,7 +18,7 @@
     let form: HTMLFormElement;
     const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
     const notice = $derived(NOTES[(page.props as any).notice as string] ?? null);
-    const seats: SeatView[] = Array.from({ length: 6 }, (_, i) => ({ key: `e${i}`, state: 'empty', label: 'free seat' }));
+    const seats: SeatView[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({ key: `e${i}`, angle: angleAt(i, MAX_PLAYERS), state: 'empty', label: 'free seat' }));
 
     $effect(() => {
         matrix?.show('eye', { open: 1 });

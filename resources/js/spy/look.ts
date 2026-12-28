@@ -6,7 +6,11 @@ export const PALETTES: string[][] = [
     ['#E84A8A', '#7C5CE8', '#FF9F8F'], // berry
     ['#4CCB85', '#B5D33D', '#2F6B4F'], // moss
     ['#5B3BD6', '#1E2A78', '#B9A6FF'], // night
+    ['#F6D9A8', '#E07A4F', '#C96A4E'], // clay
+    ['#FFB3D1', '#A9CBFF', '#EDE4FF'], // frost
 ];
+/** Writing on an orb or on a card in its colours: white on these, dark on all others. */
+const DARK = [5];
 
 export const seedOf = (id: string) => {
     let h = 0;
@@ -19,15 +23,25 @@ export const rnd = (s: number) => {
     return x - Math.floor(x);
 };
 
-/** The lowest palette nobody in `taken` has; with more than six, it starts again. */
+/** The lowest palette nobody in `taken` has; with more than eight, it starts again. */
 export function freePalette(taken: number[]): number {
     for (let i = 0; i < PALETTES.length; i++) if (!taken.includes(i)) return i;
     return taken.length % PALETTES.length;
 }
 
-export function lookFor(id: string, palette: number | undefined) {
+/** How a player looks: the orb's colours, the ink on them, and the same colours once round (rings). */
+export type Look = { seed: number; colors: string[]; ink: string; ring: string };
+
+export function lookFor(id: string, palette: number | undefined): Look {
     const seed = seedOf(id);
-    return { seed, colors: PALETTES[(palette ?? seed) % PALETTES.length] };
+    const n = (palette ?? seed) % PALETTES.length;
+    const colors = PALETTES[n];
+    return {
+        seed,
+        colors,
+        ink: DARK.includes(n) ? '#fff' : '#111',
+        ring: `conic-gradient(${colors.join(',')},${colors[0]})`,
+    };
 }
 
 // Thin straight icons on a 24 grid.
