@@ -61,7 +61,7 @@ export class Card {
 
         el.className = `card${down ? ' down' : ''}`;
         el.innerHTML =
-            '<span class="turn"><span class="side front"><span class="flood"></span><canvas></canvas>' +
+            '<span class="turn" aria-hidden="true"><span class="side front"><span class="flood"></span><canvas></canvas>' +
             '<span class="face"><span class="cost"></span><b class="nm"></b><span class="tx"></span></span><span class="rim"></span></span>' +
             '<span class="side back"><span class="flood"></span><canvas></canvas></span></span>';
         this.turnEl = el.firstElementChild as HTMLElement;
@@ -123,6 +123,12 @@ export class Card {
         s.transition = ms && !RM.matches ? `transform ${ms}ms ${ease}` : 'none';
         s.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${k.toFixed(4)})`;
         s.setProperty('--k', k.toFixed(4));
+        // Too small to be seen: inside an orb or in the eye.
+        this.el.removeAttribute('aria-hidden');
+
+        if (k < 0.05) {
+            this.el.setAttribute('aria-hidden', 'true');
+        }
 
         return this;
     }
@@ -155,16 +161,19 @@ export class Card {
         this.isDown = !up;
         this.label();
         clearTimeout(this.opening);
+        const wait = up && !RM.matches ? ms * 0.28 : 0;
         this.turnEl.style.transitionDuration = `${ms}ms`;
+        this.turnEl.style.transitionDelay = `${wait}ms`;
+        // With this easing (spy.css) the card stands on its edge after 36% of the time.
+        this.turnEl.style.setProperty(
+            '--half',
+            RM.matches ? '0s' : `${wait + ms * 0.36}ms`,
+        );
 
         if (up) {
             this.back.lid(1, ms * 0.4);
-            this.turnEl.style.transitionDelay = RM.matches
-                ? '0s'
-                : `${ms * 0.28}ms`;
             this.opening = setTimeout(() => this.front.bloom(), ms * 0.55);
         } else {
-            this.turnEl.style.transitionDelay = '0s';
             this.back.lid(0, ms * 0.8);
         }
 

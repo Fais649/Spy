@@ -575,7 +575,7 @@
             if (phase !== before) {
                 before = phase;
                 close();
-                hand?.lower();
+                hand?.moveOn();
             }
 
             sync();
