@@ -64,7 +64,12 @@ final class Deck
     /** Points from which the leader starts the last third of a game to `target`; null when that rule is off. */
     public static function boostFrom(int $target): ?int
     {
-        return config('cards.last_third_bonus') ? intdiv($target * (int) config('cards.last_third_from') + 99, 100) : null;
+        if (! config('cards.last_third_bonus')) {
+            return null;
+        }
+        [$part, $of] = config('cards.last_third_from');
+
+        return intdiv($target * $part + $of - 1, $of);
     }
 
     /**

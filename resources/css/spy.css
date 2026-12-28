@@ -166,6 +166,7 @@ h2 { font-size: 34px; }
 
 /* Answers. */
 .answers { width: 100%; display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.answers > li:not(.ans, .pickrow) { display: contents; }
 .ans { position: relative; width: 100%; min-height: 52px; padding: 8px 46px; border: var(--hair); border-radius: 28px; background: var(--ground); font-size: 16px; line-height: 1.25;
   display: flex; align-items: center; justify-content: center; text-align: center; transition: background .2s, color .2s, opacity .3s, border-color .2s; animation: rise .45s var(--ease) both; }
 button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
