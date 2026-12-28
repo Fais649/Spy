@@ -4,6 +4,8 @@ import {
   AI,
   ALL_CARDS,
   DEFAULT_CARDS,
+  DEFAULT_RULE_OPTIONS,
+  GIVEN_CARDS,
   NUMBERS,
   applySecondGuesses,
   distributionFor,
@@ -25,6 +27,100 @@ test('energy is round number capped at 5', () => {
   assert.equal(energyOf(3), 3);
   assert.equal(energyOf(5), 5);
   assert.equal(energyOf(9), 5);
+});
+
+test('energy switch: starts at 2 gives 2,3,4,5,5', () => {
+  const rules = { energyStart: 2, energyStep: 1, energyMax: 5 };
+  assert.deepEqual(
+    [1, 2, 3, 4, 5, 6].map((r) => energyOf(r, rules)),
+    [2, 3, 4, 5, 5, 5],
+  );
+});
+
+test('rule switches: passive Shield/Mirror cannot be played; Disguise min players', () => {
+  const cards = GIVEN_CARDS;
+  const base = {
+    n: 3,
+    mode: 'auto',
+    askerId: null,
+    answerers: [0, 1, 2],
+    energyLeft: 5,
+    playedTargets: new Set(),
+    playedSelf: new Set(),
+    lastHit: new Set(),
+    cards,
+    rules: {
+      ...DEFAULT_RULE_OPTIONS,
+      passiveDefense: true,
+      disguiseMinPlayers: 4,
+    },
+  };
+  assert.equal(legalPlays('shield', 1, base).ok, false);
+  assert.equal(legalPlays('mirror', 1, base).ok, false);
+  assert.equal(legalPlays('disguise', 1, base).ok, false);
+  assert.equal(
+    legalPlays('disguise', 1, {
+      ...base,
+      rules: { ...base.rules, disguiseMinPlayers: 3 },
+    }).ok,
+    true,
+  );
+  assert.equal(
+    legalPlays('shield', 1, {
+      ...base,
+      rules: { ...base.rules, passiveDefense: false },
+    }).ok,
+    true,
+  );
+});
+
+test('passive defense: Mirror before Shield, energy paid then, used up', () => {
+  const cards = GIVEN_CARDS; // mirror 3, shield 1
+  const hands = [[], ['mirror', 'shield'], []];
+  const energy = [2, 3, 2];
+  // Target 1 can pay Mirror (3), so it bounces; Shield stays in hand.
+  let eff = resolveRound(
+    [{ by: 0, card: 'gag', target: 1 }],
+    3,
+    [0, 1, 2],
+    { passiveDefense: true, hands, energyRemaining: energy, cards },
+  );
+  let gag = eff.plays.find((p) => p.card === 'gag');
+  assert.equal(gag.status, 'bounced');
+  assert.deepEqual(hands[1], ['shield']);
+  assert.equal(energy[1], 0);
+  assert.equal(eff.passiveTriggers.length, 1);
+  assert.equal(eff.passiveTriggers[0].card, 'mirror');
+
+  // Target has mirror but only 2 energy: Mirror cannot fire, Shield (1) does.
+  const hands2 = [[], ['mirror', 'shield'], []];
+  const energy2 = [2, 2, 2];
+  eff = resolveRound(
+    [{ by: 0, card: 'gag', target: 1 }],
+    3,
+    [0, 1, 2],
+    { passiveDefense: true, hands: hands2, energyRemaining: energy2, cards },
+  );
+  gag = eff.plays.find((p) => p.card === 'gag');
+  assert.equal(gag.status, 'stopped');
+  assert.deepEqual(hands2[1], ['mirror']);
+  assert.equal(energy2[1], 1);
+
+  // Bounced attack can be stopped by attacker's Shield, never bounces again.
+  const hands3 = [['shield'], ['mirror'], []];
+  const energy3 = [1, 3, 0];
+  eff = resolveRound(
+    [{ by: 0, card: 'gag', target: 1 }],
+    3,
+    [0, 1, 2],
+    { passiveDefense: true, hands: hands3, energyRemaining: energy3, cards },
+  );
+  gag = eff.plays.find((p) => p.card === 'gag');
+  assert.equal(gag.status, 'bounced-stopped');
+  assert.deepEqual(hands3[0], []);
+  assert.deepEqual(hands3[1], []);
+  assert.equal(energy3[0], 0);
+  assert.equal(energy3[1], 0);
 });
 
 test('winners follow Scoring::winners (target, shared wins)', () => {

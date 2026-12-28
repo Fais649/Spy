@@ -317,13 +317,121 @@ Ranges are min–max over the three seeds.
 
 Seed spread is small (best-guesser ranges ≤0.04 everywhere; largest is `auto` N=5 cards off 0.331–0.370; card ratio ranges ≤0.03; win-delta ranges ≤0.01), so the conclusions are stable across seeds.
 
-## 6. Reproduce
+## 6. Rule option comparison (follow-up, given costs/rarities)
+
+This section compares the five rule options requested after the balance report, using the **original given costs/rarities** (`--setup=given`: peek 1, second 1, shield 1, double 2, gag 2, pickpocket 2, swap 3, mirror 3, disguise 4, frame 4; rare = gag, pickpocket, swap, mirror, frame). Same skills, formulas, 2000 games per combination, seed 12345, 4 workers; sensible cards-on unless noted; averages are unweighted over N=3..8. The earlier §1–5 tables remain the balanced-costs report and are still reproduced by the default command.
+
+Rule-switch model details:
+- Option 1 energy: `energyStart=2` gives 2,3,4,5,5.
+- Option 2 target: `targetCards=10`; cards-off target stays 5.
+- Option 3 max cost: clamp every card cost to 3 (disguise and frame 4→3).
+- Option 4 passive Shield/Mirror: both stay in hand and cannot be played actively; when an attack lands, the target's Mirror fires before its Shield if it holds it and has enough unspent energy (Mirror 3, Shield 1), paying then and consuming the card; a bounced attack can be stopped by the attacker's Shield but never bounces again. Sensible bots reserve the cheapest held defensive card's cost instead of spending it; random bots do not reserve. The resolved passive triggers are reported separately (and as trigger-inclusive play ratios).
+- Option 5: `disguiseMinPlayers=4`; Disguise is not playable in 3-player games. The decided mix also turns on `disguiseOncePerRound=true` (first by seat order acts, later ones return to hand, no energy charged in this model) and `cardsInOne=false` (cards off in `one`). Gag word counts and Swap preview are build/word-limit details not represented separately here: Gag is already modelled as a short human-looking answer (`GAG_WEIGHT_MULT`), and Swap does not change votes in the vote model (voters see no names; sensible swap target uses the expected incoming writer weight).
+
+### Given rules: game to 5 points and cost-4 cards (baseline, `auto`, sensible)
+
+Median is 3 rounds at every table size; energy 4 is reached in only 6–38 % of games and energy 5 in 0–3 %.
+
+| N | rounds mean | median | energy ≥4 | energy ≥5 | BG | LH | decided |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 | 3.33 | 3.00 | 38% | 3% | 0.657 | 0.127 | 38% |
+| 4 | 3.22 | 3.00 | 29% | 1% | 0.522 | 0.097 | 45% |
+| 5 | 3.06 | 3.00 | 20% | 0% | 0.478 | 0.047 | 48% |
+| 6 | 2.92 | 3.00 | 12% | 0% | 0.496 | 0.039 | 49% |
+| 7 | 2.80 | 3.00 | 8% | 0% | 0.491 | 0.036 | 50% |
+| 8 | 2.76 | 3.00 | 6% | 0% | 0.391 | 0.031 | 55% |
+
+Cost-4 cards in the same baseline (all N=3..8): **Disguise** held 48.9 %, playable/held 7 %, played/playable 82 %, 0.47 plays/game, ratio 0.32; **Frame** held 19.6 %, playable/held 8 %, played/playable 23 %, 0.06 plays/game, ratio 0.04. That is the "about 3 rounds, cost-4 cards never playable" number: in `auto`/`all` they are essentially dead. (In `one` mode given rules cards-on games last 7.7–15 rounds because only 1 point/round; the 3-round problem is `auto`/`all`, consistent with cards off in `one`.)
+
+### Options each alone, all five together, and the decided mix (`auto`, sensible, means over N=3..8)
+
+| Variant | rounds mean/median | energy ≥4 / ≥5 | BG (avg luck 0.203) | LH (half luck 0.101) | decided last card | delta range (highest card) | max ratio active (trigger-inclusive) |
+|---|---:|---:|---:|---:|---:|---|---|
+| given rules (baseline) | 3.02 / 3.00 | 19% / 1% | 0.506 | 0.063 | 48% | −0.041..0.094 (double) | shield 2.47 (shield 2.47) |
+| 1 energy start 2 | 2.95 / 3.00 | 75% / 20% | 0.482 | 0.068 | 52% | −0.042..0.087 (double) | shield 2.06 (shield 2.06) |
+| 2 target 10 with cards | 6.53 / 6.50 | 100% / 97% | 0.568 | 0.041 | 42% | −0.041..0.028 (double) | disguise 2.00 (disguise 2.00) |
+| 3 max cost 3 | 3.05 / 3.00 | 22% / 1% | 0.510 | 0.063 | 56% | −0.072..0.095 (double) | shield 2.16 (shield 2.16) |
+| 4 passive Shield/Mirror | 3.06 / 3.00 | 20% / 1% | 0.498 | 0.059 | 47% | −0.044..0.158 (disguise) | peek 3.56 (peek 3.21) |
+| 5 Disguise from 4 players | 3.02 / 3.00 | 19% / 1% | 0.507 | 0.063 | 47% | −0.040..0.095 (double) | shield 2.47 (shield 2.47) |
+| all 5 together | 6.44 / 6.50 | 100% / 100% | 0.521 | 0.045 | 42% | −0.032..0.020 (disguise) | disguise 2.21 (disguise 1.97) |
+| decided mix | 6.49 / 6.50 | 100% / 100% | 0.499 | 0.051 | 47% | −0.027..0.104 (disguise) | peek 2.37 (peek 2.09) |
+
+### Cost-4 and defense detail (`auto`, sensible, all N)
+
+| Variant | Disguise held% / plHeld / played/playable / plays/g / ratio | Frame held% / plHeld / played/playable / plays/g / ratio | Shield triggers/g | Mirror triggers/g | trigger sum/g |
+|---|---|---|---:|---:|---:|
+| given rules (baseline) | 48.9% / 7% / 82% / 0.47 / 0.32 | 19.6% / 8% / 23% / 0.06 / 0.04 | 0.00 | 0.00 | 0.00 |
+| 1 energy start 2 | 47.8% / 36% / 89% / 2.41 / 1.40 | 19.4% / 39% / 31% / 0.36 / 0.21 | 0.00 | 0.00 | 0.00 |
+| 2 target 10 with cards | 45.6% / 50% / 91% / 7.34 / 2.00 | 22.8% / 60% / 38% / 1.84 / 0.50 | 0.00 | 0.00 | 0.00 |
+| 3 max cost 3 | 47.2% / 38% / 90% / 2.63 / 1.75 | 19.3% / 41% / 32% / 0.42 / 0.28 | 0.00 | 0.00 | 0.00 |
+| 4 passive Shield/Mirror | 49.1% / 7% / 44% / 0.26 / 0.28 | 19.7% / 8% / 13% / 0.04 / 0.04 | 0.82 | 0.22 | 1.05 |
+| 5 Disguise from 4 players | 48.9% / 6% / 91% / 0.40 / 0.28 | 19.6% / 8% / 27% / 0.07 / 0.05 | 0.00 | 0.00 | 0.00 |
+| all 5 together | 37.8% / 69% / 68% / 6.20 / 2.21 | 15.9% / 86% / 47% / 2.21 / 0.79 | 2.53 | 0.90 | 3.43 |
+| decided mix | 54.0% / 65% / 27% / 3.37 / 1.55 | 21.9% / 75% / 24% / 1.41 / 0.65 | 2.12 | 0.80 | 2.92 |
+
+### Option 5 specifically (N=3, auto, sensible): Disguise removed below 4 players
+
+| N=3 | rounds | BG | LH | decided | Disguise held/plHeld/played/plays/g | Disguise delta |
+|---|---:|---:|---:|---:|---|---:|
+| given rules | 3.33 | 0.657 | 0.127 | 38% | 50.2% / 16% / 52% / 0.408 | 0.116 |
+| Disguise min 4 | 3.34 | 0.663 | 0.129 | 34% | 50.3% / 0% / 0% / 0.000 | — |
+
+N≥4 is unchanged (aggregate all-N shift only reflects N=3).
+
+### Per-N outcome for all 5 together and the decided mix (`auto`, sensible)
+
+| N | all5 rounds mean/med | all5 energy4/5 | all5 BG | all5 LH | decided rounds mean/med | decided energy4/5 | decided BG | decided LH | decided decided% |
+|---:|---|---:|---:|---:|---|---:|---:|---:|---:|
+| 3 | 6.83/7.00 | 100%/100% | 0.754 | 0.067 | 6.82/7.00 | 100%/100% | 0.761 | 0.066 | 17% |
+| 4 | 6.94/7.00 | 100%/100% | 0.544 | 0.081 | 7.00/7.00 | 100%/100% | 0.552 | 0.066 | 41% |
+| 5 | 6.57/7.00 | 100%/100% | 0.541 | 0.045 | 6.67/7.00 | 100%/100% | 0.512 | 0.050 | 50% |
+| 6 | 6.32/6.00 | 100%/100% | 0.464 | 0.032 | 6.38/6.00 | 100%/100% | 0.454 | 0.042 | 54% |
+| 7 | 6.05/6.00 | 100%/99% | 0.425 | 0.023 | 6.13/6.00 | 100%/99% | 0.387 | 0.041 | 56% |
+| 8 | 5.95/6.00 | 100%/99% | 0.399 | 0.022 | 5.95/6.00 | 100%/99% | 0.329 | 0.040 | 62% |
+
+### `one` mode and random strategy
+
+| Variant | `one` rounds mean/median | `one` BG | `one` LH | `one` decided |
+|---|---:|---:|---:|---:|
+| given rules | 11.39 / 11.33 | 0.458 | 0.047 | 57% |
+| 1 energy start 2 | 11.19 / 11.33 | 0.456 | 0.043 | 56% |
+| 2 target 10 with cards | 25.36 / 25.17 | 0.571 | 0.017 | 51% |
+| 3 max cost 3 | 11.34 / 11.33 | 0.444 | 0.048 | 57% |
+| 4 passive Shield/Mirror | 11.58 / 11.50 | 0.445 | 0.053 | 55% |
+| 5 Disguise from 4 players | 11.39 / 11.33 | 0.458 | 0.047 | 55% |
+| all 5 together | 25.49 / 25.17 | 0.543 | 0.015 | 45% |
+| decided mix (cards off in `one`) | 14.74 / 14.83 | 0.410 | 0.040 | 0% |
+
+`auto`, sensible vs random average over N=3..8 (BG / LH / decided): given rules 0.506 / 0.063 / 48% vs 0.435 / 0.062 / 53%; all5 0.521 / 0.045 / 42% vs 0.487 / 0.045 / 43%; decided 0.499 / 0.051 / 47% vs 0.452 / 0.045 / 47%. Random follows the same ordering as sensible in every variant.
+
+### Reading the option table
+
+- **1 energy start 2 alone**: does not lengthen the game (2.95 mean / 3.00 median rounds) but lifts energy≥4 from 19% to 75% and energy≥5 from 1% to 20%; Disguise playable/held 7%→36% (ratio 0.32→1.40, plays 0.47→2.41/game) and Frame 8%→39% (ratio 0.04→0.21, plays 0.06→0.36/game). Still only ~3 rounds, so cost-4 cards remain mostly late/rare, but they are no longer dead.
+- **2 target 10 with cards alone**: makes games ~6.5 rounds (median 6.5 at every N), energy≥4/≥5 100%/97%, Disguise playable/held 50% (ratio 2.00, 7.34 plays/game) and Frame 60% (ratio 0.50, 1.84/game); best guesser rises to 0.568 and the win-delta spread becomes flat (Double drops from +0.094 to +0.028, overall −0.041..+0.028). Last-at-half drops to 0.041. In `one` cards-on target 10 makes games ~25 rounds (only 1 point/round); cards off in `one` avoids that.
+- **3 max cost 3 alone**: still ~3 rounds, energy≥4 only 22%; cost-4 cards become cost 3 and are still limited (Disguise playable/held 38%, ratio 1.75; Frame 41%, ratio 0.28). Double remains +0.095. It also leaves Swap at ratio 0.07 and Mirror 0.24 (a cost cap alone does not create room to play them).
+- **4 passive Shield/Mirror alone**: without energy/target changes, cost-4 cards stay dead; Shield/Mirror trigger 0.82/0.22 times per game and no longer appear as active plays (so active-play ratios make Peek look 3.56× average; counting triggers as uses gives 3.21). It does not change rounds/energy; it is a natural complement once games are longer.
+- **5 Disguise from 4 players alone**: only N=3 changes: Disguise playable/held 16%→0%, plays 0.408→0 per game; win rate/LH/rounds barely move (0.657→0.663 BG, LH 0.127→0.129).
+- **All 5 together**: games 6.44/6.50 rounds, energy 100%/100%, cost-4 playable and used (Disguise plHeld 69%, ratio 2.21 active / 1.97 if triggers count; Frame 86%, ratio 0.79; passive Shield/Mirror triggers 2.53/0.90 per game), win deltas compact (−0.032..+0.020), best guesser 0.521 > luck 0.203. It works; max cost 3 is unnecessary once 1+2 are on (energy 2 + target 10 already make cost 4 playable: 36/39% with energy2 alone and 50/60% with target10 alone; all5 mainly lowers costs further and changes card priorities).
+- **Decided mix (energy 2, target 10, passive, Disguise min 4 + once per round, cards off in one)**: games 6.49/6.50 rounds, energy 100%/100%, Disguise plHeld 65% / ratio 1.55 active (1.37 trigger-incl, plays 3.37) and Frame 75% / ratio 0.65 (plays 1.41), passive triggers 2.12 Shield + 0.80 Mirror per game, win-delta range −0.027..+0.104 (Disguise still highest; Double falls to +0.015), best guesser 0.499 vs luck 0.203. Usage is balanced at about 2× average only when passive triggers count as uses (Peek 2.37 active / 2.09 trigger-incl); active-play-only ratio would flag Peek only because Shield/Mirror moved out of the denominator. This is the "best together" supported by the table: 1+2+4+5 plus once-per-table and cards off in `one`; option 3 adds complexity but little.
+- **Still not fixed by these rule options**: last-at-half remains below half of luck (decided 0.051 vs half-luck 0.101; all5 0.045; target10 alone 0.041), driven by the fixed wide skill roster; Disguise keeps the largest win delta under the decided mix (+0.104, though usage is constrained to 3.37 plays/game by once-per-table); and in `one` mode cards off leaves the dead Peek/Second guess issue untouched (no card balance there). These are the same structural limitations noted in §4.
+
+## 7. Reproduce
 
 ```sh
 node --test tools/cards-sim/
-node tools/cards-sim/cards-sim.mjs                      # default: 2000 games/combo, seed 12345, 4 workers
+node tools/cards-sim/cards-sim.mjs                      # §1-5 balanced costs, given rules, 2000 games/combo, seed 12345
 node tools/cards-sim/cards-sim.mjs --seed=23456
 node tools/cards-sim/cards-sim.mjs --seed=34567
+
+# §6 rule option comparison (given original costs/rarities):
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --energy-start=2
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --target-cards=10
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --max-card-cost=3
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --passive-defense=true
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --disguise-min=4
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --energy-start=2 --target-cards=10 --max-card-cost=3 --passive-defense=true --disguise-min=4
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --energy-start=2 --target-cards=10 --passive-defense=true --disguise-min=4 --disguise-once=true --cards-in-one=false
 ```
 
-Two consecutive default runs were diffed byte-for-byte identical. Optional `--override-file=path` (JSON `{ "cards": { "peek": { "cost": 2, "rare": false } } }`) was used for the tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers` are also available.
+Two consecutive default runs were diffed byte-for-byte identical. Optional `--override-file=path` (JSON `{ "cards": { ... }, "rules": { ... } }`) was used for tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers`, `--setup=given|balanced`, and the rule flags above are available. `DEFAULT_CARDS` remains the balanced set from §4; `GIVEN_CARDS` in `rules.mjs` is the original starting cost/rarity table used for §6.

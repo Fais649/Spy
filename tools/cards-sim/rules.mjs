@@ -49,12 +49,15 @@
 //     to the framer; if the final scorer is the voter, no point is given (mockup
 //     + real self-vote rule). Double wrong: voter -1 (author still +1).
 //   - totals are clamped to >= 0 after the round (mockup rule for Double loss).
-//   - game ends when max total >= TARGET (Scoring::DEFAULT_TARGET = 5); all
-//     players tied at the highest total win (Scoring::winners).
+//   - game ends when max total >= target; all players tied at highest win (Scoring::winners).
+//     Default target 5; rule switch targetCards can set 10 when cards are on.
 //
-// Energy: round r gives min(r, MAX_ENERGY) energy, refilled each round.
-// Hand limit HAND_LIMIT = 4. One card drawn per round; from round 2, players at
-// the lowest total (and not when everyone is level) draw 2 candidates and keep 1.
+// Energy: round r gives min(energyStart + (r-1)*energyStep, energyMax), refilled each
+// round; default 1,2,3,4,5 (option energyStart=2 gives 2,3,4,5,5). Hand limit
+// HAND_LIMIT = 4. One card drawn per round; from round 2, players at the lowest total
+// (and not when everyone is level) draw 2 candidates and keep 1.
+// Rule switches: see DEFAULT_RULE_OPTIONS (energy, targets, max cost, passive
+// Shield/Mirror, Disguise min players/once per table, cards in 'one').
 // Draw weights: common = COMMON_WEIGHT, rare = RARE_WEIGHT (mockup: 3 vs 1).
 // Start with START_HAND random cards (mockup bots start with two).
 
@@ -62,6 +65,8 @@ export const AI = -1;
 
 export const NUMBERS = {
   TARGET: 5, // Scoring::DEFAULT_TARGET
+  ENERGY_START: 1,
+  ENERGY_STEP: 1,
   MAX_ENERGY: 5,
   HAND_LIMIT: 4,
   START_HAND: 2, // assumption from mockup bot starting hands
@@ -78,6 +83,35 @@ export const NUMBERS = {
   ASKER_THREAT_FACTOR: 0.25, // asker in 'one' can only be pickpocketed
   TIE_EPS: 1e-12,
   MAX_ROUNDS: 500,
+};
+
+// The original given costs/rarities (HANDOVER / mockup), used as the baseline
+// for the rule-option comparison. DEFAULT_CARDS below is the balanced set.
+export const GIVEN_CARDS = {
+  peek: { cost: 1, rare: false },
+  second: { cost: 1, rare: false },
+  shield: { cost: 1, rare: false },
+  double: { cost: 2, rare: false },
+  gag: { cost: 2, rare: true },
+  pickpocket: { cost: 2, rare: true },
+  swap: { cost: 3, rare: true },
+  mirror: { cost: 3, rare: true },
+  disguise: { cost: 4, rare: false },
+  frame: { cost: 4, rare: true },
+};
+
+// Rule switches (all values overridable from JSON/CLI; defaults are given rules).
+export const DEFAULT_RULE_OPTIONS = {
+  energyStart: NUMBERS.ENERGY_START,
+  energyStep: NUMBERS.ENERGY_STEP,
+  energyMax: NUMBERS.MAX_ENERGY,
+  targetCards: NUMBERS.TARGET, // points to win with cards on
+  targetNoCards: NUMBERS.TARGET,
+  maxCardCost: null, // e.g. 3 for "no card costs more than 3"
+  passiveDefense: false, // Shield/Mirror stay in hand and trigger automatically
+  disguiseMinPlayers: 3, // Disguise allowed from this table size
+  disguiseOncePerRound: false, // only first Disguise in seat order acts per round
+  cardsInOne: true, // cards allowed in ruleset 'one'
 };
 
 export const ALL_CARDS = [
@@ -195,8 +229,11 @@ export function bestGuesserOf(roster) {
   return best;
 }
 
-export function energyOf(round) {
-  return Math.min(round, NUMBERS.MAX_ENERGY);
+export function energyOf(round, rules = DEFAULT_RULE_OPTIONS) {
+  const start = rules.energyStart ?? NUMBERS.ENERGY_START;
+  const step = rules.energyStep ?? NUMBERS.ENERGY_STEP;
+  const max = rules.energyMax ?? NUMBERS.MAX_ENERGY;
+  return Math.min(start + (round - 1) * step, max);
 }
 
 export function cardDrawWeight(card, cards) {
@@ -225,8 +262,18 @@ export function answerWeight(w) {
 //          playedSelf:Set, lastHit:Set, cards }
 // Returns { ok, targets } where targets is [null] for untargeted cards.
 export function legalPlays(card, playerId, state) {
+  const rules = state.rules || DEFAULT_RULE_OPTIONS;
   const c = state.cards[card];
   if (!c || c.cost > state.energyLeft) return { ok: false, targets: [] };
+  if (
+    rules.passiveDefense &&
+    (card === 'shield' || card === 'mirror')
+  ) {
+    return { ok: false, targets: [] };
+  }
+  if (card === 'disguise' && state.n < rules.disguiseMinPlayers) {
+    return { ok: false, targets: [] };
+  }
   if (
     (card === 'disguise' || card === 'peek' || card === 'swap') &&
     playerId === state.askerId
@@ -263,7 +310,10 @@ export function legalPlays(card, playerId, state) {
 }
 
 // ---------- card resolution (mockup resolve, pure) ----------
-export function resolveRound(plays, n, seatOrder) {
+// opts: { passiveDefense, hands, energyRemaining, cards } for Shield/Mirror from hand.
+// When passiveDefense is true, Shield/Mirror are consumed from hands and their cost
+// is paid from energyRemaining when they trigger; Mirror triggers before Shield.
+export function resolveRound(plays, n, seatOrder, opts = {}) {
   const seatIndex = new Array(n);
   seatOrder.forEach((id, i) => {
     seatIndex[id] = i;
@@ -291,20 +341,65 @@ export function resolveRound(plays, n, seatOrder) {
     seconds: new Set(),
     names: Array.from({ length: n }, (_, i) => i),
     framedBy: new Array(n).fill(AI),
+    passiveTriggers: [],
   };
+
+  const passive = !!opts.passiveDefense;
+  const hands = opts.hands;
+  const energyRemaining = opts.energyRemaining;
+  const cards = opts.cards;
+
+  const hasCard = (pid, card) =>
+    !!hands && Array.isArray(hands[pid]) && hands[pid].includes(card);
+  const takeCard = (pid, card) => {
+    const h = hands[pid];
+    const idx = h.indexOf(card);
+    if (idx >= 0) h.splice(idx, 1);
+  };
+  const canTrigger = (pid, card) =>
+    hasCard(pid, card) &&
+    energyRemaining &&
+    energyRemaining[pid] >= cards[card].cost;
 
   const mirrors = new Array(n).fill(0);
   const shields = new Array(n).fill(0);
-  for (const p of sorted) {
-    if (p.card === 'mirror') mirrors[p.by]++;
-    else if (p.card === 'shield') shields[p.by]++;
+  if (!passive) {
+    for (const p of sorted) {
+      if (p.card === 'mirror') mirrors[p.by]++;
+      else if (p.card === 'shield') shields[p.by]++;
+    }
   }
 
   const usedBy = new Map();
+  const trigger = (pid, card, onPlay) => {
+    takeCard(pid, card);
+    energyRemaining[pid] -= cards[card].cost;
+    out.passiveTriggers.push({ by: pid, card, onPlay });
+    if (!usedBy.has(pid)) usedBy.set(pid, []);
+    usedBy.get(pid).push([card, onPlay]);
+  };
 
   for (const p of sorted) {
     if (!ATTACKS.has(p.card)) continue;
     const t = p.target;
+    if (passive) {
+      if (canTrigger(t, 'mirror')) {
+        trigger(t, 'mirror', p);
+        p.status = 'bounced';
+        p.final = p.by;
+        p.bouncer = t;
+        if (p.status === 'bounced' && canTrigger(p.by, 'shield')) {
+          trigger(p.by, 'shield', p);
+          p.status = 'bounced-stopped';
+        }
+      } else if (canTrigger(t, 'shield')) {
+        trigger(t, 'shield', p);
+        p.status = 'stopped';
+      } else {
+        p.final = t;
+      }
+      continue;
+    }
     if (mirrors[t] > 0) {
       mirrors[t]--;
       p.status = 'bounced';

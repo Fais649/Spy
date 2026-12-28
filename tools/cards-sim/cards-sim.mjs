@@ -23,11 +23,17 @@
 // Double:                            right (AI) +1 extra; wrong (human) -1 to voter, author still +1.
 // Swap / Frame:                      exchange writer names / redirect target's votes to framer; no point if
 //                                    final scorer is the voter (mockup + real self rule). Totals clamp >= 0.
-// End:                               max total >= TARGET (5); all tied at best win (Scoring::winners).
-// Energy:                            min(round, 5), refilled; hand limit 4; start with START_HAND cards;
+// End:                               max total >= target; all tied at best win (Scoring::winners).
+//                                    Defaults: target 5, or targetCards=10 when cards on via flags.
+// Energy:                            start + (round-1)*step capped at max, refilled; default 1,2,3,4,5
+//                                    (option: start 2 -> 2,3,4,5,5). Hand limit 4; start with START_HAND cards;
 //                                    each round draw 1, lowest total (not all level, round>=2) draws 2 keep 1;
 //                                    draw weights common 3 : rare 1.
+// Rule switches:                     --setup=given uses GIVEN_CARDS (original costs/rarities); flags
+//                                    --energy-start, --target-cards, --max-card-cost, --passive-defense,
+//                                    --disguise-min, --disguise-once, --cards-in-one select rule options.
 // Sensible strategy:                 greedy by estimated value per energy (values described in functions below);
+//                                    passive Shield/Mirror reserve their cost instead of being played;
 //                                    random strategy: uniformly random legal play-and-target while energy fits.
 
 import fs from 'node:fs';
@@ -39,6 +45,8 @@ import {
   ALL_CARDS,
   ATTACKS,
   DEFAULT_CARDS,
+  DEFAULT_RULE_OPTIONS,
+  GIVEN_CARDS,
   NUMBERS,
   answerWeight,
   applySecondGuesses,
@@ -153,6 +161,7 @@ function chooseRandomPlays(playerId, hand, energy, ctx, lastHit) {
     playedSelf,
     lastHit,
     cards: ctx.cards,
+    rules: ctx.rules,
   };
   for (;;) {
     const options = [];
@@ -194,6 +203,7 @@ function chooseRandomPlays(playerId, hand, energy, ctx, lastHit) {
 
 function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
   const { n, mode, askerId, roster, round, E, weights, cards, rng } = ctx;
+  const rules = ctx.rules || DEFAULT_RULE_OPTIONS;
   const isVoter = mode === 'auto' || playerId === askerId;
   const isAsker = mode === 'one' && playerId === askerId;
   const g = roster[playerId].g;
@@ -201,6 +211,25 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
   const playedSelf = new Set();
   const plays = [];
   let energyLeft = energy;
+
+  // Passive Shield/Mirror: keep back the cheapest defensive card's cost when
+  // an attack could be played this round (attacks need at least minAttackCost).
+  let reserve = 0;
+  if (rules.passiveDefense) {
+    let minAttackCost = Infinity;
+    for (const c of ATTACKS) {
+      minAttackCost = Math.min(minAttackCost, cards[c].cost);
+    }
+    if (energy >= minAttackCost) {
+      let minDef = Infinity;
+      for (const c of hand) {
+        if (c !== 'shield' && c !== 'mirror') continue;
+        const cc = cards[c].cost;
+        if (cc <= energy && cc < minDef) minDef = cc;
+      }
+      if (Number.isFinite(minDef)) reserve = minDef;
+    }
+  }
 
   const state = {
     n,
@@ -212,6 +241,7 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
     playedSelf,
     lastHit,
     cards,
+    rules,
   };
 
   const projectedOwnSpot = () => {
@@ -290,7 +320,8 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
   };
 
   for (;;) {
-    state.energyLeft = energyLeft;
+    const spendable = Math.max(0, energyLeft - reserve);
+    state.energyLeft = spendable;
     const cands = [];
     for (let hi = 0; hi < hand.length; hi++) {
       const card = hand[hi];
@@ -357,7 +388,7 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
       } else if (card === 'mirror') {
         value = mirrorValue();
       }
-      if (value > 0 && cost <= energyLeft) {
+      if (value > 0 && cost <= spendable) {
         cands.push({ hi, card, target, value, cost });
       }
     }
@@ -372,7 +403,7 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
       return a.hi - b.hi;
     });
     const pick = cands[0];
-    if (pick.cost > energyLeft) break;
+    if (pick.cost > spendable) break;
     hand.splice(pick.hi, 1);
     energyLeft -= pick.cost;
     if (
@@ -397,9 +428,12 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
 // ---------- one game ----------
 function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
   const { n, mode, condition } = acc;
-  const cardsOn = condition !== 'none';
+  const rules = resolved.rules || DEFAULT_RULE_OPTIONS;
+  const cardsOn =
+    condition !== 'none' && !(mode === 'one' && !rules.cardsInOne);
   const strategy = condition === 'random' ? 'random' : 'sensible';
   const cards = resolved.cards;
+  const target = cardsOn ? rules.targetCards : rules.targetNoCards;
   const players = Array.from({ length: n }, (_, i) => i);
   const seatOrder = shuffle([...Array(n).keys()], rng);
   const askerOffset = mode === 'one' ? Math.floor(rng() * n) : 0;
@@ -418,6 +452,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     : null;
   const totalsHistory = [];
   let rounds = 0;
+  let maxEnergySeen = 0;
   let winners = [];
   let finalTrace = null;
 
@@ -426,7 +461,8 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
 
   for (let r = 1; r <= NUMBERS.MAX_ROUNDS; r++) {
     rounds = r;
-    const energy = energyOf(r);
+    const energy = energyOf(r, rules);
+    maxEnergySeen = Math.max(maxEnergySeen, energy);
     const askerId = mode === 'one' ? (r - 1 + askerOffset) % n : null;
     const answerers =
       mode === 'auto' ? players.slice() : players.filter((p) => p !== askerId);
@@ -444,6 +480,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       spots,
     );
     roundCtx.rng = rng;
+    roundCtx.rules = rules;
 
     if (cardsOn) {
       let minTotal = Infinity;
@@ -480,6 +517,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
           playedSelf: new Set(),
           lastHit: lastHit[p],
           cards,
+          rules,
         };
         for (const card of seen) {
           const idx = CARD_INDEX[card];
@@ -490,18 +528,42 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     }
 
     let plays = [];
+    const energyRemaining = new Array(n).fill(energy);
     if (cardsOn) {
+      const playsByPlayer = Array.from({ length: n }, () => []);
       for (let p = 0; p < n; p++) {
         const chosen =
           strategy === 'random'
             ? chooseRandomPlays(p, hands[p], energy, roundCtx, lastHit[p])
             : chooseSensiblePlays(p, hands[p], energy, roundCtx, lastHit[p]);
-        for (const pl of chosen) {
+        playsByPlayer[p] = chosen;
+      }
+      if (rules.disguiseOncePerRound) {
+        let usedDisguise = false;
+        for (const p of seatOrder) {
+          const kept = [];
+          for (const pl of playsByPlayer[p]) {
+            if (pl.card !== 'disguise') {
+              kept.push(pl);
+            } else if (!usedDisguise) {
+              usedDisguise = true;
+              kept.push(pl);
+            } else {
+              // Second Disguise comes back to the hand (no energy lost in this model).
+              hands[p].push(pl.card);
+            }
+          }
+          playsByPlayer[p] = kept;
+        }
+      }
+      for (let p = 0; p < n; p++) {
+        for (const pl of playsByPlayer[p]) {
           plays.push(pl);
+          energyRemaining[p] -= cards[pl.card].cost;
           acc.cardPlays[CARD_INDEX[pl.card]]++;
           usedMatrix[p][CARD_INDEX[pl.card]] = true;
         }
-        const playedCards = new Set(chosen.map((pl) => pl.card));
+        const playedCards = new Set(playsByPlayer[p].map((pl) => pl.card));
         for (const card of playedCards) {
           acc.cardPlayedObs[CARD_INDEX[card]]++;
         }
@@ -509,8 +571,18 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     }
 
     const effects = cardsOn
-      ? resolveRound(plays, n, seatOrder)
+      ? resolveRound(plays, n, seatOrder, {
+          passiveDefense: rules.passiveDefense,
+          hands,
+          energyRemaining,
+          cards,
+        })
       : emptyEffects(n);
+    if (cardsOn && effects.passiveTriggers) {
+      for (const tr of effects.passiveTriggers) {
+        acc.cardPassiveTriggers[CARD_INDEX[tr.card]]++;
+      }
+    }
 
     const slots = shuffle([AI, ...answerers], rng);
 
@@ -588,7 +660,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     }
 
     totalsHistory.push(totals.slice());
-    winners = winnersOf(totals, NUMBERS.TARGET);
+    winners = winnersOf(totals, target);
     finalTrace = {
       preTotals,
       answerers,
@@ -606,8 +678,9 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
   // ---------- game-level stats ----------
   acc.games++;
   acc.roundsSum += rounds;
-  if (rounds >= 4) acc.energy4++;
-  if (rounds >= 5) acc.energy5++;
+  acc.roundsList.push(rounds);
+  if (maxEnergySeen >= 4) acc.energy4++;
+  if (maxEnergySeen >= 5) acc.energy5++;
   if (winners.length > 1) acc.tieGames++;
   if (winners.includes(bestGuestId)) acc.bestGuestWins++;
   for (let p = 0; p < n; p++) {
@@ -663,7 +736,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     });
     const cfTotals = finalTrace.preTotals.slice();
     for (let p = 0; p < n; p++) cfTotals[p] += cfScore.points[p];
-    const cfWinners = winnersOf(cfTotals, NUMBERS.TARGET);
+    const cfWinners = winnersOf(cfTotals, target);
     const same =
       cfWinners.length === finalTrace.actualWinners.length &&
       cfWinners.every((w, i) => w === finalTrace.actualWinners[i]);
@@ -683,10 +756,12 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
 
 function runCombo(combo, games, seed, resolved, rosterCache) {
   const { n, mode, condition } = combo;
+  const rules = resolved.rules || DEFAULT_RULE_OPTIONS;
   const roster = rosterCache.get(n) || rosterFor(n);
   rosterCache.set(n, roster);
   const bestGuestId = bestGuesserOf(roster);
-  const cardsOn = condition !== 'none';
+  const cardsOn =
+    condition !== 'none' && !(mode === 'one' && !rules.cardsInOne);
   const pool = cardsOn ? makeDrawPool(resolved.cards) : null;
   const acc = {
     key: combo.key,
@@ -695,6 +770,7 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
     condition,
     games: 0,
     roundsSum: 0,
+    roundsList: [],
     energy4: 0,
     energy5: 0,
     decidedLastCard: 0,
@@ -710,12 +786,9 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
     cardPlayableObs: new Array(NCARDS).fill(0),
     cardPlayedObs: new Array(NCARDS).fill(0),
     cardMovedSum: new Array(NCARDS).fill(0),
-    cardUsedGames: cardsOn
-      ? Array.from({ length: NCARDS }, () => new Array(n).fill(0))
-      : null,
-    cardUsedWins: cardsOn
-      ? Array.from({ length: NCARDS }, () => new Array(n).fill(0))
-      : null,
+    cardPassiveTriggers: new Array(NCARDS).fill(0),
+    cardUsedGames: Array.from({ length: NCARDS }, () => new Array(n).fill(0)),
+    cardUsedWins: Array.from({ length: NCARDS }, () => new Array(n).fill(0)),
   };
   const modeIdx = mode === 'one' ? 0 : 1;
   const condIdx = CONDITION_ORDER[condition];
@@ -724,6 +797,13 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
     const rng = makeRng(gameSeed);
     simulateGame(acc, { games }, resolved, roster, bestGuestId, pool, rng);
   }
+  const sortedRounds = acc.roundsList.slice().sort((a, b) => a - b);
+  const mid = sortedRounds.length >> 1;
+  acc.roundsMedian =
+    sortedRounds.length % 2 === 1
+      ? sortedRounds[mid]
+      : (sortedRounds[mid - 1] + sortedRounds[mid]) / 2;
+  delete acc.roundsList;
   return acc;
 }
 
@@ -731,6 +811,10 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
 function parseList(value, fallback) {
   if (!value) return fallback;
   return value.split(',').map((x) => x.trim()).filter(Boolean);
+}
+
+function parseBool(value) {
+  return value === true || value === 'true' || value === '1' || value === 'yes';
 }
 
 function parseArgs(argv) {
@@ -742,6 +826,14 @@ function parseArgs(argv) {
     players: [3, 4, 5, 6, 7, 8],
     conditions: ['none', 'sensible', 'random'],
     overrideFile: null,
+    setup: 'balanced',
+    ruleOverrides: {},
+  };
+  const ruleInt = (key, val) => {
+    opts.ruleOverrides[key] = parseInt(val, 10);
+  };
+  const ruleBool = (key, val) => {
+    opts.ruleOverrides[key] = parseBool(val);
   };
   for (const arg of argv) {
     if (!arg.startsWith('--')) continue;
@@ -752,30 +844,68 @@ function parseArgs(argv) {
     else if (key === 'seed') opts.seed = parseInt(val, 10) >>> 0;
     else if (key === 'workers')
       opts.workers = Math.min(4, Math.max(1, parseInt(val, 10)));
-    else if (key === 'modes')
-      opts.modes = parseList(val, opts.modes);
+    else if (key === 'modes') opts.modes = parseList(val, opts.modes);
     else if (key === 'players')
       opts.players = parseList(val, opts.players).map((x) => parseInt(x, 10));
     else if (key === 'conditions')
       opts.conditions = parseList(val, opts.conditions);
     else if (key === 'override-file') opts.overrideFile = val;
+    else if (key === 'setup') opts.setup = val;
+    else if (key === 'energy-start') ruleInt('energyStart', val);
+    else if (key === 'energy-step') ruleInt('energyStep', val);
+    else if (key === 'energy-max') ruleInt('energyMax', val);
+    else if (key === 'target-cards') ruleInt('targetCards', val);
+    else if (key === 'target-no-cards') ruleInt('targetNoCards', val);
+    else if (key === 'max-card-cost') {
+      opts.ruleOverrides.maxCardCost =
+        val === 'none' || val === 'null' ? null : parseInt(val, 10);
+    } else if (key === 'passive-defense')
+      ruleBool('passiveDefense', val);
+    else if (key === 'disguise-min') ruleInt('disguiseMinPlayers', val);
+    else if (key === 'disguise-once') ruleBool('disguiseOncePerRound', val);
+    else if (key === 'cards-in-one') ruleBool('cardsInOne', val);
   }
   return opts;
 }
 
+function applyRuleOverrides(rules, overrides) {
+  if (!overrides) return rules;
+  for (const key of Object.keys(DEFAULT_RULE_OPTIONS)) {
+    if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+      rules[key] = overrides[key];
+    }
+  }
+  return rules;
+}
+
 function resolveConfig(opts) {
+  const base = opts.setup === 'given' ? GIVEN_CARDS : DEFAULT_CARDS;
   const cards = {};
-  for (const c of ALL_CARDS) cards[c] = { ...DEFAULT_CARDS[c] };
+  for (const c of ALL_CARDS) cards[c] = { ...base[c] };
+  const rules = { ...DEFAULT_RULE_OPTIONS };
   if (opts.overrideFile) {
     const raw = JSON.parse(fs.readFileSync(opts.overrideFile, 'utf8'));
-    const cardOverrides = raw.cards || raw;
-    for (const c of ALL_CARDS) {
-      if (cardOverrides && cardOverrides[c]) {
-        cards[c] = { ...cards[c], ...cardOverrides[c] };
+    if (raw.cards || raw.rules) {
+      const cardOverrides = raw.cards;
+      for (const c of ALL_CARDS) {
+        if (cardOverrides && cardOverrides[c]) {
+          cards[c] = { ...cards[c], ...cardOverrides[c] };
+        }
+      }
+      if (raw.rules) applyRuleOverrides(rules, raw.rules);
+    } else {
+      for (const c of ALL_CARDS) {
+        if (raw[c]) cards[c] = { ...cards[c], ...raw[c] };
       }
     }
   }
-  return { cards };
+  applyRuleOverrides(rules, opts.ruleOverrides);
+  if (rules.maxCardCost !== null && rules.maxCardCost !== undefined) {
+    for (const c of ALL_CARDS) {
+      cards[c].cost = Math.min(cards[c].cost, rules.maxCardCost);
+    }
+  }
+  return { cards, rules };
 }
 
 function buildCombos(opts) {
@@ -807,6 +937,7 @@ function aggregate(results, opts, resolved) {
     condition: r.condition,
     games: r.games,
     roundsMean: r.roundsSum / r.games,
+    roundsMedian: r.roundsMedian ?? r.roundsSum / r.games,
     energy4Rate: r.energy4 / r.games,
     energy5Rate: r.energy5 / r.games,
     decidedLastCardRate: r.decidedLastCard / r.games,
@@ -836,6 +967,7 @@ function aggregate(results, opts, resolved) {
         playable: new Array(NCARDS).fill(0),
         played: new Array(NCARDS).fill(0),
         moved: new Array(NCARDS).fill(0),
+        triggers: new Array(NCARDS).fill(0),
       };
       for (const r of combos) {
         totalPlayerRounds += r.roundsSum * r.n;
@@ -846,6 +978,8 @@ function aggregate(results, opts, resolved) {
           sum.playable[ci] += r.cardPlayableObs[ci];
           sum.played[ci] += r.cardPlayedObs[ci];
           sum.moved[ci] += r.cardMovedSum[ci];
+          sum.triggers[ci] += (r.cardPassiveTriggers &&
+            r.cardPassiveTriggers[ci]) || 0;
         }
       }
       const avgPlays = sum.plays.reduce((a, b) => a + b, 0) / NCARDS;
@@ -883,6 +1017,9 @@ function aggregate(results, opts, resolved) {
           pointsMovedPerPlay: sum.plays[ci]
             ? sum.moved[ci] / sum.plays[ci]
             : null,
+          passiveTriggersPerGame: totalGames
+            ? sum.triggers[ci] / totalGames
+            : 0,
         };
       });
       cardReports[`${mode}|${condition}`] = {
@@ -904,6 +1041,7 @@ function aggregate(results, opts, resolved) {
       workers: opts.workers,
       numbers: NUMBERS,
       cards: resolved.cards,
+      rules: resolved.rules,
     },
     combos: comboSummaries,
     cards: cardReports,
