@@ -65,7 +65,8 @@ class RoundController extends Controller
             'question' => 'required_unless:ruleset,auto|nullable|string|max:200',
             'ruleset' => 'required|in:one,all,auto',
             'players' => 'required|array|min:1|max:8',
-            'players.*' => 'string|max:40',
+            // 'AI' is the author of the AI's answer, never a player.
+            'players.*' => 'string|max:40|not_in:AI',
             'ai_device' => 'nullable|string|max:40',
         ]);
         $players = array_values(array_unique([...$data['players'], $caller]));

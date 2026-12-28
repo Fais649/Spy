@@ -2,6 +2,7 @@ import {
     ai,
     aiCapability,
     availableModels,
+    isPhoneOrTablet,
     type AiCapability,
     type ModelLoadProgress,
 } from '@/services/AiEngine';
@@ -9,6 +10,7 @@ import {
     api,
     ApiError,
     setGuest,
+    type AiLoadReport,
     type RoundProgress,
     type RoundResult,
     type RoundState,
@@ -391,6 +393,49 @@ export class GameEngine {
         return null;
     }
 
+    /** When this device began to load the model (ms), for the server's log. */
+    private loadStarted: number | null = null;
+    private waitReported: { reason: string; at: number } | null = null;
+    /** Tells the server's log how loading goes; the game never waits for it. */
+    private reportLoad(event: AiLoadReport['event'], reason?: string) {
+        const code = this.roomCode;
+        if (!code) return;
+        api.aiLoad(code, {
+            event,
+            device: isPhoneOrTablet() ? 'phone' : 'computer',
+            webgpu: this.localPlayer.cap === 'webgpu',
+            model: ai.isFake ? 'stand-in' : this.settings.model,
+            seconds:
+                this.loadStarted === null
+                    ? null
+                    : Math.round((Date.now() - this.loadStarted) / 1000),
+            ...(reason
+                ? {
+                      reason: reason
+                          .replace(/^Failed to load model: /, '')
+                          .slice(0, 500),
+                  }
+                : {}),
+        }).catch(() => {});
+    }
+    /** The host pressed start while the button only waits: which of the waits the page shows, never the names in it. */
+    reportStartWaiting() {
+        const reason =
+            this.players.length < 2
+                ? 'alone'
+                : this.someoneHasModel
+                  ? 'starting'
+                  : this.needsComputer
+                    ? 'needs_computer'
+                    : this.loadingPlayers.length
+                      ? 'ai_loading'
+                      : 'no_ai';
+        const last = this.waitReported;
+        if (last?.reason === reason && Date.now() - last.at < 10_000) return;
+        this.waitReported = { reason, at: Date.now() };
+        this.reportLoad('start_waiting', reason);
+    }
+
     async startModelLoad(): Promise<void> {
         this.loadRequested = true;
         const cap = await this.capability();
@@ -409,10 +454,19 @@ export class GameEngine {
         ai.setProgressCallback((p: ModelLoadProgress) => {
             this.modelLoadProgress = p.progress;
             this.modelLoadMessage = p.message;
-            if (p.status === 'ready') this.markModelReady();
-            else if (p.status === 'error') this.markModelFailed(p.message);
+            if (p.status === 'ready') {
+                this.reportLoad('ready');
+                this.markModelReady();
+            } else if (p.status === 'error') this.markModelFailed(p.message);
         });
         this.modelError = null;
+        if (
+            ai.status !== 'loading' ||
+            ai.currentModelId !== this.settings.model
+        ) {
+            this.loadStarted = Date.now();
+            this.reportLoad('started');
+        }
         if (this.localPlayer.modelFailed || this.localPlayer.noModel) {
             this.localPlayer.modelFailed = false;
             this.localPlayer.noModel = false;
@@ -433,6 +487,7 @@ export class GameEngine {
     private markModelFailed(message: string) {
         this.modelError = message || 'failed';
         if (this.localPlayer.modelFailed) return;
+        this.reportLoad('failed', message || 'failed');
         this.localPlayer.noModel = false;
         this.localPlayer.modelReady = false;
         this.localPlayer.modelFailed = true;
