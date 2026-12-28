@@ -394,7 +394,13 @@ export class GameEngine {
                 this.loadStarted === null
                     ? null
                     : Math.round((Date.now() - this.loadStarted) / 1000),
-            ...(reason ? { reason: reason.slice(0, 500) } : {}),
+            ...(reason
+                ? {
+                      reason: reason
+                          .replace(/^Failed to load model: /, '')
+                          .slice(0, 500),
+                  }
+                : {}),
         }).catch(() => {});
     }
     /** The host pressed start while the button only waits: which of the waits the page shows, never the names in it. */
