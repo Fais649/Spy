@@ -1307,10 +1307,19 @@ export class GameEngine {
         this.winners = result.winners ?? [];
         if (result.round_id > this.lengthsRound) {
             this.lengthsRound = result.round_id;
+            // A gagged answer and one in Disguise do not show how long this player writes.
+            const forced = [
+                ...(result.cards?.gagged ?? []),
+                ...(result.cards?.disguised ?? []),
+            ];
             this.humanLengths = [
                 ...this.humanLengths,
                 ...result.answers
-                    .filter((a) => a.author_id !== 'AI')
+                    .filter(
+                        (a) =>
+                            a.author_id !== 'AI' &&
+                            !forced.includes(a.author_id),
+                    )
                     .map((a) => countWords(a.text)),
             ];
         }
