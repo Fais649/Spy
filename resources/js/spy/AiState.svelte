@@ -1,17 +1,28 @@
 <script lang="ts">
     // How far the room's one AI device is, in words, and "Try again" when it failed. Used in the lobby above the start
     // button and on the results while the next round waits. Everything there is to show is in aiJob.status (AiStatus in
-    // aiText.ts: device, state, percent, seconds_left, before, why); the sentences are aiLine() there. Needs nothing
-    // from the page but the names, so it can be replaced as a whole.
+    // aiText.ts: device, state, percent, seconds_left, before, why); the sentences are aiLine() there. The circle of the
+    // lobby shows the same (matrix.ts, `fill`).
     import { aiJob } from '@/stores/AiJob.svelte';
     import { aiLine } from './aiText';
     import Icon from './Icon.svelte';
+    import type { Look } from './look';
+    import Orb from './Orb.svelte';
 
-    let { me, nameOf }: { me: string; nameOf: (id: string) => string } =
-        $props();
+    let {
+        me,
+        nameOf,
+        look,
+    }: {
+        me: string;
+        nameOf: (id: string) => string;
+        look: (id: string) => Look;
+    } = $props();
 
-    const words = $derived(aiLine(aiJob.status, me, nameOf));
-    const failed = $derived(aiJob.status?.state === 'failed');
+    const ai = $derived(aiJob.status);
+    const words = $derived(aiLine(ai, me, nameOf));
+    const failed = $derived(ai?.state === 'failed');
+    const loads = $derived(ai?.state === 'loading' || ai?.state === 'starting');
     let retrying = $state(false);
 
     async function retry() {
@@ -23,10 +34,18 @@
 
 {#if words}
     <div class="aistate" class:bad={failed}>
-        <p>{words}</p>
+        <p>
+            {#if loads && ai?.device}<Orb
+                    colors={look(ai.device).colors}
+                    seed={look(ai.device).seed}
+                />{/if}{words}
+        </p>
+        {#if loads && ai?.device !== me}<p class="note">
+                You have nothing to load.
+            </p>{/if}
         {#if failed}
             <button
-                class="pill"
+                class="pill solid"
                 type="button"
                 disabled={retrying}
                 onclick={retry}><Icon name="retry" />Try again</button

@@ -130,8 +130,6 @@ h2 { font-size: 34px; overflow-wrap: anywhere; }
 .circ.s svg { width: 18px; height: 18px; }
 .circ.l svg { width: 26px; height: 26px; }
 .circ:disabled, .pill:disabled { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); cursor: default; }
-.circ svg.wait { position: absolute; inset: -7px; width: calc(100% + 14px) !important; height: calc(100% + 14px) !important; rotate: -90deg; pointer-events: none; }
-.circ .wait circle { fill: none; stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; transition: stroke-dashoffset .4s var(--ease); }
 @media (hover: hover) { .pill:not(:disabled):not(.solid):hover, .circ:not(:disabled):not(.solid):hover { background: var(--hover); } }
 .pill:not(:disabled):active, .circ:not(:disabled):active { scale: .97; }
 
@@ -234,8 +232,11 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .note { margin: 0; font-size: 14px; color: var(--quiet); max-width: 32ch; }
 .aistate { margin: 0; font-size: 16px; line-height: 1.35; color: var(--ink); max-width: min(34ch, 100%); text-align: center; text-wrap: balance; font-variant-numeric: tabular-nums; }
 .aistate p { margin: 0; }
+.aistate p .orb { --orb: 16px; display: inline-block; vertical-align: -2px; margin-right: 6px; }
+.aistate p .orb :is(.hoop, .rip, .badge) { display: none; }
+.aistate .note { margin: 0 auto; }
 .aistate.bad { display: flex; align-items: center; gap: var(--s2); max-width: min(400px, 100%); border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 8px 6px 14px; font-size: 14px; text-align: left; text-wrap: wrap; }
-.aistate .pill { flex: none; }
+.aistate .pill { flex: none; height: 44px; padding: 0 var(--s3); }
 .err { margin: 0; font-size: 14px; color: var(--ink); max-width: 32ch; border: 1px dashed var(--ink); border-radius: 999px; padding: 6px 14px; }
 .ans:disabled { cursor: default; }
 .ans.own { border-style: dotted; color: var(--quiet); }
@@ -243,6 +244,10 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 
 /* Send with too few or too many words: looks waiting, still answers a tap with what is missing. */
 .circ.wait { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); }
+/* The start button says what it waits for, and fills while the AI loads. */
+.go { min-width: 172px; font-size: 17px; }
+.pill.go.wait { background: linear-gradient(var(--faint), var(--faint)) 0 0 / var(--share, 0%) 100% no-repeat var(--ground); color: var(--ink); border: 1px dashed var(--ink); font-weight: 400; transition: background-size .5s var(--ease); }
+.pill.go.still { display: inline-flex; line-height: 1; max-width: 230px; border-color: var(--mute); color: var(--quiet); }
 /* The lobby: starting stays in reach, however much there is to choose. */
 .start { position: sticky; bottom: 0; z-index: 3; width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: 18px 0 calc(var(--s3) + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(#0000, var(--ground) 18px); }

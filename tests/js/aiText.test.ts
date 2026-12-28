@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
     aiLine,
+    aiSpoken,
     CalmTime,
     timeWords,
     type AiStatus,
@@ -77,11 +78,11 @@ test('the lobby says what happens, for the loading device and for the others', (
         'Loading the AI: 42 %, about 1 minute',
     );
     expect(line({ percent: 42, seconds_left: 60 })).toBe(
-        "Loading the AI on Ann's computer: 42 %, about 1 minute",
+        'Ann is loading the AI: 42 %, about 1 minute',
     );
     expect(line({ percent: 3 }, 'ann')).toBe('Loading the AI: 3 %');
     expect(line({}, 'ann')).toBe('Loading the AI…');
-    expect(line({})).toBe("On Ann's computer: loading the AI…");
+    expect(line({})).toBe('Ann is loading the AI…');
     expect(line({ state: 'starting' })).toBe(
         'The AI is loaded and starts now.',
     );
@@ -98,12 +99,32 @@ test('the lobby says what happens, for the loading device and for the others', (
 });
 test('it says when another device takes over, and why', () => {
     expect(line({ before: 'bob', why: 'failed', percent: 5 })).toBe(
-        "The AI could not load on Bob's computer. Now Ann's computer loads it. Loading the AI: 5 %",
+        "It did not work on Bob's computer. Ann is loading the AI: 5 %",
     );
     expect(line({ before: 'bob', why: 'gone' }, 'ann')).toBe(
-        "Bob's computer is gone. Now this computer loads the AI. Loading the AI…",
+        "Bob's computer is gone. Loading the AI…",
     );
-    expect(
-        line({ before: 'ann', device: 'bob', why: 'failed' }, 'ann'),
-    ).toStartWith('The AI could not load on this computer. Now Bob');
+    expect(line({ before: 'ann', device: 'bob', why: 'failed' }, 'ann')).toBe(
+        'It did not work on this computer. Bob is loading the AI…',
+    );
+});
+test('a screen reader hears a new sentence only at every quarter, and no time', () => {
+    const heard = new Set<string>();
+
+    for (let percent = 0; percent < 100; percent++) {
+        heard.add(
+            aiSpoken(
+                status({ percent, seconds_left: 600 - percent }),
+                'cat',
+                (id) => names[id],
+            ),
+        );
+    }
+
+    expect([...heard]).toEqual([
+        'Ann is loading the AI…',
+        'Ann is loading the AI: 25 %',
+        'Ann is loading the AI: 50 %',
+        'Ann is loading the AI: 75 %',
+    ]);
 });

@@ -97,11 +97,7 @@ export function aiLine(
     }
 
     const mine = status.device === me;
-    const where = mine
-        ? 'this computer'
-        : status.device
-          ? `${name(status.device)}'s computer`
-          : '';
+    const who = status.device ? name(status.device) : '';
     // Said while it matters: until the new device is ready.
     let moved = '';
 
@@ -112,8 +108,8 @@ export function aiLine(
                 : `${name(status.before)}'s computer`;
         moved =
             status.why === 'failed'
-                ? `The AI could not load on ${old}. Now ${where} loads it. `
-                : `${old[0].toUpperCase()}${old.slice(1)} is gone. Now ${where} loads the AI. `;
+                ? `It did not work on ${old}. `
+                : `${old[0].toUpperCase()}${old.slice(1)} is gone. `;
     }
 
     switch (status.state) {
@@ -126,13 +122,30 @@ export function aiLine(
         case 'starting':
             return `${moved}The AI is loaded and starts now.`;
         case 'loading': {
+            const loads = `${moved}${mine ? 'Loading' : `${who} is loading`} the AI`;
+
             if (status.percent === null) {
-                return `${moved || (mine ? '' : `On ${where}: `)}${moved || mine ? 'Loading' : 'loading'} the AI…`;
+                return `${loads}…`;
             }
 
             const time = timeWords(status.seconds_left);
 
-            return `${moved}Loading the AI${moved || mine ? '' : ` on ${where}`}: ${status.percent} %${time ? `, ${time}` : ''}`;
+            return `${loads}: ${status.percent} %${time ? `, ${time}` : ''}`;
         }
     }
+}
+
+/** The same for screen readers: a new sentence only at every quarter, or they would read on and on. */
+export function aiSpoken(
+    status: AiStatus | null,
+    me: string,
+    name: (id: string) => string,
+): string {
+    const quarter = Math.floor((status?.percent ?? 0) / 25) * 25;
+
+    return aiLine(
+        status && { ...status, percent: quarter || null, seconds_left: null },
+        me,
+        name,
+    );
 }

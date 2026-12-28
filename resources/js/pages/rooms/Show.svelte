@@ -1,11 +1,11 @@
 <script lang="ts">
     // A room: the matrix in the middle, the players' orbs around it, one panel under it per phase.
-    import { onDestroy, onMount } from 'svelte';
+    import { onDestroy, onMount, untrack } from 'svelte';
     import { availableModels } from '@/services/AiEngine';
     import { api } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
     import AiState from '@/spy/AiState.svelte';
-    import { aiLine } from '@/spy/aiText';
+    import { aiSpoken } from '@/spy/aiText';
     import CardGallery from '@/spy/CardGallery.svelte';
     import type { CardRules } from '@/spy/cards';
     import CardShow from '@/spy/CardShow.svelte';
@@ -208,14 +208,7 @@
             : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`;
     };
     const ai = $derived(aiJob.status);
-    /** For screen readers: how the AI goes without the numbers, or they would read on and on. */
-    const aiSpoken = $derived(
-        aiLine(
-            ai && { ...ai, percent: null, seconds_left: null },
-            me.id,
-            (id) => nameOf(id),
-        ),
-    );
+    const spokenAi = $derived(aiSpoken(ai, me.id, (id) => nameOf(id)));
     const aiShare = $derived(
         ai?.state === 'ready' || ai?.state === 'starting'
             ? 1
@@ -226,10 +219,12 @@
     /** What the start button waits for. */
     const lobbyWait = $derived(
         game.players.length < 2
-            ? 'waiting for a second player: share the code'
+            ? 'waiting for a second player'
             : game.aiReady
               ? ''
-              : 'waiting for the AI',
+              : ai?.state === 'none'
+                ? 'waiting for a computer'
+                : 'waiting for the AI',
     );
     const lobbyLine = $derived.by(() => {
         const away = game.players.filter((p) => p.away);
@@ -242,7 +237,7 @@
         }
 
         if (!me.isHost) {
-            return `${game.players.some((p) => p.isHost) ? hostName : 'The host'} starts.${awayNote}`;
+            return awayNote.trim();
         }
 
         // The words about the AI stand right above: said again only to somebody who pressed start too early.
@@ -252,9 +247,7 @@
               ? 'You can start when a device here has the AI.'
               : 'You can start as soon as the AI is ready.';
 
-        return (
-            (game.aiReady ? 'Start when you like.' : wait) + awayNote
-        ).trim();
+        return ((game.aiReady ? '' : wait) + awayNote).trim();
     });
     const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
     // The answers exactly as the server ordered them (the same on every device, after a reload too). Before the
@@ -632,6 +625,18 @@
     });
 
     // ---------- the matrix follows the game ----------
+    /** The circle of the lobby shows what the start waits for: the AI, then a second player (the code), then nothing. */
+    const lobbyShows = $derived(
+        ai?.state === 'loading' || ai?.state === 'starting'
+            ? 'loading'
+            : ai?.state === 'failed' || ai?.state === 'none'
+              ? ai.state
+              : game.players.length < 2 || !ai
+                ? 'code'
+                : 'eye',
+    );
+    let filled = false;
+    let codeTimer: ReturnType<typeof setTimeout> | undefined;
     const matrixKey = $derived.by(() => {
         if (!joined) {
             return 'scan';
@@ -651,6 +656,10 @@
                     : 'away';
         }
 
+        if (game.phase === 'LOBBY') {
+            return `LOBBY ${lobbyShows}`;
+        }
+
         return game.phase;
     });
     $effect(() => {
@@ -660,6 +669,8 @@
             return;
         }
 
+        clearTimeout(codeTimer);
+
         switch (matrixKey) {
             case 'scan':
                 m.show('scan');
@@ -667,9 +678,38 @@
             case 'full':
                 m.show('text', { text: 'FULL', ring: 1 });
                 break;
-            case 'LOBBY':
-                m.show('text', { text: room.code, ring: 0 });
+            case 'LOBBY loading':
+                m.gaze(null);
+                m.show('fill', { fill: 0, lid: true });
                 break;
+            case 'LOBBY none':
+                m.show('fill', { fill: 0, lid: true });
+                break;
+            case 'LOBBY failed':
+                m.show('text', { text: '!' });
+                break;
+            case 'LOBBY code':
+            case 'LOBBY eye': {
+                const code = () => m.show('text', { text: room.code });
+
+                if (matrixKey === 'LOBBY code' && !filled) {
+                    code();
+                    break;
+                }
+
+                // It has loaded: the eye opens.
+                m.show('eye', { open: 1, wake: filled });
+
+                if (filled) {
+                    m.pulse(0, 0, 0.9);
+                }
+
+                if (matrixKey === 'LOBBY code') {
+                    codeTimer = setTimeout(code, 2600);
+                }
+
+                break;
+            }
             case 'QUESTION':
                 m.show('text', { text: '?', breathe: true });
                 break;
@@ -711,12 +751,24 @@
         }
     });
     $effect(() => {
-        if (matrixKey === 'LOBBY') {
-            matrix?.set({
-                ring:
-                    game.players.length /
-                    Math.max(maxPlayers, game.players.length),
-            });
+        const percent = ai?.state === 'loading' ? ai.percent : null;
+
+        if (matrixKey !== 'LOBBY loading') {
+            filled = false;
+
+            return;
+        }
+
+        filled = true;
+        matrix?.set({
+            fill: aiShare,
+            percent,
+            lid: percent === null,
+        });
+
+        // It comes from the player whose device loads.
+        if (percent !== null && percent % 4 === 0) {
+            untrack(() => matrix?.pulseAngle(angleOf(ai?.device ?? ''), 0.4));
         }
     });
     $effect(() => {
@@ -931,7 +983,7 @@
 
         switch (game.phase) {
             case 'LOBBY':
-                return `Room ${room.code.split('').join(' ')}. ${game.players.length} ${game.players.length === 1 ? 'player' : 'players'}. ${aiSpoken}`;
+                return `Room ${room.code.split('').join(' ')}. ${game.players.length} ${game.players.length === 1 ? 'player' : 'players'}. ${spokenAi}`;
             case 'QUESTION':
                 if (game.settings.ruleset === 'auto') {
                     return 'A random question is coming.';
@@ -969,10 +1021,13 @@
 </script>
 
 {#snippet outOfDate()}
-    {#if game.askReload}<div class="row" role="status">
-            <span class="note">This page is out of date.</span>
-            <button class="pill" type="button" onclick={() => game.reloadPage()}
-                >Reload</button
+    {#if game.askReload}<div class="aistate bad" role="status">
+            <p>There is a newer version of this page.</p>
+            <button
+                class="pill solid"
+                type="button"
+                onclick={() => game.reloadPage()}
+                ><Icon name="retry" />Reload</button
             >
         </div>{/if}
 {/snippet}
@@ -1255,7 +1310,8 @@
                 </p>
             </div>
             <div class="start">
-                <AiState me={me.id} {nameOf} />
+                {@render outOfDate()}
+                <AiState me={me.id} {nameOf} {look} />
                 <div class="row">
                     <button
                         class="circ s"
@@ -1269,48 +1325,39 @@
                             game.aiReady &&
                             game.players.length >= 2 &&
                             !game.starting}
+                        <!-- It says itself what it waits for, and fills with the AI. -->
                         <button
-                            class="circ l solid"
+                            class="pill go solid"
                             class:wait={!ok}
                             type="button"
+                            style:--share="{aiShare * 100}%"
                             aria-disabled={!ok}
                             aria-label={ok
                                 ? 'Start the round'
-                                : `Start the round (${lobbyWait})`}
-                            title="Start the round"
+                                : `Start the round (${lobbyWait || 'starting'})`}
                             onclick={() =>
                                 ok
                                     ? game.startGame()
                                     : (game.reportStartWaiting(),
                                       (startTried = true))}
                         >
-                            <Icon name="play" />
-                            <svg
-                                class="wait"
-                                viewBox="0 0 100 100"
-                                aria-hidden="true"
-                                ><circle
-                                    cx="50"
-                                    cy="50"
-                                    r="49"
-                                    pathLength="100"
-                                    stroke-dasharray="100"
-                                    stroke-dashoffset={100 - aiShare * 100}
-                                /></svg
-                            >
+                            <Icon name={ok ? 'play' : 'wait'} />{ok
+                                ? 'Start'
+                                : lobbyWait
+                                  ? lobbyWait[0].toUpperCase() +
+                                    lobbyWait.slice(1)
+                                  : 'Starting'}
                         </button>
                     {:else}
-                        <span
-                            class="circ l"
-                            role="img"
-                            aria-label="Waiting for the host to start"
-                            title="Waiting for the host"
-                            ><Icon name="wait" /></span
+                        <span class="pill go wait still"
+                            ><Icon name="wait" />{game.players.some(
+                                (p) => p.isHost,
+                            )
+                                ? hostName
+                                : 'The host'} starts</span
                         >
                     {/if}
-                    <span style="width:44px" aria-hidden="true"></span>
                 </div>
-                {@render outOfDate()}
                 {#if game.reloadPlayers.length}<p class="err" role="status">
                         Ask {names(game.reloadPlayers)} to reload the page: {game
                             .reloadPlayers.length === 1
@@ -1606,6 +1653,7 @@
             {#if !game.winners.length && !game.aiReady}<AiState
                     me={me.id}
                     {nameOf}
+                    {look}
                 />{/if}
         {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
             <div class="grp">
@@ -1719,7 +1767,7 @@
             >
         {:else if game.phase === 'ROUND_RESULT'}
             <p class="line">First to {game.target} points wins.</p>
-            {#if !game.aiReady}<AiState me={me.id} {nameOf} />{/if}
+            {#if !game.aiReady}<AiState me={me.id} {nameOf} {look} />{/if}
             {#if me.isHost}
                 <button
                     class="circ l solid"
