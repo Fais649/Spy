@@ -13,8 +13,7 @@
     import {
         game,
         MIN_PLAYERS_ALL,
-        WIN_SCORE,
-        type Answer,
+        TARGETS,
         type Player,
     } from '@/stores/GameStore.svelte';
 
@@ -54,10 +53,11 @@
     const answered = (id: string) => game.hasAnswered(id);
     const isTyping = (id: string) => now - (game.typing[id] ?? 0) < 2200;
     const myAnswer = $derived(
-        game.answers.find((a) => a.authorId === me.id) ??
-            (game.serverAnswered.includes(me.id)
-                ? { id: 0, text: 'Your answer is in.', authorId: me.id }
-                : null),
+        game.myAnswerText
+            ? { text: game.myAnswerText }
+            : game.hasAnswered(me.id)
+              ? { text: 'Your answer is in.' }
+              : null,
     );
     const hostName = $derived(
         game.players.find((p) => p.isHost)?.name ?? 'The host',
@@ -66,9 +66,45 @@
     const result = $derived(game.result);
     const found = $derived((result?.found ?? 0) > 0);
     const maxScore = $derived(Math.max(0, ...game.players.map((p) => p.score)));
-    const winner = $derived(
-        [...game.players].sort((a, b) => b.score - a.score)[0] ?? null,
+    /** The server names the winners; a shared win (same total at the target) has several. */
+    const winnerIds = $derived(
+        game.winners.length
+            ? game.winners
+            : [...game.players].sort((a, b) => b.score - a.score)[0]
+              ? [[...game.players].sort((a, b) => b.score - a.score)[0].id]
+              : [],
     );
+    const winner = $derived(
+        winnerIds.length === 1
+            ? (game.players.find((p) => p.id === winnerIds[0]) ?? null)
+            : null,
+    );
+    const winnersLine = $derived.by(() => {
+        const ids = winnerIds;
+        if (ids.length === 0) return '';
+        const youWin = ids.includes(me.id);
+        const others = ids.filter((id) => id !== me.id).map((id) => nameOf(id));
+        const list = youWin ? ['You', ...others] : others;
+        const text =
+            list.length <= 1
+                ? (list[0] ?? '')
+                : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+        if (ids.length === 1) return `${text} ${youWin ? 'win' : 'wins'}.`;
+        const pts =
+            game.result?.totals?.[ids[0]] ??
+            game.players.find((p) => p.id === ids[0])?.score ??
+            game.target;
+        return `${text} win together, ${pts} points each.`;
+    });
+    const modeNote = $derived.by(() => {
+        if (game.settings.ruleset === 'all' && !canAll)
+            return 'Everyone guesses needs 3 players.';
+        if (game.settings.ruleset === 'all')
+            return "Everyone picks the AI's answer.";
+        if (game.settings.ruleset === 'auto')
+            return "Nobody asks: a random question each round. Everyone answers and picks the AI's answer.";
+        return "The asker picks the AI's answer.";
+    });
     let startTried = $state(false);
     let tapHint = $state('');
     let tapHintTimer: ReturnType<typeof setTimeout> | undefined;
@@ -120,30 +156,85 @@
         game.players.filter((p) => p.modelReady || p.modelFailed).length,
     );
     const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
-    const ordered = $derived.by(() => {
-        // The order this phone shows the answers in, with the server's authors once the round is closed.
-        const list = game.shuffledAnswers.length
-            ? game.shuffledAnswers
-            : game.answers;
-        if (!result) return list.map((a) => ({ ...a }));
-        const byId = new Map(result.answers.map((a) => [a.id, a]));
-        const known = list
-            .filter((a) => byId.has(a.id))
-            .map((a) => ({
-                id: a.id,
-                text: byId.get(a.id)!.text,
-                authorId: byId.get(a.id)!.author_id,
+    // The answers exactly as the server ordered them (the same on every device, after a reload too). Before the
+    // result only my own is marked; with the result each has its author. Ids here are slots in that order.
+    type Shown = {
+        id: number;
+        text: string;
+        mine: boolean;
+        authorId: string;
+        answerId?: number;
+    };
+    const ordered = $derived.by((): Shown[] => {
+        if (!result)
+            return game.answers.map((a) => ({
+                ...a,
+                authorId: a.mine ? me.id : '',
             }));
-        const rest = result.answers
-            .filter((a) => !list.some((x) => x.id === a.id))
-            .map((a) => ({ id: a.id, text: a.text, authorId: a.author_id }));
-        return [...known, ...rest];
+        return result.answers.map((a, i) => ({
+            id: a.slot ?? i,
+            text: a.text,
+            mine: a.author_id === me.id,
+            authorId: a.author_id,
+            answerId: a.id,
+        }));
     });
     const askerGuess = $derived(
         result?.guesses.find((g) => g.voter_id === game.askerId)?.answer_id ??
             null,
     );
+
+    /**
+     * The reveal: every voter's orb gathers in the middle of the list, then flies to the right side of the answer
+     * that voter picked. Only when the result came in live (not after a reload or a late join: those show the end
+     * state at once), never with reduced motion. The end state is the plain layout.
+     */
+    function flyVotes(node: HTMLElement, live: boolean) {
+        if (!live || matchMedia('(prefers-reduced-motion: reduce)').matches)
+            return;
+        requestAnimationFrame(() => {
+            const box = node.getBoundingClientRect();
+            const orbs = [
+                ...node.querySelectorAll<HTMLElement>('.votes .vote'),
+            ].sort((a, b) => Number(a.dataset.n) - Number(b.dataset.n));
+            const n = orbs.length;
+            const gather = 350,
+                step = 170,
+                flight = 750;
+            const total = gather + Math.max(0, n - 1) * step + flight + 250;
+            orbs.forEach((el, i) => {
+                const r = el.getBoundingClientRect();
+                const spread = Math.min(26, (box.width - 40) / Math.max(n, 1));
+                const cx =
+                    box.left + box.width / 2 + (i - (n - 1) / 2) * spread;
+                const cy = box.top + box.height / 2;
+                const dx = cx - (r.left + r.width / 2),
+                    dy = cy - (r.top + r.height / 2);
+                const start = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(1.6)`;
+                const leave = (gather + 250 + i * step) / total;
+                el.animate(
+                    [
+                        { transform: start, opacity: 0, offset: 0 },
+                        {
+                            transform: start,
+                            opacity: 1,
+                            offset: gather / total,
+                        },
+                        { transform: start, opacity: 1, offset: leave },
+                        {
+                            transform: 'translate(0, 0) scale(1)',
+                            opacity: 1,
+                            offset: Math.min(1, leave + flight / total),
+                        },
+                        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+                    ],
+                    { duration: total, easing: 'linear', fill: 'both' },
+                );
+            });
+        });
+    }
     const scorerOne = $derived.by(() => {
+        // One guesses only: who scores from the asker's pick.
         if (!result || result.ruleset !== 'one' || askerGuess === null)
             return null;
         const a = result.answers.find((x) => x.id === askerGuess);
@@ -191,6 +282,8 @@
                 return p.id === game.askerId && isTyping(p.id)
                     ? 'typing'
                     : 'idle';
+            case 'REVEAL':
+                return 'idle';
             case 'ANSWERING':
                 if (answered(p.id)) return 'done';
                 return isTyping(p.id) ? 'typing' : 'idle';
@@ -240,13 +333,14 @@
                 score = showScores ? String(p.score) : pts ? `+${pts}` : '';
             if (game.phase === 'GAME_OVER')
                 score = p.id === winner?.id ? '' : String(p.score);
+            const wins = game.phase === 'GAME_OVER' && winnerIds.includes(p.id);
             const st = orbState(p);
             list[i] = {
                 key: p.id,
                 name: p.name,
                 colors: l.colors,
                 seed: l.seed,
-                state: st,
+                state: wins && !winner ? 'chosen' : st,
                 progress:
                     game.phase === 'LOBBY' && !p.modelReady && !p.modelFailed
                         ? p.id === me.id
@@ -335,7 +429,7 @@
                 m.gaze(null);
                 m.show('text', {
                     text: String(maxScore),
-                    ring: maxScore / WIN_SCORE,
+                    ring: maxScore / game.target,
                 });
                 break;
             case 'GAME_OVER':
@@ -451,6 +545,8 @@
             case 'LOBBY':
                 return `Room ${room.code.split('').join(' ')}. ${readyCount} of ${game.players.length} ready.`;
             case 'QUESTION':
+                if (game.settings.ruleset === 'auto')
+                    return 'A random question is coming.';
                 return game.isAsker
                     ? 'You ask. Write a question of 5 to 10 words.'
                     : `${asker?.name ?? 'Someone'} asks a question.`;
@@ -463,11 +559,13 @@
             case 'GUESSING':
                 return game.iGuess
                     ? 'Which answer is the AI? Pick one, then press the eye.'
-                    : `${asker?.name ?? 'The asker'} is choosing.`;
+                    : game.noAsker
+                      ? 'The others are choosing. You play from the next round.'
+                      : `${asker?.name ?? 'The asker'} is choosing.`;
             case 'ROUND_RESULT':
                 return found ? 'Found.' : 'Got away.';
             case 'GAME_OVER':
-                return `${winner?.name ?? ''} wins.`;
+                return winnersLine;
         }
         return '';
     });
@@ -476,7 +574,7 @@
 {#snippet answerPills(interactive: boolean)}
     <ul class="answers">
         {#each ordered as a, i (a.id)}
-            {@const own = a.authorId === me.id}
+            {@const own = a.mine}
             <li style="display:contents">
                 {#if interactive}
                     <button
@@ -630,13 +728,45 @@
                                   : game.setRuleset('all')}
                         ><Icon name="eyes" /></button
                     >
+                    <button
+                        type="button"
+                        aria-pressed={game.settings.ruleset === 'auto'}
+                        aria-label="Nobody asks: a random question each round, everyone answers and picks the AI's answer"
+                        title="Nobody asks"
+                        class:off={!me.isHost}
+                        aria-disabled={!me.isHost}
+                        onclick={() =>
+                            me.isHost
+                                ? game.setRuleset('auto')
+                                : flashHint(`${hostName} picks who guesses.`)}
+                        ><Icon name="draw" /></button
+                    >
+                </div>
+                <div
+                    class="seg target"
+                    role="group"
+                    aria-label="Points to win, chosen by the host"
+                    aria-disabled={!me.isHost}
+                >
+                    {#each TARGETS as t (t)}
+                        <button
+                            type="button"
+                            aria-pressed={game.settings.target === t}
+                            aria-label="First to {t} points wins"
+                            title="First to {t} points"
+                            class:off={!me.isHost}
+                            aria-disabled={!me.isHost}
+                            onclick={() =>
+                                me.isHost
+                                    ? game.setTarget(t)
+                                    : flashHint(
+                                          `${hostName} picks the points to win.`,
+                                      )}>{t}</button
+                        >
+                    {/each}
                 </div>
                 <p class="note">
-                    {#if game.settings.ruleset === 'all' && !canAll}Everyone
-                        guesses needs 3 players.
-                    {:else if game.settings.ruleset === 'all'}Everyone picks the
-                        AI's answer.
-                    {:else}The asker picks the AI's answer.{/if}
+                    {modeNote} First to {game.settings.target} points wins.
                 </p>
             </div>
             {#if game.modelError}<p class="err" role="alert">
@@ -667,7 +797,9 @@
                 >
                 {#if me.isHost}
                     {@const ok =
-                        game.someoneHasModel && game.players.length >= 2}
+                        game.someoneHasModel &&
+                        game.players.length >= 2 &&
+                        !game.starting}
                     <button
                         class="circ l solid"
                         class:wait={!ok}
@@ -733,6 +865,18 @@
             >
                 {lobbyLine}
             </p>
+        {:else if game.phase === 'QUESTION' && game.settings.ruleset === 'auto'}
+            <p class="line">A random question is coming.</p>
+            {#if me.isHost && game.error}
+                <button
+                    class="circ l solid"
+                    type="button"
+                    aria-label="Draw the question again"
+                    title="Try again"
+                    onclick={() => game.openDrawnRound()}
+                    ><Icon name="retry" /></button
+                >
+            {/if}
         {:else if game.phase === 'QUESTION'}
             {#if game.isAsker}
                 <p class="line">Ask the room.</p>
@@ -750,25 +894,22 @@
                     Two players: only the asker guesses this round.
                 </p>{/if}
         {:else if game.phase === 'ANSWERING'}
+            {@const answerers =
+                game.noAsker && game.voters.length
+                    ? game.voters
+                    : others.map((p) => p.id)}
             <p class="q">{game.currentQuestion}</p>
             {#if game.isAsker}
                 <p class="line">Everyone answers. So does the AI.</p>
-                {@render countDots(
-                    others.map((p) => p.id),
-                    [
-                        ...game.answers.map((a) => a.authorId),
-                        ...game.serverAnswered,
-                    ],
-                )}
+                {@render countDots(answerers, game.answeredIds)}
+            {:else if game.sittingOut}
+                <p class="line">
+                    You joined during this round: you play from the next one.
+                </p>
+                {@render countDots(answerers, game.answeredIds)}
             {:else if myAnswer}
                 <p class="quote">{myAnswer.text}</p>
-                {@render countDots(
-                    others.map((p) => p.id),
-                    [
-                        ...game.answers.map((a) => a.authorId),
-                        ...game.serverAnswered,
-                    ],
-                )}
+                {@render countDots(answerers, game.answeredIds)}
             {:else}
                 <WordEntry
                     placeholder="Your answer, 5 to 10 words"
@@ -783,6 +924,9 @@
                 </p>{/if}
         {:else if game.phase === 'REVEAL'}
             <p class="line">One of these is the AI.</p>
+            {#if game.currentQuestion && game.noAsker}<p class="note">
+                    {game.currentQuestion}
+                </p>{/if}
             {@render answerPills(false)}
         {:else if game.phase === 'GUESSING'}
             {#if game.iGuess}
@@ -808,21 +952,25 @@
                                   )}><Icon name="eye" /></button
                     >
                 {/if}
-                {#if game.roundRuleset === 'all'}{@render countDots(
+                {#if game.roundRuleset !== 'one'}{@render countDots(
                         game.voters.length
                             ? game.voters
                             : game.players.map((p) => p.id),
                         game.voted,
                     )}{/if}
             {:else}
-                <p class="line">{asker?.name ?? 'The asker'} is choosing.</p>
+                <p class="line">
+                    {game.noAsker
+                        ? 'The others are choosing. You play from the next round.'
+                        : `${asker?.name ?? 'The asker'} is choosing.`}
+                </p>
                 {@render answerPills(false)}
             {/if}
         {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
             <div class="grp">
                 <h2>{found ? 'Found.' : 'Got away.'}</h2>
                 <p class="line">
-                    {#if result.ruleset === 'all'}
+                    {#if result.ruleset !== 'one'}
                         {result.found} of {result.voters.length} found the AI.
                     {:else if askerGuess === null}
                         No guess this round.
@@ -840,17 +988,18 @@
                     {/if}
                 </p>
             </div>
-            <ul class="answers">
+            <ul class="answers reveal" use:flyVotes={game.resultLive}>
                 {#each ordered as a (a.id)}
                     {@const isAi = a.authorId === 'AI'}
                     {@const picked =
-                        result.ruleset === 'one' && a.id === askerGuess}
-                    {@const voters =
-                        result.ruleset === 'all'
-                            ? result.guesses
-                                  .filter((g) => g.answer_id === a.id)
-                                  .map((g) => g.voter_id)
-                            : []}
+                        result.ruleset === 'one' && a.answerId === askerGuess}
+                    {@const voters = result.guesses
+                        .map((g, n) => ({ ...g, n }))
+                        .filter((g) =>
+                            g.slot !== null && g.slot !== undefined
+                                ? g.slot === a.id
+                                : g.answer_id === a.answerId,
+                        )}
                     {@const author =
                         game.players.find((p) => p.id === a.authorId) ??
                         game.departed.find((p) => p.id === a.authorId)}
@@ -858,27 +1007,33 @@
                         class="ans"
                         class:ai={isAi}
                         class:picked
-                        style="animation:none"
+                        style="animation:none;--votes:{Math.min(
+                            voters.length,
+                            4,
+                        )}"
+                        data-author={isAi ? 'ai' : 'player'}
                     >
                         <span class="who">
-                            {#if isAi}<Orb ai dark label="the AI" />{:else}<Orb
+                            {#if isAi}<Orb ai label="the AI" />{:else}<Orb
                                     colors={look(a.authorId).colors}
                                     seed={look(a.authorId).seed}
                                     label={author?.name ?? 'a player who left'}
                                 />{/if}
                         </span>
                         <span>{a.text}</span>
-                        {#if picked && !isAi}<span
-                                class="plus"
-                                aria-label="plus one">+1</span
-                            >{/if}
                         {#if voters.length}
                             <span class="votes">
-                                {#each voters as v (v)}<Orb
-                                        colors={look(v).colors}
-                                        seed={look(v).seed}
-                                        label="{nameOf(v)} picked this"
-                                    />{/each}
+                                {#each voters as v (v.voter_id)}<span
+                                        class="vote"
+                                        data-n={v.n}
+                                        ><Orb
+                                            colors={look(v.voter_id).colors}
+                                            seed={look(v.voter_id).seed}
+                                            label="{nameOf(
+                                                v.voter_id,
+                                            )} picked this"
+                                        /></span
+                                    >{/each}
                             </span>
                         {/if}
                     </li>
@@ -893,7 +1048,7 @@
                 ><Icon name="arrow" /></button
             >
         {:else if game.phase === 'ROUND_RESULT'}
-            <p class="line">First to {WIN_SCORE} wins.</p>
+            <p class="line">First to {game.target} points wins.</p>
             {#if me.isHost}
                 <button
                     class="circ l solid"
@@ -918,11 +1073,7 @@
                 >
             {/if}
         {:else if game.phase === 'GAME_OVER'}
-            <h2>
-                {winner?.id === me.id
-                    ? 'You win.'
-                    : `${winner?.name ?? ''} wins.`}
-            </h2>
+            <h2>{winnersLine}</h2>
             <div class="row">
                 <button
                     class="circ s"

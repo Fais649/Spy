@@ -29,7 +29,7 @@ export interface Player {
     modelReady: boolean;
     /** The model could not load on this device: plays as a human, never writes the AI's answer. */
     modelFailed?: boolean;
-    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model). Older pages send nothing here. */
+    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks). */
     ver?: number;
     /** What the device can do with the model (pages from version 2 on). */
     cap?: AiCapability;
@@ -39,15 +39,23 @@ export interface Player {
     away?: boolean;
 }
 
-export const PAGE_VERSION = 2;
+export const PAGE_VERSION = 3;
 
+/** An answer as shown from the reveal on: its slot in the server's order (the same on every device), never its author. */
 export interface Answer {
     id: number;
     text: string;
-    authorId: string;
+    mine: boolean;
 }
 
-export type Ruleset = 'one' | 'all';
+/** 'one': the asker guesses; 'all': the asker asks, everyone guesses; 'auto': nobody asks (drawn question), everyone answers and guesses. */
+export type Ruleset = 'one' | 'all' | 'auto';
+export interface Settings {
+    model: string;
+    ruleset: Ruleset;
+    /** Points to win, for all rulesets. */
+    target: number;
+}
 export type GamePhase =
     | 'LOBBY'
     | 'QUESTION'
@@ -70,7 +78,9 @@ export type GameEvent = {
 };
 
 export const ANSWER_SECONDS = 60;
-export const WIN_SCORE = 5;
+/** Points to win the host can pick (the server accepts the same); 5 is the default, as before. */
+export const TARGETS = [3, 5, 7, 10, 15];
+export const DEFAULT_TARGET = 5;
 export const MIN_PLAYERS_ALL = 3;
 const PHASE_RANK: Record<GamePhase, number> = {
     LOBBY: 0,
@@ -93,15 +103,20 @@ export class GameEngine {
     currentQuestion = $state<string | null>(null);
     roundTimer = $state<number>(ANSWER_SECONDS);
     roundNumber = $state<number>(0);
+    /** The answers in the server's order, from the reveal on (empty before: nobody sees the others' answers early). */
     answers = $state<Answer[]>([]);
-    shuffledAnswers = $state<Answer[]>([]);
-    /** Who has answered this round according to the server (author ids, 'AI' included). */
-    serverAnswered = $state<string[]>([]);
+    /** Who has answered this round (author ids, 'AI' included): from the devices' messages and from the server. */
+    answeredIds = $state<string[]>([]);
+    /** The text of my own answer this round. */
+    myAnswerText = $state<string | null>(null);
+    /** The winners the server named with the last result (more than one on a shared win). */
+    winners = $state<string[]>([]);
 
     /** Chosen by the host for the whole room. */
-    settings = $state<{ model: string; ruleset: Ruleset }>({
+    settings = $state<Settings>({
         model: ai.currentModelId,
         ruleset: 'one',
+        target: DEFAULT_TARGET,
     });
     /** Player id → palette index, given out by the host so no two orbs look alike. */
     palettes = $state<Record<string, number>>({});
@@ -114,6 +129,8 @@ export class GameEngine {
     voters = $state<string[]>([]);
     myGuess = $state<number | null>(null);
     result = $state<RoundResult | null>(null);
+    /** The result came in while this device watched the vote (not after a reload or a late join): the reveal may animate. */
+    resultLive = $state(false);
     voteSecondsLeft = $state<number | null>(null);
     voteSecondsTotal = $state<number>(45);
     typing = $state<Record<string, number>>({});
@@ -204,19 +221,33 @@ export class GameEngine {
     get reloadPlayers(): Player[] {
         return this.players.filter(
             (p) =>
-                p.id !== this.localPlayer.id &&
-                p.ver === undefined &&
-                (this.oldPages.includes(p.id) ||
-                    this.now - (this.seenAt[p.id] ?? this.now) > OLD_PAGE_MS),
+                (p.id !== this.localPlayer.id &&
+                    p.ver === undefined &&
+                    (this.oldPages.includes(p.id) ||
+                        this.now - (this.seenAt[p.id] ?? this.now) >
+                            OLD_PAGE_MS)) ||
+                (p.ver !== undefined && p.ver < PAGE_VERSION),
         );
     }
     get isAsker() {
         return this.localPlayer.id === this.askerId;
     }
+    /** Nobody asks this round: everyone answers and guesses. */
+    get noAsker() {
+        return this.roundRuleset === 'auto';
+    }
+    /** Joined (or came back) after a Nobody-asks round opened: plays from the next round. */
+    get sittingOut() {
+        return (
+            this.noAsker &&
+            this.voters.length > 0 &&
+            !this.voters.includes(this.localPlayer.id)
+        );
+    }
     /** Whether I pick an answer this round. */
     get iGuess() {
         // A player who dropped out of an Everyone-guesses vote and came back is no longer counted.
-        if (this.roundRuleset === 'all')
+        if (this.roundRuleset === 'all' || this.roundRuleset === 'auto')
             return (
                 this.voters.length === 0 ||
                 this.voters.includes(this.localPlayer.id)
@@ -224,10 +255,12 @@ export class GameEngine {
         return this.isAsker;
     }
     hasAnswered(id: string) {
-        return (
-            this.answers.some((a) => a.authorId === id) ||
-            this.serverAnswered.includes(id)
-        );
+        return this.answeredIds.includes(id);
+    }
+    private markAnswered(id: string) {
+        if (!this.answeredIds.includes(id))
+            this.answeredIds = [...this.answeredIds, id];
+        this.checkAnswerCompletion();
     }
 
     initRoom(
@@ -402,10 +435,17 @@ export class GameEngine {
             if (!this.loadRequested) this.startModelLoad();
         }, 4000);
     }
-    private applySettings(s: { model: string; ruleset: Ruleset }) {
+    private applySettings(s: Partial<Settings> & { model: string }) {
         this.settingsHeard = true;
         const modelChanged = s.model !== this.settings.model;
-        this.settings = { ...s };
+        this.settings = {
+            model: s.model,
+            ruleset: s.ruleset ?? this.settings.ruleset,
+            // Pages from before 2026-12-28 send no target: the default.
+            target: TARGETS.includes(s.target ?? 0)
+                ? (s.target as number)
+                : DEFAULT_TARGET,
+        };
         if (!availableModels.some((m) => m.id === s.model)) return;
         if (modelChanged || !this.loadRequested) {
             if (
@@ -428,6 +468,16 @@ export class GameEngine {
     setRuleset(r: Ruleset) {
         if (!this.localPlayer.isHost || this.gameRunning) return;
         this.settings = { ...this.settings, ruleset: r };
+        rtc.broadcast('SETTINGS', this.settings);
+    }
+    setTarget(t: number) {
+        if (
+            !this.localPlayer.isHost ||
+            this.gameRunning ||
+            !TARGETS.includes(t)
+        )
+            return;
+        this.settings = { ...this.settings, target: t };
         rtc.broadcast('SETTINGS', this.settings);
     }
 
@@ -537,6 +587,25 @@ export class GameEngine {
             this.localPlayer.isHost
         )
             this.nextRoundNow();
+        // Nobody asks and the host left before the round opened: the new host opens it (after a look at the
+        // server, in case the old host's round is already there).
+        if (
+            this.phase === 'QUESTION' &&
+            this.settings.ruleset === 'auto' &&
+            leaving.isHost &&
+            this.localPlayer.isHost
+        ) {
+            this.lastSync = 0;
+            this.syncFromServer();
+            setTimeout(() => {
+                if (
+                    this.phase === 'QUESTION' &&
+                    this.roundId === null &&
+                    this.localPlayer.isHost
+                )
+                    this.openDrawnRound();
+            }, 3000);
+        }
     }
 
     // ---------- rounds ----------
@@ -577,8 +646,8 @@ export class GameEngine {
 
     private resetRound() {
         this.answers = [];
-        this.shuffledAnswers = [];
-        this.serverAnswered = [];
+        this.answeredIds = [];
+        this.myAnswerText = null;
         this.currentQuestion = null;
         this.roundId = null;
         this.fellBack = false;
@@ -586,6 +655,7 @@ export class GameEngine {
         this.voters = [];
         this.myGuess = null;
         this.result = null;
+        this.resultLive = false;
         this.voteSecondsLeft = null;
         this.typing = {};
         this.departed = [];
@@ -597,15 +667,31 @@ export class GameEngine {
         this.revealTimer = null;
     }
 
-    startGame() {
-        if (!this.localPlayer.isHost) return;
+    starting = $state(false);
+    /** Host: a new game on the server (its rounds add up to the points to win), then the first round. */
+    async startGame() {
+        if (!this.localPlayer.isHost || this.starting) return;
+        this.starting = true;
+        this.error = null;
+        try {
+            await api.newGame(this.roomCode, this.settings.target);
+        } catch (e) {
+            console.error(e);
+            this.error = 'The game could not start. Try again.';
+            return;
+        } finally {
+            this.starting = false;
+        }
+        this.winners = [];
         this.nextRoundNow();
     }
-    /** Host: the next round, with the asker chosen here and sent along, so every device agrees. */
+    /** Host: the next round, with the asker chosen here and sent along, so every device agrees. Nobody asks: no asker. */
     private nextRoundNow() {
-        const askerId = this.pickAsker();
+        const auto = this.settings.ruleset === 'auto';
+        const askerId = auto ? null : this.pickAsker();
         this.startNewRound(this.roundNumber + 1, askerId);
         rtc.broadcast('NEXT_ROUND', { roundNumber: this.roundNumber, askerId });
+        if (auto) this.openDrawnRound();
     }
 
     startNewRound(roundNumber: number, askerId: string | null) {
@@ -616,49 +702,68 @@ export class GameEngine {
         this.phase = 'QUESTION';
     }
 
+    /** Host, Nobody asks: the server draws the question and opens the round. */
+    async openDrawnRound() {
+        if (!this.localPlayer.isHost || this.phase !== 'QUESTION') return;
+        await this.openRound(null);
+    }
+
     async submitQuestion(text: string) {
         if (!text.trim() || !this.isAsker || this.phase !== 'QUESTION') return;
+        await this.openRound(text);
+    }
+
+    /** Opens a round on the server (with my question, or with a drawn one) and tells the other devices. */
+    private async openRound(text: string | null) {
         this.error = null;
+        let question = text ?? '';
         try {
             const r = await api.createRound(
                 this.roomCode,
                 text,
-                this.settings.ruleset,
+                text === null ? 'auto' : this.settings.ruleset,
                 this.players.map((p) => p.id),
             );
+            if (this.phase !== 'QUESTION') return;
             this.roundId = r.round_id;
             this.roundRuleset = r.ruleset;
             this.fellBack = r.fell_back;
+            this.voters = r.voters ?? [];
+            question = r.question ?? question;
         } catch (e) {
             this.error = 'The round could not start. Try again.';
             console.error(e);
             return;
         }
-        this.currentQuestion = text;
+        this.currentQuestion = question;
         this.answers = [];
+        this.askerId = text === null ? null : this.localPlayer.id;
         this.roundPlayers = this.players.map((p) => p.id);
         this.phase = 'ANSWERING';
         this.startWithEndTime(Date.now() + ANSWER_SECONDS * 1000);
         rtc.broadcast('PREPARE_QUESTION', {
-            question: text,
+            question,
             roundId: this.roundId,
             ruleset: this.roundRuleset,
             fellBack: this.fellBack,
             roundNumber: this.roundNumber,
+            askerId: this.askerId,
+            voters: this.voters,
         });
         this.emit({ type: 'question', playerId: this.localPlayer.id });
-        this.generateAiAnswer(text);
+        this.generateAiAnswer(question);
     }
 
     /** Enter an open round (from the asker's message or from the server). */
     private enterRound(r: {
         roundId: number;
         question: string;
-        askerId: string;
+        askerId: string | null;
         ruleset: Ruleset;
         fellBack: boolean;
         secondsLeft: number;
         roundNumber?: number;
+        voters?: string[];
     }) {
         this.resetRound();
         if (r.roundNumber) this.roundNumber = r.roundNumber;
@@ -668,10 +773,11 @@ export class GameEngine {
         this.roundRuleset = r.ruleset;
         this.fellBack = r.fellBack;
         this.askerId = r.askerId;
+        this.voters = r.voters ?? [];
         this.roundPlayers = this.players.map((p) => p.id);
         this.phase = 'ANSWERING';
         this.startWithEndTime(Date.now() + r.secondsLeft * 1000);
-        this.emit({ type: 'question', playerId: r.askerId });
+        this.emit({ type: 'question', playerId: r.askerId ?? undefined });
         this.generateAiAnswer(r.question);
     }
 
@@ -695,10 +801,11 @@ export class GameEngine {
             text = 'honestly no idea';
         }
         try {
-            const { answer_id } = await api.answer(round, text, true);
+            await api.answer(round, text, true);
             if (round !== this.roundId) return;
-            this.pushAnswer({ id: answer_id, text, authorId: 'AI' });
-            rtc.broadcast('AI_ANSWER', { id: answer_id, text });
+            // Only that the AI has answered travels: its text and place come from the server at the reveal.
+            rtc.broadcast('AI_ANSWER', { roundId: round });
+            this.markAnswered('AI');
         } catch (e) {
             console.error('[GameStore] AI answer refused', e);
         }
@@ -708,14 +815,13 @@ export class GameEngine {
         if (!text.trim() || this.roundId === null) return;
         this.error = null;
         try {
-            const { answer_id } = await api.answer(this.roundId, text);
-            this.pushAnswer({
-                id: answer_id,
-                text,
-                authorId: this.localPlayer.id,
-            });
-            rtc.broadcast('SUBMIT_ANSWER', { id: answer_id, text });
+            const round = this.roundId;
+            await api.answer(round, text);
+            this.myAnswerText = text.trim();
+            // Only that I answered travels, never the text: nobody can match answers to players before the result.
+            rtc.broadcast('SUBMIT_ANSWER', { roundId: round });
             this.emit({ type: 'answered', playerId: this.localPlayer.id });
+            this.markAnswered(this.localPlayer.id);
         } catch (e) {
             if (
                 e instanceof ApiError &&
@@ -728,22 +834,11 @@ export class GameEngine {
             this.error =
                 e instanceof ApiError && e.status === 409
                     ? 'Too late: the answers are closed.'
-                    : 'Your answer did not arrive. Try again.';
+                    : e instanceof ApiError && e.status === 403
+                      ? 'You joined during this round: you play from the next one.'
+                      : 'Your answer did not arrive. Try again.';
             this.syncFromServer();
         }
-    }
-
-    private pushAnswer(a: Answer) {
-        const same = this.answers.find((x) => x.id === a.id);
-        if (same) {
-            // Known from the server without its author: now the author is known too.
-            if (!same.authorId) same.authorId = a.authorId;
-            return this.checkAnswerCompletion();
-        }
-        if (a.authorId && this.answers.some((x) => x.authorId === a.authorId))
-            return;
-        this.answers.push(a);
-        this.checkAnswerCompletion();
     }
 
     sendTyping() {
@@ -789,31 +884,40 @@ export class GameEngine {
 
     private checkAnswerCompletion() {
         if (this.phase !== 'ANSWERING') return;
+        // Nobody asks: the server's players of the round answer (a late joiner sits this round out).
+        const pool =
+            this.noAsker && this.voters.length
+                ? this.voters
+                : this.roundPlayers;
         const humans = this.players.filter(
             (p) =>
                 p.id !== this.askerId &&
                 !p.away &&
-                (this.roundPlayers.length === 0 ||
-                    this.roundPlayers.includes(p.id)),
+                (pool.length === 0 || pool.includes(p.id)),
         );
         const done = humans.every((p) => this.hasAnswered(p.id));
         const aiDone = this.hasAnswered('AI') || !this.getAiGeneratorId();
         if (humans.length > 0 && done && aiDone) this.endAnsweringPhase();
     }
 
-    private shuffle(list: Answer[]) {
-        return [...list].sort(() => Math.random() - 0.5);
-    }
-
+    /**
+     * The answers close. The server fixes their order once (a fair shuffle) and every device shows that list:
+     * no device sorts or shuffles on its own.
+     */
     private toReveal() {
         if (this.phase !== 'ANSWERING') return;
         this.stopTimer();
-        this.shuffledAnswers = this.shuffle(this.answers);
         this.phase = 'REVEAL';
         if (this.revealTimer) clearTimeout(this.revealTimer);
         this.revealTimer = setTimeout(() => this.beginGuessing(), 5000);
-        // The full list of answers, with texts, comes from the server.
-        this.syncFromServer();
+        const round = this.roundId;
+        if (round === null) return;
+        api.reveal(round)
+            .then((s) => this.applyState(s))
+            .catch(() => {
+                this.lastSync = 0;
+                this.syncFromServer();
+            });
     }
 
     private endAnsweringPhase() {
@@ -828,14 +932,11 @@ export class GameEngine {
             this.roundId === null
         )
             return;
-        if (this.phase === 'ANSWERING') {
-            this.stopTimer();
-            this.shuffledAnswers = this.shuffle(this.answers);
-        }
+        if (this.phase === 'ANSWERING') this.stopTimer();
         if (this.revealTimer) clearTimeout(this.revealTimer);
         this.revealTimer = null;
         this.phase = 'GUESSING';
-        this.voteSecondsTotal = this.roundRuleset === 'all' ? 45 : 600;
+        this.voteSecondsTotal = this.roundRuleset === 'one' ? 600 : 45;
         try {
             this.applyState(await api.voting(this.roundId));
         } catch (e) {
@@ -867,10 +968,30 @@ export class GameEngine {
         if (s.round_id !== this.roundId) return;
         this.voted = Array.from(new Set([...this.voted, ...s.voted]));
         this.voters = s.voters;
+        this.takeAnswers(s);
         if (this.myGuess === null && s.voted.includes(this.localPlayer.id))
             this.myGuess = -1; // voted before a reload; the pick stays secret
-        if (s.seconds_left !== null && s.seconds_left !== undefined)
+        if (
+            this.phase === 'GUESSING' &&
+            s.seconds_left !== null &&
+            s.seconds_left !== undefined
+        )
             this.voteSecondsLeft = s.seconds_left;
+    }
+
+    /** The server's view of the answers: who has answered, my own text, and from the reveal on the list in its order. */
+    private takeAnswers(p: RoundProgress) {
+        if (p.answered)
+            this.answeredIds = Array.from(
+                new Set([...this.answeredIds, ...p.answered]),
+            );
+        if (p.mine_text) this.myAnswerText = p.mine_text;
+        if (p.locked && p.answers)
+            this.answers = p.answers.map((a) => ({
+                id: a.slot,
+                text: a.text,
+                mine: a.slot === p.mine,
+            }));
     }
 
     /** Joined a room with others in it: ask the server at once, and stop waiting for the host after 4 s. */
@@ -920,22 +1041,14 @@ export class GameEngine {
                 ruleset: p.ruleset,
                 fellBack: p.fell_back,
                 secondsLeft: p.answer_seconds_left,
+                voters: p.voters,
             });
             this.catchingUp = false;
         }
         if (p.round_id !== this.roundId) return;
-        this.serverAnswered = p.answered;
-        for (const a of p.answers) {
-            const mine = a.id === p.mine;
-            const known = this.answers.find((x) => x.id === a.id);
-            if (!known)
-                this.answers.push({
-                    id: a.id,
-                    text: a.text,
-                    authorId: mine ? this.localPlayer.id : '',
-                });
-            else if (mine) known.authorId = this.localPlayer.id;
-        }
+        this.voters = p.voters;
+        this.takeAnswers(p);
+        this.checkAnswerCompletion();
         // The device that writes the AI's answer changed (reload, screen lock): write it if it is missing.
         if (
             this.phase === 'ANSWERING' &&
@@ -954,16 +1067,12 @@ export class GameEngine {
                     Date.now() + p.answer_seconds_left * 1000,
                 );
             if (p.voting) this.beginGuessing();
+            // Another device closed the answers (its message got lost): reveal here too.
+            else if (p.locked) this.toReveal();
             else this.checkAnswerCompletion();
         } else if (this.phase === 'REVEAL') {
             if (p.voting) this.beginGuessing();
-            for (const a of this.answers)
-                if (!this.shuffledAnswers.some((x) => x.id === a.id))
-                    this.shuffledAnswers.push(a);
         } else if (this.phase === 'GUESSING') {
-            for (const a of this.answers)
-                if (!this.shuffledAnswers.some((x) => x.id === a.id))
-                    this.shuffledAnswers.push(a);
             this.applyState(p);
         }
     }
@@ -974,17 +1083,18 @@ export class GameEngine {
             this.phase === 'GUESSING' &&
             this.iGuess &&
             this.myGuess === null &&
-            a.authorId !== this.localPlayer.id
+            !a.mine
         );
     }
 
-    async guess(answerId: number) {
-        const a = this.shuffledAnswers.find((x) => x.id === answerId);
+    /** Picks the answer in this slot of the server's order. */
+    async guess(slot: number) {
+        const a = this.answers.find((x) => x.id === slot);
         if (!a || !this.canPick(a) || this.roundId === null) return;
-        this.myGuess = answerId;
+        this.myGuess = slot;
         this.error = null;
         try {
-            this.applyState(await api.guess(this.roundId, answerId));
+            this.applyState(await api.guess(this.roundId, slot));
             this.emit({ type: 'guessed', playerId: this.localPlayer.id });
         } catch (e) {
             this.myGuess = null;
@@ -1015,33 +1125,47 @@ export class GameEngine {
         this.emit({ type: 'guessed', playerId: e.voter_id });
     }
 
-    applyResult(result: RoundResult, addPoints = true) {
+    applyResult(result: RoundResult) {
         if (this.roundId !== null && result.round_id !== this.roundId) return;
         if (this.result?.round_id === result.round_id) return;
+        this.resultLive = this.phase === 'GUESSING' || this.phase === 'REVEAL';
         this.stopVoteClock();
         this.stopTimer();
         if (this.revealTimer) clearTimeout(this.revealTimer);
         this.result = result;
         this.roundId = result.round_id;
-        if (addPoints && result.round_id > this.scoredRound) {
-            for (const [id, pts] of Object.entries(result.points)) {
-                const p = this.players.find((x) => x.id === id);
-                if (p) p.score += pts;
-                if (id === this.localPlayer.id && p !== this.localPlayer)
-                    this.localPlayer.score += pts;
+        if (result.round_id >= this.scoredRound) {
+            // The game's totals come from the server (older servers sent only the round's points).
+            if (result.totals) {
+                for (const p of [...this.players, this.localPlayer])
+                    p.score = result.totals[p.id] ?? 0;
+            } else if (result.round_id > this.scoredRound) {
+                for (const [id, pts] of Object.entries(result.points)) {
+                    const p = this.players.find((x) => x.id === id);
+                    if (p) p.score += pts;
+                    if (id === this.localPlayer.id && p !== this.localPlayer)
+                        this.localPlayer.score += pts;
+                }
             }
             this.scoredRound = result.round_id;
         }
+        this.winners = result.winners ?? [];
         this.voted = result.guesses.map((g) => g.voter_id);
         this.phase = 'ROUND_RESULT';
         this.emit({ type: 'closed' });
     }
 
+    /** Points to win of the game being played (the server's, once a round closed), else the lobby setting. */
+    get target() {
+        return this.result?.target ?? this.settings.target;
+    }
+
     advanceAfterResult() {
         if (!this.localPlayer.isHost) return;
-        if (this.players.some((p) => p.score >= WIN_SCORE)) {
+        // The server decides the win: it names the winners with the result.
+        if (this.winners.length) {
             this.phase = 'GAME_OVER';
-            rtc.broadcast('GAME_OVER', {});
+            rtc.broadcast('GAME_OVER', { winners: this.winners });
         } else {
             this.nextRoundNow();
         }
@@ -1051,6 +1175,7 @@ export class GameEngine {
         this.players.forEach((p) => (p.score = 0));
         this.localPlayer.score = 0;
         this.roundNumber = 0;
+        this.winners = [];
         this.phase = 'LOBBY';
         this.resetRound();
     }
@@ -1136,9 +1261,12 @@ export class GameEngine {
             d.settings &&
             (d.settings.model !== this.settings.model ||
                 d.settings.ruleset !== this.settings.ruleset ||
+                d.settings.target !== this.settings.target ||
                 !this.loadRequested)
         )
             this.applySettings(d.settings);
+        if (Array.isArray(d.winners) && d.phase === 'GAME_OVER')
+            this.winners = d.winners;
 
         // Where the game stands: a new game, a newer round, or a later phase of the same round.
         const newGame =
@@ -1168,9 +1296,6 @@ export class GameEngine {
             this.currentQuestion = d.currentQuestion;
             this.roundRuleset = d.roundRuleset ?? 'one';
             this.phase = 'ANSWERING';
-            for (const a of (d.answers || []) as Answer[])
-                if (!this.answers.some((x) => x.id === a.id))
-                    this.answers.push(a);
             this.startWithEndTime(Date.now() + ANSWER_SECONDS * 1000);
         } else {
             this.roundNumber = d.roundNumber;
@@ -1255,11 +1380,14 @@ export class GameEngine {
                 this.enterRound({
                     roundId: d.roundId,
                     question: d.question,
-                    askerId: payload.senderId,
+                    // Nobody asks: the host opened the round, nobody is the asker.
+                    askerId:
+                        d.askerId === undefined ? payload.senderId : d.askerId,
                     ruleset: d.ruleset ?? 'one',
                     fellBack: !!d.fellBack,
                     secondsLeft: ANSWER_SECONDS,
                     roundNumber: d.roundNumber,
+                    voters: d.voters,
                 });
                 break;
             case 'TYPING':
@@ -1267,15 +1395,15 @@ export class GameEngine {
                 this.emit({ type: 'typing', playerId: payload.senderId });
                 break;
             case 'SUBMIT_ANSWER':
-                this.pushAnswer({
-                    id: d.id,
-                    text: d.text,
-                    authorId: payload.senderId,
-                });
+                if (d.roundId !== undefined && d.roundId !== this.roundId)
+                    break;
                 this.emit({ type: 'answered', playerId: payload.senderId });
+                this.markAnswered(payload.senderId);
                 break;
             case 'AI_ANSWER':
-                this.pushAnswer({ id: d.id, text: d.text, authorId: 'AI' });
+                if (d.roundId !== undefined && d.roundId !== this.roundId)
+                    break;
+                this.markAnswered('AI');
                 break;
             case 'END_ANSWERING':
                 if (
@@ -1285,6 +1413,7 @@ export class GameEngine {
                     this.toReveal();
                 break;
             case 'GAME_OVER':
+                if (Array.isArray(d.winners)) this.winners = d.winners;
                 this.phase = 'GAME_OVER';
                 break;
             case 'NEW_GAME':
@@ -1310,6 +1439,7 @@ export class GameEngine {
             settings: $state.snapshot(this.settings),
             palettes: $state.snapshot(this.palettes),
             scoredRound: this.scoredRound,
+            winners: $state.snapshot(this.winners),
         };
     }
 }

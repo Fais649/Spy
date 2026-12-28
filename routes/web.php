@@ -27,8 +27,10 @@ Route::middleware('throttle:rounds')->withoutMiddleware([
 ])->group(function () {
     Route::get('/rooms/{room:code}/round', [RoundController::class, 'latest'])->name('rounds.latest');
     Route::post('/rooms/{room:code}/rounds', [RoundController::class, 'store'])->name('rounds.store');
+    Route::post('/rooms/{room:code}/games', [RoundController::class, 'game'])->name('rooms.game');
     Route::get('/rounds/{round}', [RoundController::class, 'show'])->name('rounds.show');
     Route::post('/rounds/{round}/answers', [RoundController::class, 'answer'])->name('rounds.answer');
+    Route::post('/rounds/{round}/reveal', [RoundController::class, 'reveal'])->name('rounds.reveal');
     Route::post('/rounds/{round}/voting', [RoundController::class, 'voting'])->name('rounds.voting');
     Route::post('/rounds/{round}/guesses', [RoundController::class, 'guess'])->name('rounds.guess');
     Route::post('/rounds/{round}/absent', [RoundController::class, 'absent'])->name('rounds.absent');

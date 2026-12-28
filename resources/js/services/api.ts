@@ -42,6 +42,9 @@ async function call<T = any>(
     return data as T;
 }
 
+type Ruleset = 'one' | 'all' | 'auto';
+
+/** The open round as I may see it (RoundController::view): never who wrote which answer. */
 export interface RoundProgress {
     closed: false;
     round_id: number;
@@ -50,55 +53,75 @@ export interface RoundProgress {
     vote_ends_at: string | null;
     seconds_left: number | null;
     question: string;
-    asker_id: string;
-    ruleset: 'one' | 'all';
+    /** null when nobody asks ('auto'). */
+    asker_id: string | null;
+    ruleset: Ruleset;
     fell_back: boolean;
-    /** Who has answered (author ids, 'AI' included), never which answer is whose. */
+    game: number;
+    /** Who has answered (author ids, 'AI' included), sorted: never which answer is whose. */
     answered: string[];
-    /** The answers without authors, sorted by text. */
-    answers: { id: number; text: string }[];
+    /** The answers are closed and their order is fixed (from the reveal on). */
+    locked: boolean;
+    /** From the reveal on: the answers in the server's order, as slots with texts. Empty before. */
+    answers: { slot: number; text: string }[];
+    /** My answer's slot (from the reveal on). */
+    mine: number | null;
+    /** My own answer's text, if I answered. */
+    mine_text: string | null;
     answer_seconds_left: number;
     voting: boolean;
-    /** The id of my own answer, if I answered (only the asking player's). */
-    mine?: number | null;
 }
 
 export type RoundState = { closed: true; result: RoundResult } | RoundProgress;
 
 export interface RoundResult {
     round_id: number;
-    ruleset: 'one' | 'all';
+    ruleset: Ruleset;
     ai_answer_id: number | null;
-    answers: { id: number; author_id: string; text: string }[];
-    guesses: { voter_id: string; answer_id: number }[];
+    /** In the round's order (slot = place). */
+    answers: { id: number; slot: number; author_id: string; text: string }[];
+    guesses: { voter_id: string; answer_id: number; slot: number | null }[];
     points: Record<string, number>;
     found: number;
     voters: string[];
+    game?: number;
+    /** Points to win of this game. */
+    target?: number;
+    /** The game's totals after this round, counted on the server. */
+    totals?: Record<string, number>;
+    /** Who has won (several on a shared win); empty while nobody reached the target. */
+    winners?: string[];
 }
 
 export const api = {
+    newGame: (code: string, target: number) =>
+        call<{ game: number; target: number }>('POST', `/rooms/${code}/games`, {
+            target,
+        }),
     createRound: (
         code: string,
-        question: string,
+        question: string | null,
         ruleset: string,
         players: string[],
     ) =>
-        call<{ round_id: number; ruleset: 'one' | 'all'; fell_back: boolean }>(
-            'POST',
-            `/rooms/${code}/rounds`,
-            { question, ruleset, players },
-        ),
+        call<{
+            round_id: number;
+            ruleset: Ruleset;
+            fell_back: boolean;
+            question: string;
+            voters: string[];
+        }>('POST', `/rooms/${code}/rounds`, { question, ruleset, players }),
     answer: (round: number, text: string, isAi = false) =>
-        call<{ answer_id: number }>('POST', `/rounds/${round}/answers`, {
+        call<{ ok: true }>('POST', `/rounds/${round}/answers`, {
             text,
             ai: isAi,
         }),
+    reveal: (round: number) =>
+        call<RoundState>('POST', `/rounds/${round}/reveal`),
     voting: (round: number) =>
         call<RoundState>('POST', `/rounds/${round}/voting`),
-    guess: (round: number, answerId: number) =>
-        call<RoundState>('POST', `/rounds/${round}/guesses`, {
-            answer_id: answerId,
-        }),
+    guess: (round: number, slot: number) =>
+        call<RoundState>('POST', `/rounds/${round}/guesses`, { slot }),
     absent: (round: number, playerId: string) =>
         call<RoundState>('POST', `/rounds/${round}/absent`, {
             player_id: playerId,

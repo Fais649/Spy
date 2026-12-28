@@ -145,6 +145,7 @@ h2 { font-size: 34px; }
 .seg button svg { width: 20px; height: 20px; }
 .seg button[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .seg .mb { font-variant-numeric: tabular-nums; }
+.seg.target button { min-width: 44px; justify-content: center; padding: 0 var(--s2); font: 18px/1 var(--font-heading); }
 
 /* Answers. */
 .answers { width: 100%; display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
@@ -154,13 +155,13 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .ans.dim { opacity: .45; }
 .ans.look { border-width: 1px; box-shadow: 0 0 0 3px var(--ground), 0 0 0 4px var(--ink); }
 .ans .who { position: absolute; left: 10px; top: 50%; translate: 0 -50%; --orb: 30px; }
-.ans:has(.votes) { padding-left: 68px; padding-right: 68px; }
-.ans .votes { position: absolute; right: 10px; top: 50%; translate: 0 -50%; display: flex; flex-direction: row-reverse; --orb: 18px; }
-.ans .votes .orb { margin-left: -5px; box-shadow: 0 0 0 2px var(--ground); border-radius: 50%; }
-.ans.ai .votes .orb { box-shadow: 0 0 0 2px var(--ink); }
-.ans .plus { position: absolute; right: 16px; top: 50%; translate: 0 -50%; font: 18px/1 var(--font-heading); }
-.ans.ai { background: var(--ink); color: var(--ground); }
-.ans.ai .who .body { box-shadow: inset 0 0 0 1px var(--ground); background: var(--ink); }
+.ans.reveal, .answers.reveal .ans { padding-left: 50px; }
+/* Who picked what: the voters' orbs on the right of the answer they picked, up to four in a row, then a second row. */
+.ans:has(.votes) { padding-right: calc(22px + 5px + var(--votes, 1) * 13px); }
+.ans .votes { position: absolute; right: 10px; top: 50%; translate: 0 -50%; display: flex; flex-direction: row-reverse; flex-wrap: wrap; justify-content: flex-start;
+  max-width: calc(5px + 4 * 13px); padding-left: 5px; row-gap: 2px; --orb: 18px; }
+.ans .votes .vote { display: block; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ground); will-change: transform; }
+/* The AI's answer looks like the others, black on white; only its orb (the dot-matrix one) marks it. */
 .ans.picked:not(.ai) { border-style: dashed; }
 .ans.mine::before { content: ''; position: absolute; left: 50%; top: -4px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--ground); }
 .grp { display: flex; flex-direction: column; align-items: center; gap: var(--s2); }
