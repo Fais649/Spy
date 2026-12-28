@@ -4,6 +4,7 @@
     import { availableModels } from '@/services/AiEngine';
     import { api } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
+    import AiState from '@/spy/AiState.svelte';
     import { aiLine } from '@/spy/aiText';
     import CardGallery from '@/spy/CardGallery.svelte';
     import type { CardRules } from '@/spy/cards';
@@ -207,9 +208,7 @@
             : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`;
     };
     const ai = $derived(aiJob.status);
-    /** What happens with the AI, in words; the same for everybody in the room. */
-    const aiWords = $derived(aiLine(ai, me.id, (id) => nameOf(id)));
-    /** For screen readers: the same without the numbers, or they would read on and on. */
+    /** For screen readers: how the AI goes without the numbers, or they would read on and on. */
     const aiSpoken = $derived(
         aiLine(
             ai && { ...ai, percent: null, seconds_left: null },
@@ -224,12 +223,6 @@
               ? (ai.percent ?? 0) / 100
               : 0,
     );
-    let retrying = $state(false);
-    async function retryAi() {
-        retrying = true;
-        await aiJob.retry();
-        retrying = false;
-    }
     /** What the start button waits for. */
     const lobbyWait = $derived(
         game.players.length < 2
@@ -1011,18 +1004,6 @@
     </ul>
 {/snippet}
 
-{#snippet aiState()}
-    {#if aiWords}<p class="aistate" class:bad={ai?.state === 'failed'}>
-            {aiWords}
-        </p>{/if}
-    {#if ai?.state === 'failed'}<button
-            class="pill"
-            type="button"
-            disabled={retrying}
-            onclick={retryAi}><Icon name="retry" />Try again</button
-        >{/if}
-{/snippet}
-
 {#snippet wrote(id: string | null, text: string | null)}
     <p class="told">
         <span
@@ -1263,7 +1244,7 @@
                 </p>
             </div>
             <div class="start">
-                {@render aiState()}
+                <AiState me={me.id} {nameOf} />
                 <div class="row">
                     <button
                         class="circ s"
@@ -1600,7 +1581,10 @@
                             : flashHint('The next round waits for the AI.')}
                 />
             {/key}
-            {#if !game.winners.length && !game.aiReady}{@render aiState()}{/if}
+            {#if !game.winners.length && !game.aiReady}<AiState
+                    me={me.id}
+                    {nameOf}
+                />{/if}
         {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
             <div class="grp">
                 <h2>
@@ -1713,7 +1697,7 @@
             >
         {:else if game.phase === 'ROUND_RESULT'}
             <p class="line">First to {game.target} points wins.</p>
-            {#if !game.aiReady}{@render aiState()}{/if}
+            {#if !game.aiReady}<AiState me={me.id} {nameOf} />{/if}
             {#if me.isHost}
                 <button
                     class="circ l solid"
