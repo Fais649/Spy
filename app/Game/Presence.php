@@ -19,6 +19,14 @@ class Presence
             $users = $broadcaster->getPusher()->getPresenceUsers('presence-room.'.$roomId)->users ?? [];
 
             return array_map(fn ($user) => (string) $user->id, $users);
+        } catch (\Pusher\ApiErrorException $e) {
+            // Reverb answers 404 for a channel nobody is connected to: an empty room, not an unknown one.
+            if ($e->getCode() === 404) {
+                return [];
+            }
+            report($e);
+
+            return null;
         } catch (\Throwable $e) {
             report($e);
 
