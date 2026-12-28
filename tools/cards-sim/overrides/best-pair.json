@@ -1,7 +1,6 @@
 {
   "cards": {
     "peek": { "cost": 2, "rare": true },
-    "disguise": { "cost": 4, "rare": true },
-    "double": { "cost": 4 }
+    "double": { "cost": 3 }
   }
 }

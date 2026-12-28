@@ -111,6 +111,7 @@ export const DEFAULT_RULE_OPTIONS = {
   passiveDefense: true, // Shield/Mirror stay in hand and trigger automatically
   disguiseMinPlayers: 4, // Disguise allowed from this table size
   disguiseOncePerRound: true, // only first Disguise in seat order acts per round
+  disguiseNoOwnVotePoint: false, // a disguised player scores nothing from their own vote
   cardsInOne: false, // cards are off in ruleset 'one'
   excludeCards: [],
   gagWordsLimitOn: 5, // Gag words with word limit on (metadata; looks-human model fixed)
@@ -655,6 +656,7 @@ export function scoreRound({
   effects,
   lastThirdVoters = null,
   lastThirdBonusExtra = 1,
+  disguiseNoOwnVotePoint = false,
 }) {
   const points = new Array(n).fill(0);
   const moved = { double: 0, frame: 0, swap: 0, disguise: 0 };
@@ -668,8 +670,11 @@ export function scoreRound({
     if (ans === -2 || ans === undefined) continue;
     const dbl = doubles ? doubles.has(v) : false;
     if (ans === AI) {
-      points[v] += 1;
       found++;
+      if (disguiseNoOwnVotePoint && disguised && disguised.has(v)) {
+        continue;
+      }
+      points[v] += 1;
       if (dbl) {
         points[v] += 1;
         moved.double += 1;

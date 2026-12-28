@@ -227,6 +227,26 @@ test('Double adds +1 on hit, -1 on miss; author still gets the point', () => {
   assert.equal(res.moved.double, 0); // +1 extra for 0, -1 for 1
 });
 
+test('rule switch: disguised player scores nothing from their own vote', () => {
+  const n = 3;
+  const effects = emptyEffects(n);
+  effects.disguised.add(0);
+  const votes = [AI, 0, 0];
+  const normal = scoreRound({ n, players: [0, 1, 2], votes, effects });
+  const noOwn = scoreRound({
+    n,
+    players: [0, 1, 2],
+    votes,
+    effects,
+    disguiseNoOwnVotePoint: true,
+  });
+  // Player 0's own AI pick and both copies picked by 1 and 2.
+  assert.deepEqual(normal.points, [3, 0, 0]);
+  // Own pick suppressed; the two other picks of the disguised copy still score.
+  assert.deepEqual(noOwn.points, [2, 0, 0]);
+  assert.equal(noOwn.found, normal.found);
+});
+
 test('Swap exchanges names and Frame redirects points', () => {
   const n = 4;
   const effects = emptyEffects(n);

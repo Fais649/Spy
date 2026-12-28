@@ -668,6 +668,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       effects,
       lastThirdVoters,
       lastThirdBonusExtra: rules.lastThirdBonusExtra,
+      disguiseNoOwnVotePoint: rules.disguiseNoOwnVotePoint,
     });
     if (cardsOn) {
       for (const key of ['double', 'frame', 'swap', 'disguise']) {
@@ -781,6 +782,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       effects: emptyEffects(n),
       lastThirdVoters: finalTrace.lastThirdVoters,
       lastThirdBonusExtra: rules.lastThirdBonusExtra,
+      disguiseNoOwnVotePoint: rules.disguiseNoOwnVotePoint,
     });
     const cfTotals = finalTrace.preTotals.slice();
     for (let p = 0; p < n; p++) cfTotals[p] += cfScore.points[p];
@@ -937,6 +939,8 @@ function parseArgs(argv) {
       ruleBool('passiveDefense', val);
     else if (key === 'disguise-min') ruleInt('disguiseMinPlayers', val);
     else if (key === 'disguise-once') ruleBool('disguiseOncePerRound', val);
+    else if (key === 'disguise-no-own-point')
+      ruleBool('disguiseNoOwnVotePoint', val);
     else if (key === 'cards-in-one') ruleBool('cardsInOne', val);
     else if (key === 'exclude-cards')
       opts.ruleOverrides.excludeCards = parseList(val, []);
@@ -1026,7 +1030,7 @@ function buildCombos(opts) {
           mode,
           condition,
           key: `${mode}|${n}|${condition}`,
-          recordGames: !!opts.recordGames,
+          recordGames: !!opts.recordGames && condition !== 'none',
         });
       }
     }
