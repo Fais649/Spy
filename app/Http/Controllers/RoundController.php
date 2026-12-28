@@ -48,10 +48,29 @@ class RoundController extends Controller
         abort_if(app(Seats::class)->isShutOut($roomId, $player), 403, 'room_full');
     }
 
+    /**
+     * Whether this player may move the round on for everybody: one of its players (also after a reload, or while the
+     * socket is down), or somebody who joined the room later. Others only look on.
+     */
+    private function takesPart(Round $round, string $player): bool
+    {
+        return in_array($player, [...($round->players ?? $round->voters), $round->asker_id], true)
+            || app(Seats::class)->isInRoom($round->room_id, $player);
+    }
+
+    /** For what counts for the whole room: a new game, a new round. */
+    private function mustBeInRoom(Room $room, string $player): void
+    {
+        $this->mustHaveSeat($room->id, $player);
+        // Who played the round before may go on also while their socket is down (after an update, a dead network).
+        $before = Round::where('room_id', $room->id)->latest('id')->first();
+        abort_unless($before ? $this->takesPart($before, $player) : app(Seats::class)->isInRoom($room->id, $player), 403, 'not_in_room');
+    }
+
     /** A new game in the room: its rounds count together, up to the points to win the host picked. */
     public function game(Request $request, Room $room): JsonResponse
     {
-        $this->mustHaveSeat($room->id, $this->player($request));
+        $this->mustBeInRoom($room, $this->player($request));
         $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS)]);
         $room->increment('game');
         $room->update(['target' => $data['target']]);
@@ -66,7 +85,7 @@ class RoundController extends Controller
     public function store(Request $request, Room $room): JsonResponse
     {
         $caller = $this->player($request);
-        $this->mustHaveSeat($room->id, $caller);
+        $this->mustBeInRoom($room, $caller);
         $data = $request->validate([
             'question' => 'required_unless:ruleset,auto|nullable|string|max:200',
             'ruleset' => 'required|in:one,all,auto',
@@ -132,6 +151,7 @@ class RoundController extends Controller
         abort_if($author === $round->asker_id, 422, 'the asker does not answer');
         // Without an asker, the players of the round answer; who joined later (or left) plays from the next round.
         abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
+        abort_unless($this->takesPart($round, $player), 403, 'not_in_room');
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
         // The AI's answer comes only from the device that has the job (or gets it now, because it is free).
         abort_if($author === 'AI' && ! $round->claimAi($player), 403, 'another device writes the answer of the AI');
@@ -161,7 +181,7 @@ class RoundController extends Controller
     public function reveal(Request $request, Round $round): JsonResponse
     {
         $player = $this->player($request);
-        if (! $round->isClosed()) {
+        if (! $round->isClosed() && $this->takesPart($round, $player)) {
             $round->lockAnswers();
         }
 
@@ -172,7 +192,7 @@ class RoundController extends Controller
     public function voting(Request $request, Round $round): JsonResponse
     {
         $player = $this->player($request);
-        if ($round->vote_ends_at === null && ! $round->isClosed()) {
+        if ($round->vote_ends_at === null && ! $round->isClosed() && $this->takesPart($round, $player)) {
             $round->lockAnswers();
             DB::table('rounds')->where('id', $round->id)->whereNull('vote_ends_at')
                 ->update(['vote_ends_at' => now()->addSeconds(self::VOTE_SECONDS[$round->ruleset] ?? 45)]);
@@ -199,7 +219,11 @@ class RoundController extends Controller
         }
         abort_if($round->guesses()->where('voter_id', $voter)->exists(), 409, 'already guessed');
 
-        $round->guesses()->create(['voter_id' => $voter, 'answer_id' => $answer->id]);
+        try {
+            $round->guesses()->create(['voter_id' => $voter, 'answer_id' => $answer->id]);
+        } catch (UniqueConstraintViolationException) {
+            abort(409, 'already guessed');   // two taps at the same moment: the first one counts
+        }
         $this->markTest($request, $round);
         try {
             GuessMade::dispatch($round, $voter);
@@ -216,7 +240,7 @@ class RoundController extends Controller
     {
         $player = $this->player($request);
         $data = $request->validate(['player_id' => 'required|string|max:40']);
-        if (! $round->isClosed()) {
+        if (! $round->isClosed() && $this->takesPart($round, $player)) {
             $round->update(['voters' => array_values(array_diff($round->voters, [$data['player_id']]))]);
             $round->closeIfDone();
         }
