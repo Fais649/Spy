@@ -178,6 +178,8 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .ans .votes { position: absolute; right: 10px; top: 50%; translate: 0 -50%; display: flex; flex-direction: row-reverse; flex-wrap: wrap; justify-content: flex-start;
   max-width: calc(5px + 4 * 13px); padding-left: 5px; row-gap: 2px; --orb: 18px; }
 .answers.flying .ans .votes { z-index: 20; }
+/* With names (7 or 8 players) .votes is not its own layer: each flying orb gets one, above every answer box. */
+.answers.flying.named .ans .vote { position: relative; z-index: 20; }
 .ans .votes .vote { display: block; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ground); will-change: transform; }
 /* Seven or more in the round: who wrote it over the answer, who picked it under it, both with names. */
 .answers.named .ans { flex-direction: column; align-items: flex-start; gap: 7px; padding: 10px 16px 11px 52px; border-radius: 24px; text-align: left; }
@@ -232,6 +234,8 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .seg button:disabled:not([aria-pressed=true]), .seg button.off:not([aria-pressed=true]) { color: #9a9a9a; }
 .seg[aria-disabled=true] button[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .note { margin: 0; font-size: 14px; color: var(--quiet); max-width: 32ch; }
+.aistate { margin: 0; font-size: 16px; line-height: 1.35; color: var(--ink); max-width: min(34ch, 100%); text-align: center; text-wrap: balance; font-variant-numeric: tabular-nums; }
+.aistate.bad { border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 14px; }
 .err { margin: 0; font-size: 14px; color: var(--ink); max-width: 32ch; border: 1px dashed var(--ink); border-radius: 999px; padding: 6px 14px; }
 .ans:disabled { cursor: default; }
 .ans.own { border-style: dotted; color: var(--quiet); }

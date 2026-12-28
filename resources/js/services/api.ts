@@ -1,3 +1,5 @@
+import type { AiStatus } from '@/spy/aiText';
+
 // The few calls the game makes to the server: rounds, answers and guesses (see RoundController).
 const guest = { id: '', sig: '' };
 
@@ -85,8 +87,6 @@ export interface RoundProgress {
     voting: boolean;
     /** Whose device writes the AI's answer (older servers do not say). */
     ai_device?: string | null;
-    /** Nobody has that job, or its device is gone or too slow: another device may take it. */
-    ai_free?: boolean;
 }
 
 export type RoundState = { closed: true; result: RoundResult } | RoundProgress;
@@ -110,6 +110,19 @@ export interface RoundResult {
     winners?: string[];
 }
 
+/** What a page tells the server about the AI on its device (see AiDeviceController). */
+export interface AiReport {
+    page: string;
+    can: 'webgpu' | 'wasm' | 'none';
+    state: 'idle' | 'loading' | 'starting' | 'ready' | 'failed';
+    model: string;
+    try: number;
+    percent: number | null;
+    seconds_left: number | null;
+    bytes: number;
+    retry?: boolean;
+}
+
 /** One line for the server's log: how loading the AI goes on this device. No names (see AiLoadController). */
 export interface AiLoadReport {
     event: 'started' | 'ready' | 'failed' | 'start_waiting';
@@ -121,6 +134,12 @@ export interface AiLoadReport {
 }
 
 export const api = {
+    /** How far the AI is on this device; the answer says which device of the room has the job, and how far that is. */
+    ai: (code: string, report: AiReport) =>
+        call<AiStatus>('POST', `/rooms/${code}/ai`, report),
+    /** This page closes; still sent while it does. */
+    aiClosing: (code: string, page: string) =>
+        call('POST', `/rooms/${code}/ai`, { page, closing: true }, true),
     /** Keeps my seat in the room, or asks for one (409 when the room is full). */
     seat: (code: string) => call<{ ok: true }>('POST', `/rooms/${code}/seat`),
     /** Gives my seat back; still sent while the page is closing. */
@@ -137,7 +156,6 @@ export const api = {
         question: string | null,
         ruleset: string,
         players: string[],
-        aiDevice: string | null,
     ) =>
         call<{
             round_id: number;
@@ -145,11 +163,11 @@ export const api = {
             fell_back: boolean;
             question: string;
             voters: string[];
+            ai_device?: string | null;
         }>('POST', `/rooms/${code}/rounds`, {
             question,
             ruleset,
             players,
-            ai_device: aiDevice,
         }),
     claimAi: (round: number) =>
         call<{ yours: boolean }>('POST', `/rounds/${round}/ai`),

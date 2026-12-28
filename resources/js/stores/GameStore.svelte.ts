@@ -1,10 +1,8 @@
 import {
     ai,
-    aiCapability,
     availableModels,
     isPhoneOrTablet,
     type AiCapability,
-    type ModelLoadProgress,
 } from '@/services/AiEngine';
 import {
     api,
@@ -16,6 +14,7 @@ import {
     type RoundState,
 } from '@/services/api';
 import { rtc } from '@/services/WebRTCService';
+import { aiJob } from '@/stores/AiJob.svelte';
 import { freePalette } from '@/spy/look';
 import { aiTries, countWords, lengthRule, shapeAnswer } from '@/spy/words';
 
@@ -32,7 +31,7 @@ export interface Player {
     modelReady: boolean;
     /** The model could not load on this device: plays as a human, never writes the AI's answer. */
     modelFailed?: boolean;
-    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks). */
+    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 since one device per room runs the AI. */
     ver?: number;
     /** What the device can do with the model (pages from version 2 on). */
     cap?: AiCapability;
@@ -42,7 +41,7 @@ export interface Player {
     away?: boolean;
 }
 
-export const PAGE_VERSION = 3;
+export const PAGE_VERSION = 4;
 
 /** An answer as shown from the reveal on: its slot in the server's order (the same on every device), never its author. */
 export interface Answer {
@@ -162,10 +161,6 @@ export class GameEngine {
         ver: PAGE_VERSION,
     });
 
-    modelLoadProgress = $state<number>(0);
-    modelLoadMessage = $state<string>('');
-    modelError = $state<string | null>(null);
-
     private timerInterval: ReturnType<typeof setInterval> | null = null;
     private timerEnd = 0;
     private voteInterval: ReturnType<typeof setInterval> | null = null;
@@ -174,16 +169,10 @@ export class GameEngine {
     private lastTypingSent = 0;
     private listeners = new Set<(e: GameEvent) => void>();
     private settingsHeard = false;
-    private loadRequested = false;
     /** Host: points of players who dropped out, given back when the same guest comes back. */
     private pastScores: Record<string, number> = {};
     private aiGrace = false;
     private aiWritingRound: number | null = null;
-    /** Whose device writes the AI's answer this round, and whether another may take over (both as the server says). */
-    private aiDevice: string | null = null;
-    private aiFree = true;
-    private capCheck: Promise<AiCapability> | null = null;
-    private wasmWatch: ReturnType<typeof setInterval> | null = null;
     /** The last round whose answers are in humanLengths. */
     private lengthsRound = 0;
     /** The last round whose points are in the scores (so a result is never counted twice). */
@@ -205,33 +194,9 @@ export class GameEngine {
     get gameRunning() {
         return this.roundNumber > 0 && this.phase !== 'GAME_OVER';
     }
-    /** Every device has finished trying to load the model (ready or failed). */
-    get allPlayersReady(): boolean {
-        return (
-            this.players.length > 0 &&
-            this.players.every((p) => p.modelReady || p.modelFailed)
-        );
-    }
-    /** At least one device (with this page version) can write the AI's answer. */
-    get someoneHasModel(): boolean {
-        return this.players.some(
-            (p) => p.modelReady && p.ver !== undefined && !p.away,
-        );
-    }
-    /** Every device in the room plays without the model on purpose (phones only): a computer has to join. */
-    get needsComputer(): boolean {
-        const current = this.players.filter((p) => p.ver !== undefined);
-        return (
-            current.length > 0 &&
-            current.every((p) => p.noModel) &&
-            !current.some((p) => p.cap === 'wasm')
-        );
-    }
-    /** Players still downloading the AI (for the lobby: who it waits for, in words). */
-    get loadingPlayers(): Player[] {
-        return this.players.filter(
-            (p) => p.ver !== undefined && !p.modelReady && !p.modelFailed,
-        );
+    /** The room's one device has the AI: a round can start. */
+    get aiReady(): boolean {
+        return aiJob.ready;
     }
     /** Players who must reload: their page is older and cannot hear this one. */
     get reloadPlayers(): Player[] {
@@ -279,6 +244,11 @@ export class GameEngine {
         this.checkAnswerCompletion();
     }
 
+    /** The mode the room plays, as the server knows it; the host may change it in the lobby. */
+    startWith(ruleset: Ruleset) {
+        this.settings = { ...this.settings, ruleset };
+    }
+
     initRoom(
         room: { id: number; code: string },
         guest: { id: string; sig: string },
@@ -291,7 +261,7 @@ export class GameEngine {
             this.players.push(this.localPlayer);
         this.catchingUp = true; // until the presence channel says who is here
         setTimeout(() => (this.catchingUp = false), 8000);
-        this.capability();
+        this.startAiJob();
         if (!this.syncInterval) {
             let tick = 0;
             this.syncInterval = setInterval(() => {
@@ -342,68 +312,53 @@ export class GameEngine {
     }
 
     // ---------- the AI model ----------
-    private capability(): Promise<AiCapability> {
-        this.capCheck ??= aiCapability().then(
-            (c) => (this.localPlayer.cap = c),
-        );
-        return this.capCheck;
+    /** Which device runs the AI is the server's choice (see AiJob); here only what the game and older pages need of it. */
+    private startAiJob() {
+        aiJob.start(this.roomCode, {
+            model: () => ({
+                id: this.settings.model,
+                known: this.localPlayer.isHost || this.settingsHeard,
+            }),
+            log: (event, reason) => this.reportLoad(event, reason),
+            changed: () => this.aiChanged(),
+        });
+        // Nobody told this page the host's choice: load what is set here.
+        setTimeout(() => (this.settingsHeard = true), 4000);
     }
-    /** Another device has (or is about to have) the model, so a computer without WebGPU need not run it on the CPU. */
-    private someoneElseCanRun(): boolean {
-        return this.players.some(
-            (p) =>
-                p.id !== this.localPlayer.id &&
-                !p.away &&
-                (p.modelReady || (p.cap === 'webgpu' && !p.modelFailed)),
-        );
+    private aiChanged() {
+        const status = aiJob.status;
+        const me = this.localPlayer;
+        if (aiJob.can) me.cap = aiJob.can;
+        for (const p of this.players)
+            p.modelReady = status?.state === 'ready' && status.device === p.id;
+        const before = JSON.stringify(this.lastModelMessage);
+        me.modelReady = !!status?.yours && status.state === 'ready';
+        me.modelFailed = me.noModel = !me.modelReady;
+        this.lastModelMessage = this.modelStateMessage();
+        // Older pages in the room hear it as a message.
+        if (JSON.stringify(this.lastModelMessage) !== before) {
+            if (me.modelReady) rtc.sendModelReady();
+            else
+                rtc.broadcast(
+                    this.lastModelMessage.type,
+                    this.lastModelMessage.data,
+                );
+        }
+        if (this.phase !== 'ANSWERING') return;
+        // Ready in the middle of a round (a reload, a handover): write the AI's answer if it is still missing.
+        if (this.currentQuestion && !this.hasAnswered('AI'))
+            this.generateAiAnswer(this.currentQuestion);
+        this.checkAnswerCompletion();
     }
-    private markNoModel() {
-        this.modelError = null;
-        this.modelLoadProgress = 0;
-        const changed =
-            !this.localPlayer.noModel ||
-            !this.localPlayer.modelFailed ||
-            this.localPlayer.modelReady;
-        this.localPlayer.noModel = true;
-        // "Failed" with noModel: plays as a human, ready, no error look.
-        this.localPlayer.modelFailed = true;
-        this.localPlayer.modelReady = false;
-        if (changed)
-            rtc.broadcast('MODEL_FAILED', {
-                noModel: true,
-                cap: this.localPlayer.cap,
-            });
-    }
-    /** A computer without WebGPU waits while another device has the model, and steps in when none does. */
-    private watchForWasm() {
-        if (this.wasmWatch) return;
-        this.wasmWatch = setInterval(() => {
-            if (
-                this.localPlayer.cap !== 'wasm' ||
-                this.localPlayer.modelReady ||
-                !this.localPlayer.noModel
-            )
-                return;
-            if (!this.someoneElseCanRun()) this.startModelLoad();
-        }, 3000);
-    }
-    /** The state of my model, for a device that may have missed the broadcast. */
-    modelStateMessage(): { type: string; data: any } | null {
-        if (this.localPlayer.modelReady)
-            return { type: 'MODEL_READY', data: { cap: this.localPlayer.cap } };
-        if (this.localPlayer.modelFailed)
-            return {
-                type: 'MODEL_FAILED',
-                data: {
-                    noModel: !!this.localPlayer.noModel,
-                    cap: this.localPlayer.cap,
-                },
-            };
-        return null;
+    private lastModelMessage: { type: string; data: any } | null = null;
+    /** The state of my model as older pages know it. */
+    modelStateMessage(): { type: string; data: any } {
+        const cap = this.localPlayer.cap;
+        return this.localPlayer.modelReady
+            ? { type: 'MODEL_READY', data: { cap } }
+            : { type: 'MODEL_FAILED', data: { noModel: true, cap } };
     }
 
-    /** When this device began to load the model (ms), for the server's log. */
-    private loadStarted: number | null = null;
     private waitReported: { reason: string; at: number } | null = null;
     /** Tells the server's log how loading goes; the game never waits for it. */
     private reportLoad(event: AiLoadReport['event'], reason?: string) {
@@ -415,115 +370,31 @@ export class GameEngine {
             webgpu: this.localPlayer.cap === 'webgpu',
             model: ai.isFake ? 'stand-in' : this.settings.model,
             seconds:
-                this.loadStarted === null
+                aiJob.startedAt === null
                     ? null
-                    : Math.round((Date.now() - this.loadStarted) / 1000),
-            ...(reason
-                ? {
-                      reason: reason
-                          .replace(/^Failed to load model: /, '')
-                          .slice(0, 500),
-                  }
-                : {}),
+                    : Math.round((Date.now() - aiJob.startedAt) / 1000),
+            ...(reason ? { reason: reason.slice(0, 500) } : {}),
         }).catch(() => {});
     }
     /** The host pressed start while the button only waits: which of the waits the page shows, never the names in it. */
     reportStartWaiting() {
+        const state = aiJob.status?.state;
         const reason =
             this.players.length < 2
                 ? 'alone'
-                : this.someoneHasModel
+                : state === 'ready'
                   ? 'starting'
-                  : this.needsComputer
+                  : state === 'none'
                     ? 'needs_computer'
-                    : this.loadingPlayers.length
-                      ? 'ai_loading'
-                      : 'no_ai';
+                    : state === 'failed'
+                      ? 'no_ai'
+                      : 'ai_loading';
         const last = this.waitReported;
         if (last?.reason === reason && Date.now() - last.at < 10_000) return;
         this.waitReported = { reason, at: Date.now() };
         this.reportLoad('start_waiting', reason);
     }
 
-    async startModelLoad(): Promise<void> {
-        this.loadRequested = true;
-        const cap = await this.capability();
-        if (cap === 'none') return this.markNoModel();
-        if (cap === 'wasm') {
-            this.watchForWasm();
-            if (this.someoneElseCanRun()) return this.markNoModel();
-        }
-        if (
-            ai.status === 'ready' &&
-            ai.currentModelId === this.settings.model
-        ) {
-            this.markModelReady();
-            return;
-        }
-        ai.setProgressCallback((p: ModelLoadProgress) => {
-            this.modelLoadProgress = p.progress;
-            this.modelLoadMessage = p.message;
-            if (p.status === 'ready') {
-                this.reportLoad('ready');
-                this.markModelReady();
-            } else if (p.status === 'error') this.markModelFailed(p.message);
-        });
-        this.modelError = null;
-        if (
-            ai.status !== 'loading' ||
-            ai.currentModelId !== this.settings.model
-        ) {
-            this.loadStarted = Date.now();
-            this.reportLoad('started');
-        }
-        if (this.localPlayer.modelFailed || this.localPlayer.noModel) {
-            this.localPlayer.modelFailed = false;
-            this.localPlayer.noModel = false;
-            rtc.broadcast('MODEL_LOADING', {});
-        }
-        try {
-            if (
-                ai.currentModelId !== this.settings.model ||
-                ai.status === 'error'
-            )
-                await ai.switchModel(this.settings.model);
-            else await ai.initModel();
-        } catch (e) {
-            console.error('[GameStore] model load failed', e);
-            this.markModelFailed(e instanceof Error ? e.message : String(e));
-        }
-    }
-    private markModelFailed(message: string) {
-        this.modelError = message || 'failed';
-        if (this.localPlayer.modelFailed) return;
-        this.reportLoad('failed', message || 'failed');
-        this.localPlayer.noModel = false;
-        this.localPlayer.modelReady = false;
-        this.localPlayer.modelFailed = true;
-        rtc.broadcast('MODEL_FAILED', {});
-    }
-    private markModelReady() {
-        this.localPlayer.modelReady = true;
-        this.localPlayer.modelFailed = false;
-        this.localPlayer.noModel = false;
-        this.modelLoadProgress = 1;
-        this.modelError = null;
-        rtc.sendModelReady();
-        // Ready in the middle of a round (after a reload): write the AI's answer if it is still missing and it is mine to write.
-        if (
-            this.phase === 'ANSWERING' &&
-            this.currentQuestion &&
-            !this.hasAnswered('AI')
-        )
-            this.generateAiAnswer(this.currentQuestion);
-    }
-    /** Non-hosts wait for the host's model choice before they download (or 4 s, whichever first). */
-    waitForSettingsThenLoad() {
-        if (this.localPlayer.isHost) return void this.startModelLoad();
-        setTimeout(() => {
-            if (!this.loadRequested) this.startModelLoad();
-        }, 4000);
-    }
     private applySettings(s: Partial<Settings> & { model: string }) {
         this.settingsHeard = true;
         const modelChanged = s.model !== this.settings.model;
@@ -535,19 +406,8 @@ export class GameEngine {
                 ? (s.target as number)
                 : DEFAULT_TARGET,
         };
-        if (!availableModels.some((m) => m.id === s.model)) return;
-        if (modelChanged || !this.loadRequested) {
-            if (
-                modelChanged &&
-                this.localPlayer.modelReady &&
-                ai.currentModelId !== s.model &&
-                !this.localPlayer.noModel
-            ) {
-                this.localPlayer.modelReady = false;
-                rtc.broadcast('MODEL_LOADING', {});
-            }
-            this.startModelLoad();
-        }
+        if (modelChanged && availableModels.some((m) => m.id === s.model))
+            aiJob.modelChanged();
     }
     setModel(id: string) {
         if (!this.localPlayer.isHost || this.gameRunning) return;
@@ -592,9 +452,6 @@ export class GameEngine {
                     name: player.name || known.name,
                     ver: player.ver,
                     cap: player.cap,
-                    noModel: player.noModel,
-                    modelReady: player.modelReady,
-                    modelFailed: player.modelFailed,
                 });
             }
         }
@@ -642,17 +499,14 @@ export class GameEngine {
     removePlayer(playerId: string) {
         const leaving = this.players.find((p) => p.id === playerId);
         if (!leaving || playerId === this.localPlayer.id) return;
-        const wasWriter = this.getAiGeneratorId() === playerId;
         this.pastScores[playerId] = leaving.score;
         this.players = this.players.filter((p) => p.id !== playerId);
         if (this.roundNumber > 0)
             this.departed = [...this.departed, { ...leaving }];
         if (leaving.isHost && this.players.length > 0) {
-            // The same choice on every device: a device with the model first, then the lowest id.
-            const next = [...this.players].sort(
-                (a, b) =>
-                    Number(b.modelReady) - Number(a.modelReady) ||
-                    a.id.localeCompare(b.id),
+            // The same choice on every device: the lowest id. Who runs the AI is another question (see AiJob).
+            const next = [...this.players].sort((a, b) =>
+                a.id.localeCompare(b.id),
             )[0];
             next.isHost = true;
             if (next.id === this.localPlayer.id) this.localPlayer.isHost = true;
@@ -667,15 +521,6 @@ export class GameEngine {
                 .catch(() => {});
         }
         this.emit({ type: 'left', playerId });
-        // The device writing the AI's answer is gone: the next device with the model writes it.
-        if (
-            (wasWriter || leaving.isHost) &&
-            this.phase === 'ANSWERING' &&
-            this.currentQuestion &&
-            !this.hasAnswered('AI')
-        ) {
-            this.generateAiAnswer(this.currentQuestion);
-        }
         if (this.phase === 'ANSWERING') this.checkAnswerCompletion();
         // The asker left before asking: the host starts the next round with someone else.
         if (
@@ -723,27 +568,6 @@ export class GameEngine {
         return sorted[0].id;
     }
 
-    /**
-     * Who writes the AI's answer: the host if its device has the model (also when the host asks), else a computer
-     * with the model (WebGPU first, lowest id). Every device computes the same from the same player list. The server
-     * gives the job to one device; once it says that one is gone or too slow, the choice falls on the next.
-     */
-    private getAiGeneratorId(): string | null {
-        const all = this.players.filter(
-            (p) => p.modelReady && p.ver !== undefined && !p.away,
-        );
-        if (all.length === 0) return null;
-        const next = all.filter((p) => !this.aiFree || p.id !== this.aiDevice);
-        const ready = next.length ? next : all;
-        const host = ready.find((p) => p.isHost);
-        if (host) return host.id;
-        const rank = (p: Player) =>
-            p.cap === 'webgpu' ? 0 : p.cap === 'wasm' ? 1 : 2;
-        return [...ready].sort(
-            (a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id),
-        )[0].id;
-    }
-
     private resetRound() {
         this.answers = [];
         this.answeredIds = [];
@@ -761,8 +585,6 @@ export class GameEngine {
         this.departed = [];
         this.error = null;
         this.aiGrace = false;
-        this.aiDevice = null;
-        this.aiFree = true;
         this.stopTimer();
         this.stopVoteClock();
         if (this.revealTimer) clearTimeout(this.revealTimer);
@@ -833,7 +655,6 @@ export class GameEngine {
                 text,
                 text === null ? 'auto' : this.settings.ruleset,
                 this.playersToSend(),
-                this.getAiGeneratorId(),
             );
             if (this.phase !== 'QUESTION') return;
             this.roundId = r.round_id;
@@ -893,14 +714,8 @@ export class GameEngine {
     }
 
     private async generateAiAnswer(question: string) {
-        const me = this.localPlayer.id;
+        // Only the device with the job writes; the server checks it again.
         if (!this.localPlayer.modelReady) return;
-        // The job is mine by the server's word, or it is free and the choice falls on this device.
-        if (
-            this.aiDevice !== me &&
-            !(this.aiFree && this.getAiGeneratorId() === me)
-        )
-            return;
         if (this.roundId === null || this.aiWritingRound === this.roundId)
             return;
         const round = this.roundId;
@@ -993,7 +808,7 @@ export class GameEngine {
                 remaining <= 0 &&
                 !this.aiGrace &&
                 this.phase === 'ANSWERING' &&
-                this.getAiGeneratorId() &&
+                aiJob.coming &&
                 !this.hasAnswered('AI')
             ) {
                 // The AI is still writing (slow device, or it took over from a player who left): wait up to 30 s more.
@@ -1027,7 +842,7 @@ export class GameEngine {
                 (pool.length === 0 || pool.includes(p.id)),
         );
         const done = humans.every((p) => this.hasAnswered(p.id));
-        const aiDone = this.hasAnswered('AI') || !this.getAiGeneratorId();
+        const aiDone = this.hasAnswered('AI') || !aiJob.coming;
         if (humans.length > 0 && done && aiDone) this.endAnsweringPhase();
     }
 
@@ -1116,10 +931,6 @@ export class GameEngine {
             this.answeredIds = Array.from(
                 new Set([...this.answeredIds, ...p.answered]),
             );
-        if (p.ai_device !== undefined) {
-            this.aiDevice = p.ai_device;
-            this.aiFree = !!p.ai_free;
-        }
         if (p.mine_text) this.myAnswerText = p.mine_text;
         if (p.locked && p.answers)
             this.answers = p.answers.map((a) => ({
@@ -1376,9 +1187,6 @@ export class GameEngine {
                     Object.assign(p, {
                         ver: hp.ver,
                         cap: hp.cap,
-                        noModel: hp.noModel,
-                        modelReady: hp.modelReady,
-                        modelFailed: hp.modelFailed,
                     });
             }
         }
@@ -1407,7 +1215,7 @@ export class GameEngine {
             (d.settings.model !== this.settings.model ||
                 d.settings.ruleset !== this.settings.ruleset ||
                 d.settings.target !== this.settings.target ||
-                !this.loadRequested)
+                !this.settingsHeard)
         )
             this.applySettings(d.settings);
         if (Array.isArray(d.winners) && d.phase === 'GAME_OVER')
@@ -1478,35 +1286,10 @@ export class GameEngine {
             case 'PALETTES':
                 this.palettes = d;
                 break;
-            case 'MODEL_READY': {
-                const p = this.players.find((pl) => pl.id === payload.senderId);
-                if (p) {
-                    p.modelReady = true;
-                    p.modelFailed = false;
-                    p.noModel = false;
-                    if (d.cap) p.cap = d.cap;
-                }
-                break;
-            }
-            case 'MODEL_LOADING': {
-                const p = this.players.find((pl) => pl.id === payload.senderId);
-                if (p) {
-                    p.modelReady = false;
-                    p.modelFailed = false;
-                    p.noModel = false;
-                }
-                break;
-            }
-            case 'MODEL_FAILED': {
-                const p = this.players.find((pl) => pl.id === payload.senderId);
-                if (p) {
-                    p.modelReady = false;
-                    p.modelFailed = true;
-                    p.noModel = !!d.noModel;
-                    if (d.cap) p.cap = d.cap;
-                }
-                break;
-            }
+            case 'MODEL_READY':
+            case 'MODEL_LOADING':
+            case 'MODEL_FAILED':
+                break; // for older pages: the server says who has the AI (see AiJob)
             case 'START_GAME':
             case 'NEXT_ROUND':
                 if (

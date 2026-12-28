@@ -33,12 +33,12 @@ self.onmessage = async (e: MessageEvent<In>) => {
                 device: m.device,
                 dtype: 'q4',
                 progress_callback: (p: any) => {
-                    if (p.status === 'download' || p.status === 'progress')
+                    if (p.status === 'progress')
                         post({
                             type: 'progress',
                             id: m.id,
-                            progress: Number(p.progress ?? 0),
-                            file: p.file ?? 'model',
+                            loaded: Number(p.loaded ?? 0),
+                            file: p.file ?? '',
                         });
                 },
             })) as TextGenerationPipeline;
@@ -75,5 +75,8 @@ self.onmessage = async (e: MessageEvent<In>) => {
         }
     }
 };
+
+// Timers here keep their pace while the page is in the background: the page reports to the server on this beat.
+setInterval(() => post({ type: 'tick' }), 2500);
 
 post({ type: 'hello' });
