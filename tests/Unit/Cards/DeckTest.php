@@ -12,18 +12,12 @@ function deckRandom(array $values): Closure
 }
 
 test('draw follows the rarity weights with the random source passed in', function () {
-    // Weights in config order: 3,3,3,3,1,1,1,1,3,1 = total 20.
-    expect(Deck::draw(deckRandom([0.0])))->toBe('peek');
-    expect(Deck::draw(deckRandom([0.149])))->toBe('peek');
-    expect(Deck::draw(deckRandom([0.15])))->toBe('second');
-    expect(Deck::draw(deckRandom([0.30])))->toBe('shield');
-    expect(Deck::draw(deckRandom([0.45])))->toBe('double');
-    expect(Deck::draw(deckRandom([0.61])))->toBe('gag');
-    expect(Deck::draw(deckRandom([0.66])))->toBe('pickpocket');
-    expect(Deck::draw(deckRandom([0.71])))->toBe('swap');
-    expect(Deck::draw(deckRandom([0.76])))->toBe('mirror');
-    expect(Deck::draw(deckRandom([0.80])))->toBe('disguise');
-    expect(Deck::draw(deckRandom([0.999])))->toBe('frame');
+    // Weights in config order: 1,3,3,3,1,1,1,1,3,1 = total 18; the middle of each card's share.
+    $middles = ['peek' => 0.5, 'second' => 2.5, 'shield' => 5.5, 'double' => 8.5, 'gag' => 10.5, 'pickpocket' => 11.5, 'swap' => 12.5, 'mirror' => 13.5, 'disguise' => 15.5, 'frame' => 17.5];
+    foreach ($middles as $card => $at) {
+        expect(Deck::draw(deckRandom([$at / 18])))->toBe($card);
+    }
+    expect(Deck::draw(deckRandom([0.0])))->toBe('peek')->and(Deck::draw(deckRandom([0.999])))->toBe('frame');
 });
 
 test('draw gives the same cards for the same random values', function () {
@@ -67,7 +61,8 @@ test('common cards are drawn more often than rare cards', function () {
             $common += $count;
         }
     }
-    expect($common)->toBeGreaterThan($rare * 2);
+    // 12 of 18: two common cards for each rare one.
+    expect($common / $rare)->toBeGreaterThan(1.8)->toBeLessThan(2.2);
 });
 
 test('last place is empty when everybody is level, including round 1', function () {

@@ -2,6 +2,7 @@
 
 namespace App\Game\Cards;
 
+use App\Game\Scoring;
 use App\Models\Answer;
 use App\Models\CardPlay;
 use App\Models\HandCard;
@@ -34,6 +35,8 @@ final class CardTable
             'rare' => array_keys(array_filter($cards, fn (array $c) => $c['weight'] < max(array_column($cards, 'weight')))),
             'modes' => array_values(array_filter(['one', 'all', 'auto'], self::allowed(...))),
             'target' => (int) config('cards.default_target'),
+            'boost_from' => Deck::boostFrom((int) config('cards.default_target')),
+            'boost_text' => Words::boost(),
             'start_energy' => Energy::forRound(1),
             'max_energy' => (int) config('cards.energy.max'),
             'hand_limit' => (int) config('cards.hand_limit'),
@@ -73,6 +76,9 @@ final class CardTable
                 $totals[$player] = $before[$player] ?? 0;
             }
             $lastPlaces = Deck::lastPlaces($totals);
+            if ($this->round->boost === null) {
+                $this->round->update(['boost' => Deck::boosted($totals, $this->target())]);
+            }
             foreach ($players as $player) {
                 $last = in_array($player, $lastPlaces, true);
                 if (DB::table('card_draws')->insertOrIgnore(['round_id' => $this->round->id, 'player_id' => $player, 'last_place' => $last, 'created_at' => now(), 'updated_at' => now()]) !== 1) {
@@ -228,6 +234,7 @@ final class CardTable
             $play = $this->openSecond($player) ?? throw new Refused('no_second');
             $guess = $this->round->guesses()->where('voter_id', $player)->first() ?? throw new Refused('no_second');
             $changed = false;
+            $from = $this->tally($player)['pick'];
             if ($slot !== null) {
                 $id = $this->round->answer_order[$slot] ?? null;
                 $answer = $id === null ? null : $this->round->answers()->whereKey($id)->first();
@@ -240,7 +247,7 @@ final class CardTable
                 $changed = (int) $guess->answer_id !== (int) $answer->id;
                 $guess->update(['answer_id' => $answer->id]);
             }
-            $play->update(['data' => ['used' => true, 'changed' => $changed]]);
+            $play->update(['data' => ['used' => true, 'changed' => $changed, 'from' => $from]]);
         });
     }
 
@@ -299,6 +306,7 @@ final class CardTable
             'answers' => $answers->map(fn ($a) => ['id' => $a->id, 'author' => $a->author_id])->all(),
             'votes' => $guesses->map(fn ($g) => ['voter' => $g->voter_id, 'answer' => (int) $g->answer_id])->all(),
             'hands' => collect($this->players())->mapWithKeys(fn (string $p) => [$p => $this->hand($p)->pluck('card')->all()])->all(),
+            'boost' => $this->round->boost ?? [],
             'random' => $this->roll(...),
         ]);
         $news = [];
@@ -326,6 +334,7 @@ final class CardTable
                 'gagged' => $done['gagged'],
                 'disguised' => $done['disguised'],
                 'reasons' => (object) $done['reasons'],
+                'boost' => $this->round->boost ?? [],
             ],
             'news' => $news,
         ];
@@ -342,6 +351,8 @@ final class CardTable
         }
         $changed = array_column(array_filter($this->playList(), fn (array $p) => $p['changed']), 'id');
         $automatic = array_column(array_filter($this->playList(), fn (array $p) => $p['against'] !== null), 'id');
+        // Second guess: the slot of the first vote, also when it was kept or the time ran out.
+        $first = $this->plays()->where('card', 'second')->mapWithKeys(fn (CardPlay $p) => [$p->id => $p->data['from'] ?? $this->tally($p->player_id)['pick']])->all();
         $list = [];
         foreach ($done['plays'] as $i => $p) {
             $nothing = in_array($p['outcome'], ['fizzled', 'empty', 'too_late', 'no_human_answer'], true);
@@ -352,6 +363,7 @@ final class CardTable
                 'reason' => $nothing ? Words::nothing($p['outcome'], $p['card']) : null,
                 'against' => $against[$i] ?? null,
                 'changed' => in_array($p['id'], $changed, true),
+                'from' => $first[$p['id']] ?? null,
             ];
         }
 
@@ -399,6 +411,8 @@ final class CardTable
             'counts' => (object) $plays->whereNull('against_id')->countBy('player_id')->all(),
             'gag' => ($gag = $this->gagOn($player)) === null ? null : [...$gag, 'text' => Words::gag()],
             'disguised' => $mine->contains('card', 'disguise'),
+            'boost' => $this->round->boost ?? [],
+            'boost_from' => Deck::boostFrom($this->target()),
             'news' => $this->newsFor($player),
             'second' => $this->round->second_ends_at === null || $this->round->isClosed() ? null : [
                 'yours' => $second !== null,
@@ -638,6 +652,12 @@ final class CardTable
     {
         return $this->plays()->map(fn (CardPlay $p) => ['id' => $p->id, 'player' => $p->player_id, 'card' => $p->card, 'target' => $p->target_id,
             'against' => $p->against_id, 'late' => (bool) ($p->data['late'] ?? false), 'changed' => (bool) ($p->data['changed'] ?? false)])->values()->all();
+    }
+
+    /** Points to win this game. */
+    private function target(): int
+    {
+        return (int) ($this->round->room?->target ?? Scoring::DEFAULT_TARGET);
     }
 
     private static function cost(string $card): int

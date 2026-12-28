@@ -430,6 +430,9 @@ final class Resolver
             $double = isset($doubles[$voter]);
             if ($author === 'AI') {
                 $add($voter, $double ? 2 : 1, $double ? 'double_right' : 'found', $voter);
+                if (in_array($voter, $input['boost'] ?? [], true)) {
+                    $add($voter, (int) config('cards.last_third_points'), 'last_right', $voter);
+                }
 
                 continue;
             }

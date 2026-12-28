@@ -17,7 +17,8 @@ Card keys: `peek second shield double gag pickpocket swap mirror disguise frame`
 ## Data
 
 **`CardRules`** (page prop `cardRules`, the same for everybody, does not change during a game): `names`, `texts`, `costs`
-(each by card key), `rare` (keys), `modes` (rulesets that can have cards), `target`, `start_energy`, `max_energy`,
+(each by card key), `rare` (keys), `modes` (rulesets that can have cards), `target`, `boost_from` (points of the leader
+from which the last place scores more, in a game to `target`; null = off), `boost_text` (the line when that begins), `start_energy`, `max_energy`,
 `hand_limit`, `automatic` (Shield and Mirror work by themselves), `swap_preview`.
 
 **`CardState`** (`game.cards`, only mine, new with every reply and every 2.5 s). `null` or missing: no cards in this
@@ -33,12 +34,14 @@ round, or I am not in it.
 | `counts` | player id → number of face-down cards. All that is known of others |
 | `gag` | null, or `words`, `exact`, `text` ("exactly 5 words") |
 | `disguised` | my answer will be the AI's |
+| `boost` | player ids whose right guess gives more this round, the same list for everybody; empty = nobody |
+| `boost_from` | as in CardRules, for the goal of this game |
 | `news[]` | Pickpocket last round: `kind` (`took`, `lost`), `player`, `card` |
 | `second` | null, or `yours`, `seconds_left`, `counts` (votes per answer slot) and `pick` (both null unless `yours`) |
 
 **`CardResult`** (`result.cards`, the same for everybody, only after the vote): `plays[]` (`id`, `by`, `card`, `target`,
-`automatic`, `status`, `reason`, `against`, `changed`), `names`, `framed`, `gagged`, `disguised`, `reasons` (player id →
-why they got points). `status`: `ok`, `stopped`, `bounced`, `bounced_stopped`, `nothing`. Turn it into sentences with
+`automatic`, `status`, `reason`, `against`, `changed`, `from` = Second guess: answer slot of the first vote), `names`, `framed`, `gagged`, `disguised`, `reasons` (player id →
+why they got points; the extra point of the last place is its own entry, `last_right`), `boost`. `status`: `ok`, `stopped`, `bounced`, `bounced_stopped`, `nothing`. Turn it into sentences with
 `stepsOf()`.
 
 `nameOf(id)` gives a name, `look(id)` the `colors` and `seed` of that player's orb.

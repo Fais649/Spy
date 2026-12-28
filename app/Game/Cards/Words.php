@@ -65,6 +65,12 @@ final class Words
         };
     }
 
+    /** The line when the last places begin to score more. */
+    public static function boost(): string
+    {
+        return 'Last place: a right guess gives '.(1 + (int) config('cards.last_third_points')).' points now.';
+    }
+
     /** Why a card did nothing, for the reveal. */
     public static function nothing(string $outcome, string $card): string
     {

@@ -25,6 +25,7 @@ use Random\Randomizer;
  * @property int $game
  * @property bool $cards played with cards (then CardTable has the hands and plays)
  * @property int|null $game_round 1, 2, ... within its game (rounds with cards)
+ * @property array<int, string>|null $boost players whose right guess gives more in this round, fixed when it opens
  * @property array<string, mixed>|null $card_effects what the cards did, stored at the close (`news` is private)
  * @property array<int, string>|null $players who was in the room when the round opened (null in rounds from before)
  * @property string|null $ai_device the player whose device writes the AI's answer
@@ -40,11 +41,11 @@ class Round extends Model
     protected $fillable = ['room_id', 'asker_id', 'question', 'ruleset', 'fell_back', 'voters', 'game', 'answer_order', 'vote_ends_at', 'closed_at',
         'question_key', 'players_count', 'ai_model', 'ai_source', 'test',
         'players', 'ai_device', 'ai_claimed_at', 'ai_seen_at',
-        'cards', 'game_round'];
+        'cards', 'game_round', 'boost'];
 
     protected function casts(): array
     {
-        return ['cards' => 'boolean', 'game_round' => 'integer', 'second_ends_at' => 'datetime', 'card_effects' => 'array', 'voters' => 'array', 'players' => 'array', 'ai_claimed_at' => 'datetime', 'ai_seen_at' => 'datetime', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'test' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
+        return ['cards' => 'boolean', 'game_round' => 'integer', 'second_ends_at' => 'datetime', 'card_effects' => 'array', 'boost' => 'array', 'voters' => 'array', 'players' => 'array', 'ai_claimed_at' => 'datetime', 'ai_seen_at' => 'datetime', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'test' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Room, Round> */

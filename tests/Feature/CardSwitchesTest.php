@@ -3,6 +3,7 @@
 use App\Events\GuessMade;
 use App\Events\RoundClosed;
 use App\Game\Cards\CardTable;
+use App\Game\Cards\Deck;
 use App\Models\CardPlay;
 use App\Models\HandCard;
 use App\Models\Room;
@@ -87,6 +88,52 @@ test('the numbers and modes of the page come from the config', function () {
     $id = call_as($this, 'ann', 'POST', '/rooms/KX7Q/rounds', ['question' => 'why', 'ruleset' => 'one', 'players' => ['ann', 'bob']])->json('round_id');
     $state = cards_of($this, $id, 'bob');
     expect($state['energy'])->toMatchArray(['total' => 1, 'next' => 2])->and($state['hand'])->toHaveCount(1);
+});
+
+/** Plays rounds in which only `winner` finds the AI, until they have that many points. */
+function lead(mixed $test, string $winner, int $points): void
+{
+    for ($i = 0; $i < $points; $i++) {
+        $id = card_round($test);
+        write_as($test, $id, FOUR);
+        write_ai($test, $id);
+        // Everybody else takes the winner's own answer for nothing: no vote but the winner's.
+        call_as($test, 'ann', 'POST', "/rounds/$id/voting")->assertOk();
+        call_as($test, $winner, 'POST', "/rounds/$id/guesses", ['slot' => slots_by_author($id)['AI']])->assertOk();
+        $test->travel(120)->seconds();
+        call_as($test, 'ann', 'GET', "/rounds/$id")->assertJsonPath('closed', true);
+    }
+}
+
+test('from 7 of 10 points on, a right guess of the last places gives one point more, with Double 3', function (bool $on) {
+    config(['cards.last_third_bonus' => $on]);
+    card_game($this);
+    lead($this, 'ann', 6);
+    $id = card_round($this);
+    expect(cards_of($this, $id, 'ann')['boost'])->toBe([]);   // 6 points: not yet
+    write_as($this, $id, FOUR);
+    write_ai($this, $id);
+    vote_all($this, $id, ['ann' => 'AI', 'bob' => 'cat', 'cat' => 'dan', 'dan' => 'AI']);   // ann 7, bob 0, cat 1, dan 2
+    $id = card_round($this, ['bob' => ['double']]);
+    $boost = $on ? ['bob'] : [];
+    foreach (FOUR as $p) {
+        expect(cards_of($this, $id, $p))->toMatchArray(['boost' => $boost, 'boost_from' => $on ? 7 : null]);
+    }
+    play_card($this, $id, 'bob', 'double')->assertOk();
+    write_as($this, $id, FOUR);
+    write_ai($this, $id);
+    $res = vote_all($this, $id, ['ann' => 'dan', 'bob' => 'AI', 'cat' => 'AI', 'dan' => 'cat']);
+    expect($res['points'])->toEqual(['bob' => $on ? 3 : 2, 'cat' => 2, 'dan' => 1])->and($res['totals'])->toEqual(['ann' => 7, 'bob' => $on ? 3 : 2, 'cat' => 3, 'dan' => 3]);
+    expect($res['cards']['boost'])->toBe($boost)->and(array_column($res['cards']['reasons']['bob'], 'points', 'kind'))->toBe($on ? ['double_right' => 2, 'last_right' => 1] : ['double_right' => 2]);
+})->with(['on' => true, 'off' => false]);
+
+test('who gets the bonus: shared last places all, level nobody, other goals the same share', function () {
+    expect(Deck::boosted(['a' => 7, 'b' => 1, 'c' => 1, 'd' => 4], 10))->toBe(['b', 'c'])
+        ->and(Deck::boosted(['a' => 8, 'b' => 8], 10))->toBe([])
+        ->and(Deck::boosted(['a' => 6, 'b' => 1], 10))->toBe([])
+        ->and(array_map(Deck::boostFrom(...), [3, 5, 7, 10, 15]))->toBe([3, 4, 5, 7, 11]);
+    config(['cards.last_third_bonus' => false]);
+    expect(Deck::boosted(['a' => 9, 'b' => 1], 10))->toBe([])->and(CardTable::pageRules()['boost_from'])->toBeNull();
 });
 
 // ---------- twice, late, by hand ----------
