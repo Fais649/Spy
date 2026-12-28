@@ -137,6 +137,52 @@ Final card costs / weights (common weight 3, rare weight 1; from the threshold c
 - `frame`: cost 2, weight 1
 - Double or Nothing and Disguise: left out of this recommendation (other worker). For reference, this simulation used `double` cost 3 weight 3 and `disguise` cost 3 weight 1; Double is the only remaining card over 2× average use (2.1× with triggers), so the other worker's cost change should land on that.
 
+### Skill range, stronger T, and capped E (decided rules follow-up)
+
+All runs here use decided rules, sensible cards-on, modes `auto`/`all`, N=3..8, 2000 games/combo, 3 workers, both **final costs** (`F`) and **starting costs** (`S`). Skill sets: `full` = 0.1..0.9 (as before), `narrow` = 0.3..0.7, `equal` = all players at 0.5 for both skills (best guesser not applicable there). `D` = planned last-place draw 2 keep 1 (on below except ET1 includes E; all runs here have D=1). `E` = last player +1 energy each round, now **capped at 5** as the rule says (the earlier grid had let E reach 6). `T1` = original T: last player right guess counts 2 (+1 extra) once leader has two thirds of target (7 of 10). `T_half1` = T active once leader has half target (5 of 10), +1 extra. `T_half2` = T from half target onward, +2 extra (right guess counts 3).
+
+| Cost | Skills | Scenario | auto LH/luck (per-N) | all LH/luck (per-N) | auto BG | all BG |
+|---|---|---|---:|---:|---:|---:|
+| F | narrow | D1E0T0 (base) | 0.409 (0.291..0.467) | 0.411 (0.307..0.491) | 0.368 | 0.366 |
+| F | narrow | D1E0T1 (T1) | **0.555 (0.377..0.643)** | **0.609 (0.413..0.754)** | 0.369 | 0.365 |
+| F | narrow | D1E1T1 (E capped5 + T1) | 0.547 (0.370..0.636) | 0.619 (0.416..0.756) | 0.365 | 0.363 |
+| S | narrow | D1E0T0 (base) | 0.356 (0.336..0.391) | 0.363 (0.331..0.398) | 0.331 | 0.339 |
+| S | narrow | D1E0T1 (T1) | **0.568 (0.489..0.677)** | **0.569 (0.479..0.640)** | 0.335 | 0.338 |
+| S | narrow | D1E1T1 (E capped5 + T1) | 0.556 (0.441..0.662) | 0.594 (0.494..0.677) | 0.329 | 0.327 |
+| F | equal | D1E0T0 (base) | 0.453 (0.361..0.526) | 0.439 (0.333..0.491) | n/a | n/a |
+| F | equal | D1E0T1 (T1) | 0.592 (0.453..0.686) | 0.601 (0.436..0.710) | n/a | n/a |
+| F | equal | D1E1T1 (E capped5 + T1) | 0.586 (0.441..0.679) | 0.607 (0.417..0.711) | n/a | n/a |
+| S | equal | D1E0T0 (base) | 0.384 (0.356..0.402) | 0.360 (0.290..0.421) | n/a | n/a |
+| S | equal | D1E0T1 (T1) | 0.595 (0.477..0.701) | 0.597 (0.488..0.709) | n/a | n/a |
+| S | equal | D1E1T1 (E capped5 + T1) | 0.602 (0.497..0.710) | 0.580 (0.431..0.700) | n/a | n/a |
+
+Full-range reference (same runs): base F 0.236 auto / 0.275 all, S 0.251 / 0.255; T1 F 0.345 / 0.395, S 0.400 / 0.425; ET1 (E capped 5) F 0.335 / 0.391, S 0.401 / 0.440. (Earlier Part A grid with E able to reach 6 had F ET1 0.372 / 0.434; capped E is lower and, if anything, slightly lowers the result, so the earlier “none reaches the goal” conclusion is unchanged.)
+
+**Stronger T versions** (D=1, E=0):
+
+| Cost | Skills | Scenario | Mode | LH/luck (per-N) | BG |
+|---|---|---|---:|---:|---:|
+| F | full | T_half1 (half target, +1) | auto | 0.499 (0.371..0.697) | 0.527 |
+| F | full | T_half1 | all | 0.554 (0.426..0.633) | 0.508 |
+| F | full | T_half2 (half target, +2) | auto | 0.756 (0.612..0.946) | 0.485 |
+| F | full | T_half2 | all | 0.814 (0.627..0.951) | 0.462 |
+| S | full | T_half1 | auto | 0.587 (0.424..0.811) | 0.465 |
+| S | full | T_half1 | all | 0.624 (0.526..0.722) | 0.444 |
+| S | full | T_half2 | auto | 0.813 (0.624..1.075) | 0.426 |
+| S | full | T_half2 | all | 0.886 (0.728..1.030) | 0.412 |
+| F | narrow | T_half1 (half target, +1) | auto | 0.734 (0.663..0.796) | 0.366 |
+| F | narrow | T_half1 | all | 0.792 (0.621..0.921) | 0.359 |
+| F | narrow | T_half2 (half target, +2) | auto | 0.997 (0.921..1.035) | 0.350 |
+| F | narrow | T_half2 | all | 1.021 (0.825..1.138) | 0.341 |
+| S | narrow | T_half1 | auto | 0.769 (0.672..0.953) | 0.322 |
+| S | narrow | T_half1 | all | 0.767 (0.632..0.856) | 0.329 |
+| S | narrow | T_half2 | auto | 1.001 (0.844..1.174) | 0.315 |
+| S | narrow | T_half2 | all | 1.038 (0.874..1.204) | 0.320 |
+
+**E alone with energy capped at 5** (D=1, no T): full range F 0.226 auto / 0.271 all (BG 0.543/0.531), S 0.254 / 0.275 (BG 0.482/0.472); narrow range F 0.403 / 0.413 (BG 0.365/0.367), S 0.348 / 0.381 (BG 0.329/0.327). E alone adds essentially nothing (and ET1 adds nothing over T1); every E run here is capped at 5.
+
+**Answer — smallest change reaching half to two thirds of luck at the 0.3–0.7 range:** **T1 alone with the planned draw2 (D1E0T1)**, i.e. keep the original last-third double (right guess counts 2 once the leader has two thirds of the target, 7 of 10), with **no extra last-place energy**. At narrow range it lands in the band for **both cost sets and both modes**: final 0.555 auto / 0.609 all, starting 0.568 auto / 0.569 all. Both stronger T versions overshoot at 0.3–0.7 (T_half1 0.734–0.792 final / 0.767–0.769 starting; T_half2 ~1.0× luck), so they are too much. The skill range is clearly part of the earlier failure: at equal skills even the base is 0.44–0.45 final (0.36–0.38 starting) and T1 reaches 0.59–0.60; at 0.3–0.7 base is 0.41 final / 0.36 starting and T1 reaches the band; at full 0.1–0.9 T1 still only reaches 0.35–0.40 final (0.40–0.43 starting). Best guesser with narrow T1 stays above luck in every N (auto/all avg 0.369/0.365 final vs luck 0.203; 0.335/0.338 starting vs 0.203; per-N all above 1/N). Caveat: per-N spread at narrow T1 is still wide (auto 0.377–0.643 final, all 0.413–0.754 final), so individual table sizes can sit just outside the band even when the average is inside; no best-guesser number exists for equal players.
+
 ---
 
 Older pre-DECIDED report follows (see §7 for its legacy flags):
@@ -585,4 +631,4 @@ node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto
 node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --energy-start=2 --target-cards=10 --passive-defense=true --disguise-min=4 --disguise-once=true --cards-in-one=false
 ```
 
-Two consecutive default runs were diffed byte-for-byte identical. `--setup` accepts `given` (starting costs), `balanced` (final decided costs, default), or `predecided` (the §1-5 pre-DECIDED balanced set). `--preset=legacy` restores the pre-DECIDED rules. Optional `--override-file=path` (JSON `{ "cards": { ... }, "rules": { ... } }`) was used for tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers`, and the rule flags above are available (workers are capped at 3).
+Two consecutive default runs were diffed byte-for-byte identical. `--setup` accepts `given` (starting costs), `balanced` (final decided costs, default), or `predecided` (the §1-5 pre-DECIDED balanced set). `--preset=legacy` restores the pre-DECIDED rules. Optional `--override-file=path` (JSON `{ "cards": { ... }, "rules": { ... } }`) was used for tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers`, and the rule flags above are available (workers are capped at 3). Skill/comeback follow-up flags: `--skill-min=0.3 --skill-max=0.7`, `--equal-skills=true`, `--last-energy-cap=true`, `--last-threshold=half|twothirds`, `--last-third-extra=1|2` (e.g. narrow T1: `--games=2000 --conditions=sensible --modes=auto,all --skill-min=0.3 --skill-max=0.7 --last-third-bonus=true`).

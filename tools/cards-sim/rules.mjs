@@ -118,7 +118,14 @@ export const DEFAULT_RULE_OPTIONS = {
   // Comeback switches (part A; default off except the planned last-place draw):
   lastPlaceDraw2: true, // last place (alone/shared, not all level) draws 2 keeps 1
   lastEnergyBonus: false, // last place gets +1 energy each round
-  lastThirdBonus: false, // last place right guess counts 2 once leader has >= 2/3 target
+  lastEnergyBonusCap: true, // +1 energy stops at energyMax ("at most 5")
+  lastThirdBonus: false, // last place right guess counts extra once leader threshold reached
+  lastThirdThresholdNum: 2, // active when leader * den >= target * num
+  lastThirdThresholdDen: 3,
+  lastThirdBonusExtra: 1, // extra points for a last-place right guess (0=1pt, 1=2pts, 2=3pts)
+  skillMin: NUMBERS.SKILL_MIN,
+  skillMax: NUMBERS.SKILL_MAX,
+  equalSkills: false, // all players set to the midpoint of skillMin/skillMax
 };
 
 // Pre-DECIDED rules, kept for reproducing the older RESULTS sections.
@@ -229,20 +236,27 @@ export function shuffle(arr, rng) {
 }
 
 // ---------- fixed skill rosters ----------
-export function rosterFor(n) {
+export function rosterFor(n, rules = {}) {
+  const min = rules.skillMin ?? NUMBERS.SKILL_MIN;
+  const max = rules.skillMax ?? NUMBERS.SKILL_MAX;
+  const equal = !!rules.equalSkills;
+  const mid = (min + max) / 2;
   const gs = [];
   for (let i = 0; i < n; i++) {
-    gs.push(
-      NUMBERS.SKILL_MIN +
-        ((NUMBERS.SKILL_MAX - NUMBERS.SKILL_MIN) * i) / (n - 1),
-    );
+    gs.push(equal ? mid : min + ((max - min) * i) / (n - 1));
   }
-  const rng = makeRng(hashSeed(0x51ee7, n));
+  const fullRange =
+    Math.abs(min - NUMBERS.SKILL_MIN) < 1e-9 &&
+    Math.abs(max - NUMBERS.SKILL_MAX) < 1e-9;
+  const seed = equal
+    ? hashSeed(0x51ee7, n, 1)
+    : fullRange
+      ? hashSeed(0x51ee7, n)
+      : hashSeed(0x51ee7, n, Math.round(min * 1000), Math.round(max * 1000));
+  const rng = makeRng(seed);
   const perm = shuffle([...Array(n).keys()], rng);
-  const ws = perm.map(
-    (idx) =>
-      NUMBERS.SKILL_MIN +
-      ((NUMBERS.SKILL_MAX - NUMBERS.SKILL_MIN) * idx) / (n - 1),
+  const ws = perm.map((idx) =>
+    equal ? mid : min + ((max - min) * idx) / (n - 1),
   );
   return gs.map((g, i) => ({ id: i, g, w: ws[i] }));
 }
@@ -624,7 +638,14 @@ export function applySecondGuesses(votes, seconds, voters, slots, n) {
 
 // ---------- scoring (real Scoring.php + mockup card rules) ----------
 // effects may be the resolveRound output; votes is array length n (-2 = no vote).
-export function scoreRound({ n, players, votes, effects, lastThirdVoters = null }) {
+export function scoreRound({
+  n,
+  players,
+  votes,
+  effects,
+  lastThirdVoters = null,
+  lastThirdBonusExtra = 1,
+}) {
   const points = new Array(n).fill(0);
   const moved = { double: 0, frame: 0, swap: 0, disguise: 0 };
   let found = 0;
@@ -644,7 +665,7 @@ export function scoreRound({ n, players, votes, effects, lastThirdVoters = null 
         moved.double += 1;
       }
       if (lastThirdVoters && lastThirdVoters.has(v)) {
-        points[v] += 1; // last-third right guess counts 2 (extra +1)
+        points[v] += lastThirdBonusExtra; // last-place right guess bonus (default +1 => 2 pts)
       }
       continue;
     }

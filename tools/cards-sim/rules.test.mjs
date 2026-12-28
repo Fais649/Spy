@@ -70,6 +70,28 @@ test('last-third right guess adds an extra point', () => {
     lastThirdVoters: new Set([0]),
   });
   assert.deepEqual(res.points, [2, 0, 1]);
+  const res2 = scoreRound({
+    n,
+    players: [0, 1, 2],
+    votes,
+    effects,
+    lastThirdVoters: new Set([0]),
+    lastThirdBonusExtra: 2,
+  });
+  assert.deepEqual(res2.points, [3, 0, 1]);
+});
+
+test('skill ranges: narrow 0.3-0.7 and equal players', () => {
+  const narrow = rosterFor(5, { skillMin: 0.3, skillMax: 0.7 });
+  for (const p of narrow) {
+    assert.ok(p.g >= 0.3 - 1e-12 && p.g <= 0.7 + 1e-12);
+    assert.ok(p.w >= 0.3 - 1e-12 && p.w <= 0.7 + 1e-12);
+  }
+  const equal = rosterFor(5, { equalSkills: true, skillMin: 0.1, skillMax: 0.9 });
+  for (const p of equal) {
+    assert.equal(p.g, 0.5);
+    assert.equal(p.w, 0.5);
+  }
 });
 
 test('rule switches: passive Shield/Mirror cannot be played; Disguise min players', () => {

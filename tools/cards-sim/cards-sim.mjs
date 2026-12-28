@@ -496,7 +496,12 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     }
     const energies = new Array(n).fill(baseEnergy);
     if (rules.lastEnergyBonus) {
-      for (const p of lastPlayers) energies[p] += 1;
+      for (const p of lastPlayers) {
+        energies[p] += 1;
+        if (rules.lastEnergyBonusCap) {
+          energies[p] = Math.min(energies[p], rules.energyMax);
+        }
+      }
     }
     for (let p = 0; p < n; p++) {
       if (energies[p] > maxEnergySeen) maxEnergySeen = energies[p];
@@ -505,7 +510,12 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     if (rules.lastThirdBonus && lastPlayers.size > 0) {
       let leader = 0;
       for (let p = 0; p < n; p++) leader = Math.max(leader, totals[p]);
-      if (leader * 3 >= target * 2) lastThirdVoters = lastPlayers;
+      if (
+        leader * rules.lastThirdThresholdDen >=
+        target * rules.lastThirdThresholdNum
+      ) {
+        lastThirdVoters = lastPlayers;
+      }
     }
     const roundCtx = roundCtxFor(
       n,
@@ -657,6 +667,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       votes: finalVotes,
       effects,
       lastThirdVoters,
+      lastThirdBonusExtra: rules.lastThirdBonusExtra,
     });
     if (cardsOn) {
       for (const key of ['double', 'frame', 'swap', 'disguise']) {
@@ -769,6 +780,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       votes: cfVotes,
       effects: emptyEffects(n),
       lastThirdVoters: finalTrace.lastThirdVoters,
+      lastThirdBonusExtra: rules.lastThirdBonusExtra,
     });
     const cfTotals = finalTrace.preTotals.slice();
     for (let p = 0; p < n; p++) cfTotals[p] += cfScore.points[p];
@@ -793,8 +805,9 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
 function runCombo(combo, games, seed, resolved, rosterCache) {
   const { n, mode, condition } = combo;
   const rules = resolved.rules || DEFAULT_RULE_OPTIONS;
-  const roster = rosterCache.get(n) || rosterFor(n);
-  rosterCache.set(n, roster);
+  const rosterKey = `${n}|${rules.skillMin}|${rules.skillMax}|${rules.equalSkills}`;
+  const roster = rosterCache.get(rosterKey) || rosterFor(n, rules);
+  rosterCache.set(rosterKey, roster);
   const bestGuestId = bestGuesserOf(roster);
   const cardsOn =
     condition !== 'none' && !(mode === 'one' && !rules.cardsInOne);
@@ -866,6 +879,10 @@ function parseArgs(argv) {
     preset: 'decided',
     ruleOverrides: {},
   };
+  const ruleFloat = (key, val) => {
+    const n = Number(val);
+    if (Number.isFinite(n)) opts.ruleOverrides[key] = n;
+  };
   const ruleInt = (key, val) => {
     opts.ruleOverrides[key] = parseInt(val, 10);
   };
@@ -904,7 +921,21 @@ function parseArgs(argv) {
     else if (key === 'cards-in-one') ruleBool('cardsInOne', val);
     else if (key === 'last-place-draw2') ruleBool('lastPlaceDraw2', val);
     else if (key === 'last-energy-bonus') ruleBool('lastEnergyBonus', val);
+    else if (key === 'last-energy-cap') ruleBool('lastEnergyBonusCap', val);
     else if (key === 'last-third-bonus') ruleBool('lastThirdBonus', val);
+    else if (key === 'last-threshold') {
+      if (val === 'half') {
+        opts.ruleOverrides.lastThirdThresholdNum = 1;
+        opts.ruleOverrides.lastThirdThresholdDen = 2;
+      } else {
+        opts.ruleOverrides.lastThirdThresholdNum = 2;
+        opts.ruleOverrides.lastThirdThresholdDen = 3;
+      }
+    } else if (key === 'last-third-extra')
+      ruleInt('lastThirdBonusExtra', val);
+    else if (key === 'skill-min') ruleFloat('skillMin', val);
+    else if (key === 'skill-max') ruleFloat('skillMax', val);
+    else if (key === 'equal-skills') ruleBool('equalSkills', val);
   }
   return opts;
 }
