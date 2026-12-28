@@ -42,6 +42,11 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('rooms', fn (Request $request) => Limit::perMinute(20)->by('rooms|'.$request->ip()));
         // A whole party often shares one address (home wifi): six players polling every few seconds fit easily.
+        // The analytics password: 5 tries a minute and 20 an hour per address.
+        RateLimiter::for('stats-login', fn (Request $request) => [
+            Limit::perMinute(5)->by('stats|'.$request->ip()),
+            Limit::perHour(20)->by('stats-h|'.$request->ip()),
+        ]);
         RateLimiter::for('rounds', fn (Request $request) => Limit::perMinute(1500)->by('rounds|'.$request->ip()));
     }
 

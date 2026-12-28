@@ -27,6 +27,23 @@ final class Questions
         return self::$all;
     }
 
+    /** A stable id for a stored question (the analytics group by it). */
+    public static function key(string $question): string
+    {
+        return substr(sha1($question), 0, 10);
+    }
+
+    /** question key => text, for the analytics page. */
+    public static function byKey(): array
+    {
+        $map = [];
+        foreach (self::all() as $q) {
+            $map[self::key($q)] = $q;
+        }
+
+        return $map;
+    }
+
     /**
      * A question this room has not had in the current pass through the list. Each pass uses every question once,
      * so the current pass is the room's last (drawn mod count) drawn questions.

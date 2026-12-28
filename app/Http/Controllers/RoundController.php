@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Events\GuessMade;
 use App\Game\Guest;
 use App\Game\Questions;
+use App\Game\RoundStats;
 use App\Game\Scoring;
+use App\Game\TestMark;
 use App\Models\Answer;
 use App\Models\Room;
 use App\Models\Round;
@@ -21,6 +23,14 @@ class RoundController extends Controller
 {
     /** Seconds to guess: the asker alone has time, everyone together has a clock. */
     public const VOTE_SECONDS = ['one' => 600, 'all' => 45, 'auto' => 45];
+
+    /** A test browser took part: the round is a test (never counted in the analytics). */
+    private function markTest(Request $request, Round $round): void
+    {
+        if (! $round->test && TestMark::is($request)) {
+            $round->update(['test' => true]);
+        }
+    }
 
     private function player(Request $request): string
     {
@@ -58,10 +68,14 @@ class RoundController extends Controller
         $ruleset = Scoring::effectiveRuleset($data['ruleset'], count($players));
         $auto = $ruleset === 'auto';
 
+        $question = $auto ? Questions::draw($room->id) : $data['question'];
         $round = Round::create([
             'room_id' => $room->id,
             'asker_id' => $auto ? '' : $caller,
-            'question' => $auto ? Questions::draw($room->id) : $data['question'],
+            'question' => $question,
+            'question_key' => $auto ? Questions::key($question) : null,
+            'players_count' => count($players),
+            'test' => TestMark::is($request),
             'ruleset' => $ruleset,
             'fell_back' => $ruleset !== $data['ruleset'],
             'voters' => $ruleset === 'one' ? [$caller] : $players,
@@ -80,7 +94,12 @@ class RoundController extends Controller
     public function answer(Request $request, Round $round): JsonResponse
     {
         $player = $this->player($request);
-        $data = $request->validate(['text' => 'required|string|max:200', 'ai' => 'boolean']);
+        $data = $request->validate([
+            'text' => 'required|string|max:200',
+            'ai' => 'boolean',
+            'model' => 'nullable|string|max:100',
+            'source' => 'nullable|in:model,cut,stored',
+        ]);
         $author = ($data['ai'] ?? false) ? 'AI' : $player;
 
         abort_if($round->isClosed() || $round->isLocked() || $round->vote_ends_at !== null, 409, 'answers are closed');
@@ -90,6 +109,11 @@ class RoundController extends Controller
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
 
         Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => trim($data['text'])]);
+        if ($author === 'AI') {
+            // What the browser says about the model is unchecked: a short cleaned name and one of three sources.
+            $round->update(['ai_model' => RoundStats::cleanModel($data['model'] ?? null), 'ai_source' => $data['source'] ?? null]);
+        }
+        $this->markTest($request, $round);
 
         // No answer id: ids follow the order of arrival, and nothing before the reveal may hint at the AI's answer.
         return response()->json(['ok' => true], 201);
@@ -138,6 +162,7 @@ class RoundController extends Controller
         abort_if($round->guesses()->where('voter_id', $voter)->exists(), 409, 'already guessed');
 
         $round->guesses()->create(['voter_id' => $voter, 'answer_id' => $answer->id]);
+        $this->markTest($request, $round);
         try {
             GuessMade::dispatch($round, $voter);
         } catch (\Throwable $e) {

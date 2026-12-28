@@ -210,3 +210,25 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 /* Send with too few or too many words: looks waiting, still answers a tap with what is missing. */
 .circ.wait { background: var(--ground); color: #9a9a9a; border: 1px dashed #9a9a9a; }
 .hint { margin: 0; font-size: 14px; color: var(--ink); border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 14px; max-width: 32ch; text-align: center; }
+
+/* Analytics page (/stats): the same white, thin black lines. */
+.stats { justify-content: flex-start; text-align: left; max-width: 640px; }
+.stats h2 { font-size: 30px; }
+.stats h3 { margin: 0 0 var(--s2); font: 700 15px/1.2 var(--font-text); text-transform: uppercase; letter-spacing: .08em; }
+.stats .box { width: 100%; border: var(--hair); border-radius: 22px; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+.stats .big { margin: 0; font: 54px/1 var(--font-heading); }
+.stats .rows, .stats .qs, .stats .ai { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.stats .rows li { display: grid; grid-template-columns: 1fr 90px auto; gap: 4px var(--s3); align-items: center; font-size: 15px; }
+.stats .rows small { grid-column: 1 / -1; color: var(--quiet); font-size: 12px; }
+.stats .bar { height: 8px; border: var(--hair); border-radius: 99px; overflow: hidden; }
+.stats .bar i { display: block; height: 100%; background: var(--ink); }
+.stats .qs > li { border-top: var(--hair); padding-top: var(--s3); }
+.stats summary { cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s3); list-style: none; }
+.stats summary::-webkit-details-marker { display: none; }
+.stats summary small { grid-column: 1 / -1; color: var(--quiet); font-size: 12px; }
+.stats .qt { font-size: 16px; overflow-wrap: anywhere; }
+.stats summary b { font: 20px/1 var(--font-heading); white-space: nowrap; }
+.stats .ai { margin-top: var(--s3); padding-left: var(--s3); border-left: 1px dashed var(--ink); }
+.stats .ai li { display: flex; flex-direction: column; font-size: 15px; overflow-wrap: anywhere; }
+.stats .ai small { color: var(--quiet); font-size: 12px; }
+.stats .seg button { font: 700 14px/1 var(--font-text); }

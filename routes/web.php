@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
+use App\Http\Controllers\StatsController;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -13,6 +14,11 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
 Route::get('/', [RoomController::class, 'index'])->name('home');
 Route::post('/rooms', [RoomController::class, 'store'])->middleware('throttle:rooms')->name('rooms.store');
 Route::get('/rooms/{key}', [RoomController::class, 'show'])->name('rooms.show');
+
+// Analytics, for Fais only (own password, see StatsController).
+Route::get('/stats', [StatsController::class, 'show'])->name('stats');
+Route::post('/stats/login', [StatsController::class, 'login'])->middleware('throttle:stats-login')->name('stats.login');
+Route::post('/stats/logout', [StatsController::class, 'logout'])->name('stats.logout');
 
 // The game's calls identify the player by signed headers (X-Guest-ID/Sig, see App\Game\Guest), not by the
 // session: no session row is written per call (every device polls every few seconds, SQLite has one writer),

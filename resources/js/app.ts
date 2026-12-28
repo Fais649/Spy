@@ -13,7 +13,9 @@ createInertiaApp({
     layout: (name) => {
         switch (true) {
             // The game's own pages bring their whole look (resources/css/spy.css): no header, no sidebar.
-            case name === 'Welcome' || name.startsWith('rooms/'):
+            case name === 'Welcome' ||
+                name.startsWith('rooms/') ||
+                name.startsWith('stats/'):
                 return undefined;
             case name.startsWith('auth/'):
                 return AuthLayout;

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Events\RoundClosed;
+use App\Game\RoundStats;
 use App\Game\Scoring;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -27,11 +28,12 @@ use Random\Randomizer;
  */
 class Round extends Model
 {
-    protected $fillable = ['room_id', 'asker_id', 'question', 'ruleset', 'fell_back', 'voters', 'game', 'answer_order', 'vote_ends_at', 'closed_at'];
+    protected $fillable = ['room_id', 'asker_id', 'question', 'ruleset', 'fell_back', 'voters', 'game', 'answer_order', 'vote_ends_at', 'closed_at',
+        'question_key', 'players_count', 'ai_model', 'ai_source', 'test'];
 
     protected function casts(): array
     {
-        return ['voters' => 'array', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
+        return ['voters' => 'array', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'test' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Room, Round> */
@@ -115,6 +117,11 @@ class Round extends Model
         $won = DB::table('rounds')->where('id', $this->id)->whereNull('closed_at')->update(['closed_at' => now()]) === 1;
         $this->refresh();
         if ($won) {
+            try {
+                RoundStats::record($this);
+            } catch (\Throwable $e) {
+                report($e);   // analytics must never stop a round
+            }
             try {
                 RoundClosed::dispatch($this);
             } catch (\Throwable $e) {
