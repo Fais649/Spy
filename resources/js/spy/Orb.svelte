@@ -57,15 +57,13 @@
         )[mode] ?? 1,
     );
     const blobs = $derived(
-        colors
-            .slice(0, 4)
-            .map((c, i) => ({
-                c,
-                start: rnd(seed + i) * Math.PI * 2,
-                reach: 0.2 + 0.12 * rnd(seed + i + 7),
-                turn: (1 + i * 0.35) * (i % 2 ? -1 : 1),
-                i,
-            })),
+        colors.slice(0, 4).map((c, i) => ({
+            c,
+            start: rnd(seed + i) * Math.PI * 2,
+            reach: 0.2 + 0.12 * rnd(seed + i + 7),
+            turn: (1 + i * 0.35) * (i % 2 ? -1 : 1),
+            i,
+        })),
     );
 
     function place() {

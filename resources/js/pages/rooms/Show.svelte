@@ -20,7 +20,7 @@
     import { angleAt, MAX_PLAYERS } from '@/spy/seats';
     import type { SeatView } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
-    import type { Table } from '@/spy/table.svelte';
+    import type { Choice, Table } from '@/spy/table.svelte';
     import WordEntry from '@/spy/WordEntry.svelte';
     import { game, MIN_PLAYERS_ALL, TARGETS } from '@/stores/GameStore.svelte';
     import type { Player } from '@/stores/GameStore.svelte';
@@ -493,7 +493,9 @@
         }
 
         const aimed = table?.aimed ?? null;
-        const choice: Choice[] | null = onTable ? (table?.choice ?? null) : null;
+        const choice: Choice[] | null = onTable
+            ? (table?.choice ?? null)
+            : null;
 
         for (const p of game.players) {
             if (seatMap[p.id] === undefined) {
