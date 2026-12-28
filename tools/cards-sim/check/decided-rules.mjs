@@ -176,6 +176,21 @@ try {
     eff.plays[0].status === 'bounced-stopped' && hands[0].length === 0 && hands[1].length === 0 && en[0] === 0 && en[1] === 0,
   );
 
+  // Passive triggers are uses of the card (DECIDED #4: they work by themselves, used up).
+  // f326666 increments cardPassiveTriggers but does not mark usedMatrix, so the
+  // card's usedGames/winDelta stay 0/null while triggers happen.
+  const acct = run(['--games=120', '--players=3,4', '--modes=auto,all', '--conditions=none,sensible']);
+  for (const mode of ['auto', 'all']) {
+    for (const card of ['shield', 'mirror']) {
+      const row = acct.cards[`${mode}|sensible`].cards.find((c) => c.card === card);
+      record(
+        `passive-trigger accounting: ${mode} ${card} triggers count as card uses (usedGames/winDelta)`,
+        row.passiveTriggersPerGame > 0 && row.usedGames > 0 && row.winDelta !== null,
+        `triggers/game=${row.passiveTriggersPerGame.toFixed(3)}, usedGames=${row.usedGames}, winDelta=${row.winDelta}`,
+      );
+    }
+  }
+
   // ---- DECIDED #6: cards off in one, and switch works ----
   const oneOff = run(['--games=80', '--players=3,4', '--modes=one', '--conditions=sensible']);
   const oneOn = run(['--games=80', '--players=3,4', '--modes=one', '--conditions=sensible', '--cards-in-one=true']);
