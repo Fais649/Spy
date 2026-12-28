@@ -10,4 +10,7 @@ return [
 
     // SHA-256 (hex) of the token agents' test browsers send (X-Spy-Test): their rounds are marked as tests.
     'test_token_hash' => strtolower((string) env('SPY_TEST_TOKEN_HASH', '')),
+    // /stats without the password for Fais's own devices: the VPS proxy adds X-Spy-Stats-Key only for him and strips
+    // it from everyone else; the app keeps only the key's SHA-256. Empty = password only.
+    'stats_proxy_key_sha256' => (string) env('SPY_STATS_PROXY_KEY_SHA256', ''),
 ];
