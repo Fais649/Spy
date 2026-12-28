@@ -11,6 +11,7 @@ use App\Game\TestMark;
 use App\Models\Answer;
 use App\Models\Room;
 use App\Models\Round;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -63,10 +64,13 @@ class RoundController extends Controller
             'ruleset' => 'required|in:one,all,auto',
             'players' => 'required|array|min:1|max:8',
             'players.*' => 'string|max:40',
+            'ai_device' => 'nullable|string|max:40',
         ]);
         $players = array_values(array_unique([...$data['players'], $caller]));
         $ruleset = Scoring::effectiveRuleset($data['ruleset'], count($players));
         $auto = $ruleset === 'auto';
+        // The device that opens the round names the one that writes the AI's answer; none yet: the first to ask gets it.
+        $aiDevice = in_array($data['ai_device'] ?? null, $players, true) ? $data['ai_device'] : null;
 
         $question = $auto ? Questions::draw($room->id) : $data['question'];
         $round = Round::create([
@@ -80,6 +84,10 @@ class RoundController extends Controller
             'fell_back' => $ruleset !== $data['ruleset'],
             'voters' => $ruleset === 'one' ? [$caller] : $players,
             'game' => $room->game,
+            'players' => $players,
+            'ai_device' => $aiDevice,
+            'ai_claimed_at' => $aiDevice === null ? null : now(),
+            'ai_seen_at' => $aiDevice === null ? null : now(),
         ]);
 
         return response()->json([
@@ -88,7 +96,16 @@ class RoundController extends Controller
             'fell_back' => $round->fell_back,
             'question' => $round->question,
             'voters' => $round->voters,
+            'ai_device' => $round->ai_device,
         ], 201);
+    }
+
+    /** A device with the model asks for the job of writing the AI's answer (see Round::claimAi). */
+    public function claimAi(Request $request, Round $round): JsonResponse
+    {
+        $player = $this->player($request);
+
+        return response()->json(['yours' => $round->claimAi($player)]);
     }
 
     public function answer(Request $request, Round $round): JsonResponse
@@ -107,8 +124,20 @@ class RoundController extends Controller
         // Without an asker, the players of the round answer; who joined later (or left) plays from the next round.
         abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
+        // The AI's answer comes only from the device that has the job (or gets it now, because it is free).
+        abort_if($author === 'AI' && ! $round->claimAi($player), 403, 'another device writes the answer of the AI');
 
-        Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => trim($data['text'])]);
+        try {
+            DB::transaction(function () use ($round, $author, $player, $data) {
+                Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => trim($data['text'])]);
+                // Looked at again under the write lock: the answers may have closed, or the job moved, meanwhile.
+                $round->refresh();
+                abort_if($round->isLocked() || $round->isClosed(), 409, 'answers are closed');
+                abort_if($author === 'AI' && $round->ai_device !== $player, 403, 'another device writes the answer of the AI');
+            });
+        } catch (UniqueConstraintViolationException) {
+            abort(409, 'already answered');
+        }
         if ($author === 'AI') {
             // What the browser says about the model is unchecked: a short cleaned name and one of three sources.
             $round->update(['ai_model' => RoundStats::cleanModel($data['model'] ?? null), 'ai_source' => $data['source'] ?? null]);
@@ -194,6 +223,7 @@ class RoundController extends Controller
         if ($round === null) {
             return response()->json(['round' => null]);
         }
+        $round->seenBy($player);
         $round->closeIfDone();
         $round->refresh();
         if ($round->isClosed()) {
@@ -207,6 +237,7 @@ class RoundController extends Controller
     public function show(Request $request, Round $round): JsonResponse
     {
         $player = $this->player($request);
+        $round->seenBy($player);
         $round->closeIfDone();
 
         return $this->view($round, $player);

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Events\RoundClosed;
 use App\Game\RoundStats;
 use App\Game\Scoring;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -21,19 +22,24 @@ use Random\Randomizer;
  * @property bool $fell_back
  * @property array<int, string> $voters
  * @property int $game
+ * @property array<int, string>|null $players who was in the room when the round opened (null in rounds from before)
+ * @property string|null $ai_device the player whose device writes the AI's answer
+ * @property CarbonImmutable|null $ai_claimed_at
+ * @property CarbonImmutable|null $ai_seen_at
  * @property array<int, int>|null $answer_order answer ids in the order every device shows them (set when answers close)
- * @property \Carbon\CarbonImmutable|null $vote_ends_at
- * @property \Carbon\CarbonImmutable|null $closed_at
- * @property \Carbon\CarbonImmutable|null $created_at
+ * @property CarbonImmutable|null $vote_ends_at
+ * @property CarbonImmutable|null $closed_at
+ * @property CarbonImmutable|null $created_at
  */
 class Round extends Model
 {
     protected $fillable = ['room_id', 'asker_id', 'question', 'ruleset', 'fell_back', 'voters', 'game', 'answer_order', 'vote_ends_at', 'closed_at',
-        'question_key', 'players_count', 'ai_model', 'ai_source', 'test'];
+        'question_key', 'players_count', 'ai_model', 'ai_source', 'test',
+        'players', 'ai_device', 'ai_claimed_at', 'ai_seen_at'];
 
     protected function casts(): array
     {
-        return ['voters' => 'array', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'test' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
+        return ['voters' => 'array', 'players' => 'array', 'ai_claimed_at' => 'datetime', 'ai_seen_at' => 'datetime', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'test' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Room, Round> */
@@ -78,6 +84,58 @@ class Round extends Model
         return array_diff($this->voters, $done) === [];
     }
 
+    /** The chosen AI device counts as gone after this long without a request (it asks every 2.5 s). */
+    public const AI_GONE_SECONDS = 10;
+
+    /** The chosen AI device has this long to write; after that another device may take the job over. */
+    public const AI_LEASE_SECONDS = 45;
+
+    public function hasAiAnswer(): bool
+    {
+        return $this->answers()->where('author_id', 'AI')->exists();
+    }
+
+    /** Whether another device may take over writing the AI's answer: nobody has the job, or its device is gone or too slow. */
+    public function aiIsFree(): bool
+    {
+        return $this->ai_device === null
+            || $this->ai_seen_at === null || $this->ai_seen_at->lessThan(now()->subSeconds(self::AI_GONE_SECONDS))
+            || $this->ai_claimed_at === null || $this->ai_claimed_at->lessThan(now()->subSeconds(self::AI_LEASE_SECONDS));
+    }
+
+    /**
+     * Gives this player's device the job of writing the AI's answer, if it has it already or the job is free. Only
+     * for the players of the round, and one device at a time: of two that ask together, one gets it.
+     */
+    public function claimAi(string $player): bool
+    {
+        if ($this->isLocked() || $this->isClosed() || ($this->players !== null && ! in_array($player, $this->players, true)) || $this->hasAiAnswer()) {
+            return false;
+        }
+        if ($this->ai_device !== $player && ! $this->aiIsFree()) {
+            return false;
+        }
+        $changes = ['ai_device' => $player, 'ai_seen_at' => now()];
+        if ($this->ai_device !== $player) {
+            $changes['ai_claimed_at'] = now();
+        }
+        $won = DB::table('rounds')->where('id', $this->id)->whereNull('answer_order')
+            ->where('ai_device', $this->ai_device)->update($changes) === 1;
+        $this->refresh();
+
+        return $won || $this->ai_device === $player;
+    }
+
+    /** A sign of life from the device that writes the AI's answer. */
+    public function seenBy(string $player): void
+    {
+        if ($this->ai_device === $player && ! $this->isLocked() && ! $this->isClosed()
+            && ($this->ai_seen_at === null || $this->ai_seen_at->lessThan(now()->subSeconds(2)))) {
+            DB::table('rounds')->where('id', $this->id)->where('ai_device', $player)->update(['ai_seen_at' => now()]);
+            $this->refresh();
+        }
+    }
+
     /**
      * Closes the answers once and fixes the order every device shows them in: a fair shuffle on the server,
      * so it says nothing about who wrote what or who answered first. Whoever asks first wins; later calls keep it.
@@ -87,9 +145,14 @@ class Round extends Model
         if ($this->isLocked()) {
             return;
         }
-        $ids = $this->answers()->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $order = (new Randomizer)->shuffleArray($ids);
-        DB::table('rounds')->where('id', $this->id)->whereNull('answer_order')->update(['answer_order' => json_encode($order)]);
+        DB::transaction(function () {
+            // Writing first takes the database's write lock: no answer can slip in between the list and the order.
+            if (DB::table('rounds')->where('id', $this->id)->whereNull('answer_order')->update(['answer_order' => '[]']) !== 1) {
+                return;
+            }
+            $ids = $this->answers()->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+            DB::table('rounds')->where('id', $this->id)->update(['answer_order' => json_encode((new Randomizer)->shuffleArray($ids))]);
+        });
         $this->refresh();
     }
 
@@ -234,6 +297,9 @@ class Round extends Model
             'mine_text' => $mine === false ? null : $answers[$mine]->text,
             'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
             'voting' => $this->vote_ends_at !== null,
+            // Whose device writes the AI's answer, and whether another one may take over.
+            'ai_device' => $this->ai_device,
+            'ai_free' => ! $this->isLocked() && ! in_array('AI', $answered, true) && $this->aiIsFree(),
         ];
     }
 }

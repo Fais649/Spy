@@ -173,6 +173,9 @@ export class GameEngine {
     private pastScores: Record<string, number> = {};
     private aiGrace = false;
     private aiWritingRound: number | null = null;
+    /** Whose device writes the AI's answer this round, and whether another may take over (both as the server says). */
+    private aiDevice: string | null = null;
+    private aiFree = true;
     private capCheck: Promise<AiCapability> | null = null;
     private wasmWatch: ReturnType<typeof setInterval> | null = null;
     /** The last round whose answers are in humanLengths. */
@@ -635,13 +638,16 @@ export class GameEngine {
 
     /**
      * Who writes the AI's answer: the host if its device has the model (also when the host asks), else a computer
-     * with the model (WebGPU first, lowest id). Every device computes the same from the same player list.
+     * with the model (WebGPU first, lowest id). Every device computes the same from the same player list. The server
+     * gives the job to one device; once it says that one is gone or too slow, the choice falls on the next.
      */
     private getAiGeneratorId(): string | null {
-        const ready = this.players.filter(
+        const all = this.players.filter(
             (p) => p.modelReady && p.ver !== undefined && !p.away,
         );
-        if (ready.length === 0) return null;
+        if (all.length === 0) return null;
+        const next = all.filter((p) => !this.aiFree || p.id !== this.aiDevice);
+        const ready = next.length ? next : all;
         const host = ready.find((p) => p.isHost);
         if (host) return host.id;
         const rank = (p: Player) =>
@@ -668,6 +674,8 @@ export class GameEngine {
         this.departed = [];
         this.error = null;
         this.aiGrace = false;
+        this.aiDevice = null;
+        this.aiFree = true;
         this.stopTimer();
         this.stopVoteClock();
         if (this.revealTimer) clearTimeout(this.revealTimer);
@@ -730,6 +738,7 @@ export class GameEngine {
                 text,
                 text === null ? 'auto' : this.settings.ruleset,
                 this.players.map((p) => p.id),
+                this.getAiGeneratorId(),
             );
             if (this.phase !== 'QUESTION') return;
             this.roundId = r.round_id;
@@ -789,15 +798,30 @@ export class GameEngine {
     }
 
     private async generateAiAnswer(question: string) {
+        const me = this.localPlayer.id;
+        if (!this.localPlayer.modelReady) return;
+        // The job is mine by the server's word, or it is free and the choice falls on this device.
         if (
-            !this.localPlayer.modelReady ||
-            this.getAiGeneratorId() !== this.localPlayer.id
+            this.aiDevice !== me &&
+            !(this.aiFree && this.getAiGeneratorId() === me)
         )
             return;
         if (this.roundId === null || this.aiWritingRound === this.roundId)
             return;
         const round = this.roundId;
         this.aiWritingRound = round;
+        try {
+            if (!(await api.claimAi(round)).yours) {
+                // Another device has it. The next look at the server says when it becomes free.
+                this.aiWritingRound = null;
+                return;
+            }
+        } catch {
+            this.aiWritingRound = null;
+            return;
+        }
+        // The text stays in this function: never in the game's state, the page or the console (this device's
+        // player guesses too). Every device gets it from the server at the reveal.
         // The same length rule as people (limit on), or the lengths people used in this game (limit off): counted
         // here after each try, asked again up to twice, then cut or replaced by a stored answer.
         const rule = lengthRule(this.wordLimit, this.humanLengths);
@@ -806,9 +830,6 @@ export class GameEngine {
             rule,
         );
         const text = shaped.text.slice(0, 190);
-        console.info(
-            `[GameStore] AI answer: ${shaped.words} words (range ${rule.min}-${rule.max}, ${shaped.tries} tries, ${shaped.source})`,
-        );
         try {
             await api.answer(round, text, true, {
                 model: ai.isFake ? 'stand-in' : ai.currentModelId,
@@ -820,6 +841,8 @@ export class GameEngine {
             this.markAnswered('AI');
         } catch (e) {
             console.error('[GameStore] AI answer refused', e);
+            // A lost request, or the job went to another device: the next look at the server decides.
+            this.aiWritingRound = null;
         }
     }
 
@@ -997,6 +1020,10 @@ export class GameEngine {
             this.answeredIds = Array.from(
                 new Set([...this.answeredIds, ...p.answered]),
             );
+        if (p.ai_device !== undefined) {
+            this.aiDevice = p.ai_device;
+            this.aiFree = !!p.ai_free;
+        }
         if (p.mine_text) this.myAnswerText = p.mine_text;
         if (p.locked && p.answers)
             this.answers = p.answers.map((a) => ({
