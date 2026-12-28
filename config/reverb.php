@@ -36,7 +36,8 @@ return [
             'options' => [
                 'tls' => [],
             ],
-            'max_request_size' => env('REVERB_MAX_REQUEST_SIZE', 10_000),
+            // The result of a round with 8 players and long answers (Arabic takes 7 bytes a letter here) is over 10 kB.
+            'max_request_size' => env('REVERB_MAX_REQUEST_SIZE', 60_000),
             'scaling' => [
                 'enabled' => env('REVERB_SCALING_ENABLED', false),
                 'channel' => env('REVERB_SCALING_CHANNEL', 'reverb'),
