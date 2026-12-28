@@ -832,7 +832,10 @@
                             : `Start the round (${lobbyWait})`}
                         title="Start the round"
                         onclick={() =>
-                            ok ? game.startGame() : (startTried = true)}
+                            ok
+                                ? game.startGame()
+                                : (game.reportStartWaiting(),
+                                  (startTried = true))}
                     >
                         <Icon name="play" />
                         <svg
