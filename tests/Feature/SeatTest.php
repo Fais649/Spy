@@ -178,3 +178,30 @@ test('eight players play a round: eight answers with the AI, eight votes, nothin
     }
     expect($last->json('result.guesses'))->toHaveCount($ruleset === 'one' ? 1 : 8);
 })->with(['one', 'all', 'auto']);
+
+test('presence: an empty room (Reverb answers 404) means nobody is connected, other errors mean unknown', function () {
+    $fake = fn (int $code) => new \Illuminate\Broadcasting\Broadcasters\PusherBroadcaster(new class($code) extends \Pusher\Pusher
+    {
+        public function __construct(private int $code)
+        {
+            parent::__construct('key', 'secret', 'id');
+        }
+
+        public function getPresenceUsers(string $channel): object
+        {
+            throw new \Pusher\ApiErrorException('{}', $this->code);
+        }
+    });
+    \Illuminate\Support\Facades\Broadcast::shouldReceive('connection')->andReturn($fake(404));
+    expect((new Presence)->ids(1))->toBe([]);
+    \Illuminate\Support\Facades\Broadcast::swap(new class($fake(500))
+    {
+        public function __construct(private $b) {}
+
+        public function connection()
+        {
+            return $this->b;
+        }
+    });
+    expect((new Presence)->ids(1))->toBeNull();
+});
