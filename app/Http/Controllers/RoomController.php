@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Game\Cards\CardTable;
 use App\Game\Guest;
 use App\Game\RoomCode;
 use App\Models\Room;
@@ -46,6 +47,7 @@ class RoomController extends Controller
         return Inertia::render('rooms/Show', [
             'room' => ['id' => $room->id, 'code' => $room->code],
             'guest' => Guest::issue(),
+            'cardRules' => CardTable::pageRules(),
             'wordLimit' => (bool) config('spy.word_limit'),
         ]);
     }

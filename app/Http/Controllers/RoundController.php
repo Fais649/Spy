@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Events\GuessMade;
+use App\Game\Cards\CardTable;
+use App\Game\Cards\Words;
 use App\Game\Guest;
 use App\Game\Questions;
 use App\Game\RoundStats;
@@ -45,11 +47,11 @@ class RoundController extends Controller
     public function game(Request $request, Room $room): JsonResponse
     {
         $this->player($request);
-        $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS)]);
+        $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS), 'cards' => 'boolean']);
         $room->increment('game');
-        $room->update(['target' => $data['target']]);
+        $room->update(['target' => $data['target'], 'cards' => $data['cards'] ?? false]);
 
-        return response()->json(['game' => $room->game, 'target' => $room->target], 201);
+        return response()->json(['game' => $room->game, 'target' => $room->target, 'cards' => $room->cards], 201);
     }
 
     /**
@@ -73,7 +75,10 @@ class RoundController extends Controller
         $aiDevice = in_array($data['ai_device'] ?? null, $players, true) ? $data['ai_device'] : null;
 
         $question = $auto ? Questions::draw($room->id) : $data['question'];
+        $cards = $room->cards && CardTable::works($ruleset, count($players));
         $round = Round::create([
+            'cards' => $cards,
+            'game_round' => $cards ? Round::where('room_id', $room->id)->where('game', $room->game)->count() + 1 : null,
             'room_id' => $room->id,
             'asker_id' => $auto ? '' : $caller,
             'question' => $question,
@@ -89,6 +94,9 @@ class RoundController extends Controller
             'ai_claimed_at' => $aiDevice === null ? null : now(),
             'ai_seen_at' => $aiDevice === null ? null : now(),
         ]);
+        if ($cards) {
+            (new CardTable($round))->deal();
+        }
 
         return response()->json([
             'round_id' => $round->id,
@@ -112,24 +120,33 @@ class RoundController extends Controller
     {
         $player = $this->player($request);
         $data = $request->validate([
-            'text' => 'required|string|max:200',
+            'text' => 'present|nullable|string|max:200',
             'ai' => 'boolean',
             'model' => 'nullable|string|max:100',
             'source' => 'nullable|in:model,cut,stored',
         ]);
         $author = ($data['ai'] ?? false) ? 'AI' : $player;
+        $text = trim((string) ($data['text'] ?? ''));
 
         abort_if($round->isClosed() || $round->isLocked() || $round->vote_ends_at !== null, 409, 'answers are closed');
         abort_if($author === $round->asker_id, 422, 'the asker does not answer');
         // Without an asker, the players of the round answer; who joined later (or left) plays from the next round.
         abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
+        $table = $round->cards && $author !== 'AI' ? new CardTable($round) : null;
+        if ($table?->isDisguised($player)) {
+            // The AI's words come when the answers close. What was typed stays for a round without an answer of the AI.
+        } elseif ($text === '') {
+            return response()->json(['message' => 'The text field is required.', 'errors' => ['text' => ['The text field is required.']]], 422);
+        } elseif (($gag = $table?->gagOn($player)) && ($gag['exact'] ? RoundStats::words($text) !== $gag['words'] : RoundStats::words($text) > $gag['words'])) {
+            return response()->json(['message' => Words::why('gag'), 'error' => 'gag'], 422);
+        }
         // The AI's answer comes only from the device that has the job (or gets it now, because it is free).
         abort_if($author === 'AI' && ! $round->claimAi($player), 403, 'another device writes the answer of the AI');
 
         try {
-            DB::transaction(function () use ($round, $author, $player, $data) {
-                Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => trim($data['text'])]);
+            DB::transaction(function () use ($round, $author, $player, $text) {
+                Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => $text]);
                 // Looked at again under the write lock: the answers may have closed, or the job moved, meanwhile.
                 $round->refresh();
                 abort_if($round->isLocked() || $round->isClosed(), 409, 'answers are closed');
@@ -180,6 +197,7 @@ class RoundController extends Controller
 
         $round->closeIfDone();
         abort_if($round->isClosed(), 409, 'the round is closed');
+        abort_if($round->second_ends_at !== null, 409, 'the votes are in');
         abort_unless(in_array($voter, $round->voters, true), 403, 'you do not guess this round');
         abort_unless($round->isLocked(), 409, 'the answers are not shown yet');
         $answerId = $round->answer_order[$data['slot']] ?? null;

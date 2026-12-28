@@ -64,12 +64,14 @@
                 class:up={p.up && !s.center}
                 class:center={s.center}
                 class:out={s.state === 'out'}
+                class:marked={s.marked}
                 style:left={s.center ? '50%' : `${p.left}px`}
                 style:top={s.center ? '50%' : `${p.top}px`}
                 role="img"
                 aria-label={s.label}
             >
                 <Orb colors={s.colors} seed={s.seed} mode={s.state} progress={s.progress ?? null} badge={s.badge ?? null} />
+                {#if s.played}<span class="played" aria-hidden="true">{s.played}</span>{/if}
                 <span class="nm">{s.center ? '' : (s.name ?? '')}</span>
                 <span class="sc">{s.score ?? ''}</span>
             </div>

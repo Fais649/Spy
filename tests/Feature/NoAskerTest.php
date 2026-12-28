@@ -226,3 +226,27 @@ test('before the reveal nothing tells which answer is the AI\'s; guesses need th
     $this->withHeaders(as_player('bob'))->postJson("/rounds/$id/guesses", ['slot' => 0])->assertStatus(409);
     $this->withHeaders(as_player('bob'))->postJson("/rounds/$id/reveal")->assertOk()->assertJsonMissingPath('answers.0.id')->assertJsonMissingPath('answers.0.author_id');
 });
+
+
+test('the host leaves in the question phase after the server opened its round: the new host\'s round is the one played', function () {
+    auto_room();
+    // The old host's request reached the server, but the host closed the tab before telling anyone.
+    $orphan = $this->withHeaders(as_player('host'))->postJson('/rooms/QW3E/rounds', ['ruleset' => 'auto', 'players' => ['host', 'ann', 'bob']])->json('round_id');
+    // The new host (who did not see that round in time) opens another one.
+    $res = $this->withHeaders(as_player('ann'))->postJson('/rooms/QW3E/rounds', ['ruleset' => 'auto', 'players' => ['ann', 'bob']])->assertCreated();
+    $id = $res->json('round_id');
+    expect($id)->toBeGreaterThan($orphan)->and($res->json('question'))->not->toBe(Round::find($orphan)->question);
+    // Every device that asks the server finds the new round, and the game goes on in it.
+    expect($this->withHeaders(as_player('bob'))->getJson('/rooms/QW3E/round')->json('round.round_id'))->toBe($id);
+    foreach (['ann', 'bob'] as $p) {
+        $this->withHeaders(as_player($p))->postJson("/rounds/$id/answers", ['text' => "plain words from $p"])->assertCreated();
+    }
+    $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/answers", ['text' => 'the machine writes this', 'ai' => true])->assertCreated();
+    $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/voting")->assertOk();
+    $s = slots_by_author($id);
+    $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/guesses", ['slot' => $s['AI']])->assertOk();
+    expect($this->withHeaders(as_player('bob'))->postJson("/rounds/$id/guesses", ['slot' => $s['ann']])->json('closed'))->toBeTrue();
+    // The orphan never opened its vote: it never closes and never counts in the statistics.
+    expect(Round::find($orphan)->isClosed())->toBeFalse()
+        ->and(\Illuminate\Support\Facades\DB::table('round_stats')->pluck('round_id')->all())->toBe([$id]);
+});

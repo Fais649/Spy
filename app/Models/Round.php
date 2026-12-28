@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Events\RoundClosed;
+use App\Game\Cards\CardTable;
 use App\Game\RoundStats;
 use App\Game\Scoring;
 use Carbon\CarbonImmutable;
@@ -22,6 +23,9 @@ use Random\Randomizer;
  * @property bool $fell_back
  * @property array<int, string> $voters
  * @property int $game
+ * @property bool $cards played with cards (then CardTable has the hands and plays)
+ * @property int|null $game_round 1, 2, ... within its game (rounds with cards)
+ * @property array<string, mixed>|null $card_effects what the cards did, stored at the close (`news` is private)
  * @property array<int, string>|null $players who was in the room when the round opened (null in rounds from before)
  * @property string|null $ai_device the player whose device writes the AI's answer
  * @property CarbonImmutable|null $ai_claimed_at
@@ -35,11 +39,12 @@ class Round extends Model
 {
     protected $fillable = ['room_id', 'asker_id', 'question', 'ruleset', 'fell_back', 'voters', 'game', 'answer_order', 'vote_ends_at', 'closed_at',
         'question_key', 'players_count', 'ai_model', 'ai_source', 'test',
-        'players', 'ai_device', 'ai_claimed_at', 'ai_seen_at'];
+        'players', 'ai_device', 'ai_claimed_at', 'ai_seen_at',
+        'cards', 'game_round'];
 
     protected function casts(): array
     {
-        return ['voters' => 'array', 'players' => 'array', 'ai_claimed_at' => 'datetime', 'ai_seen_at' => 'datetime', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'test' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
+        return ['cards' => 'boolean', 'game_round' => 'integer', 'second_ends_at' => 'datetime', 'card_effects' => 'array', 'voters' => 'array', 'players' => 'array', 'ai_claimed_at' => 'datetime', 'ai_seen_at' => 'datetime', 'answer_order' => 'array', 'fell_back' => 'boolean', 'game' => 'integer', 'test' => 'boolean', 'vote_ends_at' => 'datetime', 'closed_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Room, Round> */
@@ -150,6 +155,9 @@ class Round extends Model
             if (DB::table('rounds')->where('id', $this->id)->whereNull('answer_order')->update(['answer_order' => '[]']) !== 1) {
                 return;
             }
+            if ($this->cards) {
+                (new CardTable($this))->settle();
+            }
             $ids = $this->answers()->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
             DB::table('rounds')->where('id', $this->id)->update(['answer_order' => json_encode((new Randomizer)->shuffleArray($ids))]);
         });
@@ -176,8 +184,18 @@ class Round extends Model
         if ($this->isClosed() || ! ($this->allGuessed() || $this->timeIsUp())) {
             return false;
         }
+        if ($this->cards && (new CardTable($this))->holdsForSecondGuess()) {
+            return false;
+        }
         $this->lockAnswers();
-        $won = DB::table('rounds')->where('id', $this->id)->whereNull('closed_at')->update(['closed_at' => now()]) === 1;
+        $won = DB::transaction(function () {
+            $won = DB::table('rounds')->where('id', $this->id)->whereNull('closed_at')->update(['closed_at' => now()]) === 1;
+            if ($won && $this->cards) {
+                DB::table('rounds')->where('id', $this->id)->update(['card_effects' => json_encode((new CardTable($this))->close())]);
+            }
+
+            return $won;
+        });
         $this->refresh();
         if ($won) {
             try {
@@ -211,12 +229,25 @@ class Round extends Model
             ->where('rounds.game', $this->game)
             ->where('rounds.id', '<=', $this->id)
             ->whereNotNull('rounds.closed_at')
-            ->get(['guesses.voter_id', 'guesses.answer_id', 'answers.author_id']);
-        $totals = [];
+            ->get(['guesses.round_id', 'guesses.voter_id', 'guesses.answer_id', 'answers.author_id']);
+        $rounds = [];
         foreach ($rows as $row) {
             $points = Scoring::score([['voter_id' => $row->voter_id, 'answer_id' => (int) $row->answer_id]], [(int) $row->answer_id => $row->author_id])['points'];
             foreach ($points as $id => $p) {
-                $totals[$id] = ($totals[$id] ?? 0) + $p;
+                $rounds[(int) $row->round_id][$id] = ($rounds[(int) $row->round_id][$id] ?? 0) + $p;
+            }
+        }
+        // Rounds with cards: their points were counted with the cards' effects when they closed.
+        foreach (self::where('room_id', $this->room_id)->where('game', $this->game)->where('id', '<=', $this->id)
+            ->whereNotNull('closed_at')->whereNotNull('card_effects')->pluck('card_effects', 'id') as $roundId => $effects) {
+            $rounds[(int) $roundId] = $effects['points'];
+        }
+        // Double or nothing can cost a point, but a total never falls below 0: so round by round.
+        ksort($rounds);
+        $totals = [];
+        foreach ($rounds as $points) {
+            foreach ($points as $id => $p) {
+                $totals[$id] = max(0, ($totals[$id] ?? 0) + $p);
             }
         }
         ksort($totals);
@@ -235,7 +266,7 @@ class Round extends Model
         $guesses = $this->guesses()->orderBy('id')->get(['voter_id', 'answer_id'])
             ->map(fn ($g) => ['voter_id' => $g->voter_id, 'answer_id' => (int) $g->answer_id, 'slot' => $slot[(int) $g->answer_id] ?? null])->all();
         $authors = $answers->pluck('author_id', 'id')->all();
-        $score = Scoring::score($guesses, $authors);
+        $score = $this->card_effects ?? Scoring::score($guesses, $authors);
         $target = (int) ($this->room?->target ?? Scoring::DEFAULT_TARGET);
         $totals = $this->gameTotals();
 
@@ -252,6 +283,7 @@ class Round extends Model
             'target' => $target,
             'totals' => (object) $totals,
             'winners' => Scoring::winners($totals, $target),
+            'cards' => $this->cards ? ($this->card_effects['public'] ?? null) : null,
         ];
     }
 
@@ -281,6 +313,7 @@ class Round extends Model
         $answers = $this->orderedAnswers();
         $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
         $answered = $answers->pluck('author_id')->sort()->values()->all();
+        $cards = $this->cards ? new CardTable($this) : null;
         $mine = $answers->search(fn (Answer $a) => $a->author_id === $player);
 
         return [
@@ -294,9 +327,11 @@ class Round extends Model
             'locked' => $this->isLocked(),
             'answers' => $this->isLocked() ? $answers->values()->map(fn ($a, $i) => ['slot' => $i, 'text' => $a->text])->all() : [],
             'mine' => $mine === false ? null : ($this->isLocked() ? $mine : null),
-            'mine_text' => $mine === false ? null : $answers[$mine]->text,
+            // With Disguise the text turns into the AI's at the very moment the answers close: not from a reply that began before.
+            'mine_text' => $mine === false || ($cards?->isDisguised($player) && ! $this->isLocked()) ? null : $answers[$mine]->text,
             'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
             'voting' => $this->vote_ends_at !== null,
+            'cards' => $cards?->state($player),
             // Whose device writes the AI's answer, and whether another one may take over.
             'ai_device' => $this->ai_device,
             'ai_free' => ! $this->isLocked() && ! in_array('AI', $answered, true) && $this->aiIsFree(),
