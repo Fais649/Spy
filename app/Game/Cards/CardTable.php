@@ -28,6 +28,8 @@ final class CardTable
         $cards = config('cards.cards');
 
         return [
+            'names' => array_map(fn (array $c) => $c['name'], $cards),
+            'texts' => collect($cards)->map(fn (array $c, string $card) => Words::text($card))->all(),
             'costs' => array_map(fn (array $c) => $c['cost'], $cards),
             'rare' => array_keys(array_filter($cards, fn (array $c) => $c['weight'] < max(array_column($cards, 'weight')))),
             'modes' => array_values(array_filter(['one', 'all', 'auto'], self::allowed(...))),
@@ -35,7 +37,6 @@ final class CardTable
             'start_energy' => Energy::forRound(1),
             'max_energy' => (int) config('cards.energy.max'),
             'hand_limit' => (int) config('cards.hand_limit'),
-            'gag' => self::gagRule(),
             'automatic' => (bool) config('cards.defence_automatic'),
             'swap_preview' => (bool) config('cards.swap_preview'),
         ];
@@ -379,7 +380,8 @@ final class CardTable
 
         return [
             'round' => (int) $this->round->game_round,
-            'energy' => ['left' => $total - (int) $mine->sum('cost'), 'total' => $total, 'max' => (int) config('cards.energy.max')],
+            'energy' => ['left' => $total - (int) $mine->sum('cost'), 'total' => $total, 'max' => (int) config('cards.energy.max'),
+                'next' => Energy::forRound((int) $this->round->game_round + 1)],
             'hand' => $hand->map(fn (HandCard $c) => $this->describe($player, $c))->values()->all(),
             'draw' => ['last' => (bool) $draw->last_place, 'cards' => $drawn->map($card)->values()->all(),
                 'choose' => match (true) {
@@ -395,7 +397,7 @@ final class CardTable
             ])->values()->all(),
             // Face down: only how many, and a Shield or Mirror that worked by itself is not among them.
             'counts' => (object) $plays->whereNull('against_id')->countBy('player_id')->all(),
-            'gag' => $this->gagOn($player),
+            'gag' => ($gag = $this->gagOn($player)) === null ? null : [...$gag, 'text' => Words::gag()],
             'disguised' => $mine->contains('card', 'disguise'),
             'news' => $this->newsFor($player),
             'second' => $this->round->second_ends_at === null || $this->round->isClosed() ? null : [

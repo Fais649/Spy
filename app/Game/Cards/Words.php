@@ -45,6 +45,26 @@ final class Words
         };
     }
 
+    /** The one line on a card: what it does, as the switches in config/cards.php have it now. */
+    public static function text(string $card): string
+    {
+        $automatic = (bool) config('cards.defence_automatic');
+
+        return match ($card) {
+            'peek' => 'See one answer before you write.',
+            'second' => 'See the votes, change yours once.',
+            'shield' => $automatic ? 'Works from your hand: stops a card played on you.' : 'Stops a card played on you.',
+            'mirror' => $automatic ? 'Works from your hand: a card played on you hits its player.' : 'A card played on you hits its player.',
+            'double' => 'Right: 2 points. Wrong: lose 1.',
+            'gag' => 'They answer in '.self::gag().'.',
+            'pickpocket' => 'Take a random card from them.',
+            'swap' => config('cards.swap_preview') ? 'See their answer. Then your two answers may change names.' : 'Your answer and theirs change names.',
+            'disguise' => "Your answer is the AI's answer.",
+            'frame' => 'Votes on their answer score for you.',
+            default => '',
+        };
+    }
+
     /** Why a card did nothing, for the reveal. */
     public static function nothing(string $outcome, string $card): string
     {

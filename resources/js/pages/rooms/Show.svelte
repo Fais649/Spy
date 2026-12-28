@@ -6,7 +6,7 @@
     import CardDraw from '@/spy/CardDraw.svelte';
     import CardHand from '@/spy/CardHand.svelte';
     import CardReveal from '@/spy/CardReveal.svelte';
-    import { gagText, reasonText, type CardRules } from '@/spy/cards';
+    import { reasonText, type CardRules } from '@/spy/cards';
     import Gems from '@/spy/Gems.svelte';
     import Icon from '@/spy/Icon.svelte';
     import { lookFor } from '@/spy/look';
@@ -1068,13 +1068,11 @@
             {:else}
                 {@const gag = game.cards?.gag}
                 {#if gag}<p class="hint" role="alert">
-                        <b>Gag:</b> somebody played it on you. Answer in {gagText(
-                            gag,
-                        )}.
+                        <b>Gag:</b> somebody played it on you. Answer in {gag.text}.
                     </p>{/if}
                 <WordEntry
                     placeholder={gag
-                        ? `Your answer, ${gagText(gag)}`
+                        ? `Your answer, ${gag.text}`
                         : wordLimit
                           ? 'Your answer, 5 to 10 words'
                           : 'Your answer'}

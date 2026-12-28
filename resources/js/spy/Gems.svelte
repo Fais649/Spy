@@ -1,6 +1,6 @@
 <script lang="ts">
     // Energy: full, used this round, or still locked (later rounds).
-    let { left, total, max }: { left: number; total: number; max: number } =
+    let { left, total, max }: { left: number; total: number; max: number; next?: number } =
         $props();
     const locked = $derived(max - total);
 </script>

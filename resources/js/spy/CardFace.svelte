@@ -1,8 +1,6 @@
 <script lang="ts">
     // One card: icon, name, one short line, its cost. A button when it can be tapped, else a plain picture of it.
     import {
-        CARD_NAMES,
-        cardText,
         type CardKey,
         type CardRules,
     } from './cards';
@@ -27,16 +25,16 @@
     } = $props();
 
     const rare = $derived(rules.rare.includes(card));
-    const text = $derived(cardText(card, rules));
+    const text = $derived(rules.texts[card]);
     const tag = $derived(why ?? (note || (rare ? 'Rare' : '')));
     const label = $derived(
-        `${CARD_NAMES[card]}, costs ${rules.costs[card]}${rare ? ', rare' : ''}. ${text}${why ? ` ${why}.` : note ? ` ${note}.` : ''}`,
+        `${rules.names[card]}, costs ${rules.costs[card]}${rare ? ', rare' : ''}. ${text}${why ? ` ${why}.` : note ? ` ${note}.` : ''}`,
     );
 </script>
 
 {#snippet face()}
     <span class="top"
-        ><Icon name={card} /><span class="nm">{CARD_NAMES[card]}</span></span
+        ><Icon name={card} /><span class="nm">{rules.names[card]}</span></span
     >
     <span class="tx">{text}</span>
     {#if tag}<span class="tag">{tag}</span>{/if}

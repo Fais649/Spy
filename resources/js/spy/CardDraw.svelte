@@ -1,7 +1,7 @@
 <script lang="ts">
     // The card drawn this round. The last place draws two and keeps one; a full hand lets one go.
     import CardFace from './CardFace.svelte';
-    import { CARD_NAMES, type CardRules, type CardState } from './cards';
+    import { type CardRules, type CardState } from './cards';
     import Gems from './Gems.svelte';
     import Icon from './Icon.svelte';
 
@@ -31,8 +31,8 @@
 {#each cards.news as n (n.kind + n.player + n.card)}
     <p class="hint" role="status">
         {n.kind === 'took'
-            ? `Pickpocket: you took ${CARD_NAMES[n.card]} from ${nameOf(n.player)}.`
-            : `Pickpocket: ${nameOf(n.player)} took ${CARD_NAMES[n.card]} from you.`}
+            ? `Pickpocket: you took ${rules.names[n.card]} from ${nameOf(n.player)}.`
+            : `Pickpocket: ${nameOf(n.player)} took ${rules.names[n.card]} from you.`}
     </p>
 {/each}
 <Gems {...cards.energy} />
@@ -52,7 +52,7 @@
     </div>
 {:else if draw?.choose === 'drop'}
     <p class="line">
-        You draw {draw.cards.map((c) => CARD_NAMES[c.card]).join(' and ')}. Your
+        You draw {draw.cards.map((c) => rules.names[c.card]).join(' and ')}. Your
         hand is full ({rules.hand_limit}). Let one go:
     </p>
     <div class="hand">

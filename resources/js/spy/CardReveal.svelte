@@ -2,7 +2,6 @@
     // After the vote: every played card turns over together, then one step per card in the order they act.
     import { onMount, tick } from 'svelte';
     import {
-        CARD_NAMES,
         stepsOf,
         type CardKey,
         type CardResult,
@@ -33,7 +32,7 @@
         ondone: () => void;
     } = $props();
 
-    const steps = $derived(stepsOf(result, me, nameOf));
+    const steps = $derived(stepsOf(result, rules.names, me, nameOf));
     // svelte-ignore state_referenced_locally
     let open = $state(!live);
     // svelte-ignore state_referenced_locally
@@ -73,7 +72,7 @@
         class="chip"
         class:rare={rules.rare.includes(card)}
         class:void={nothing}
-        ><Icon name={card} />{CARD_NAMES[card]}
+        ><Icon name={card} />{rules.names[card]}
         <span class="c">{rules.costs[card]}</span></span
     >
 {/snippet}

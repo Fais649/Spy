@@ -109,7 +109,7 @@ test('the first round deals the start hand and one card, energy starts at the se
     $id = call_as($this, 'ann', 'POST', '/rooms/KX7Q/rounds', ['ruleset' => 'auto', 'players' => FOUR])->json('round_id');
     foreach (FOUR as $p) {
         $c = cards_of($this, $id, $p);
-        expect($c['hand'])->toHaveCount(config('cards.start_hand') + 1)->and($c['energy'])->toBe(['left' => 2, 'total' => 2, 'max' => 5])->and($c['draw']['choose'])->toBeNull();
+        expect($c['hand'])->toHaveCount(config('cards.start_hand') + 1)->and($c['energy'])->toBe(['left' => 2, 'total' => 2, 'max' => 5, 'next' => 3])->and($c['draw']['choose'])->toBeNull();
     }
     expect(cards_of($this, $id, 'eve'))->toBeNull();
 });
@@ -192,7 +192,7 @@ test('Gag: at most 3 words without the word limit, exactly 5 with it', function 
     card_game($this);
     $id = card_round($this, ['ann' => ['gag']]);
     play_card($this, $id, 'ann', 'gag', 'bob')->assertOk();
-    expect(cards_of($this, $id, 'bob')['gag'])->toBe($limit ? ['words' => 5, 'exact' => true] : ['words' => 3, 'exact' => false]);
+    expect(cards_of($this, $id, 'bob')['gag'])->toBe($limit ? ['words' => 5, 'exact' => true, 'text' => 'exactly 5 words'] : ['words' => 3, 'exact' => false, 'text' => 'at most 3 words']);
     call_as($this, 'bob', 'POST', "/rounds/$id/answers", ['text' => $bad])->assertStatus(422)->assertJson(['error' => 'gag']);
     call_as($this, 'bob', 'POST', "/rounds/$id/answers", ['text' => $good])->assertCreated();
 })->with([[false, 'one two three four', 'one two'], [true, 'one two three four', 'one two three four five']]);

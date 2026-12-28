@@ -2,8 +2,6 @@
     // My hand while the answers are written: pick a card, choose a player if it needs one, and what I have played.
     import CardFace from './CardFace.svelte';
     import {
-        CARD_NAMES,
-        cardText,
         type CardRules,
         type CardState,
     } from './cards';
@@ -76,7 +74,7 @@
 </script>
 
 {#if target}
-    <h2 tabindex="-1" bind:this={head}>{CARD_NAMES[target.card]}</h2>
+    <h2 tabindex="-1" bind:this={head}>{rules.names[target.card]}</h2>
     {#if seen}
         <p class="quote">
             <small>{nameOf(seen.target)} wrote</small>{seen.text ??
@@ -111,7 +109,7 @@
             (target.card === 'swap' && rules.swap_preview)
                 ? 'Whose answer do you want to see?'
                 : 'On whom?'}
-            {cardText(target.card, rules)}
+            {rules.texts[target.card]}
         </p>
         <div class="targets">
             {#each target.targets ?? [] as t (t.id)}
@@ -144,7 +142,7 @@
                 <li class="fd">
                     <span class="cardback" aria-hidden="true"></span>
                     <span
-                        >{CARD_NAMES[p.card]}{p.automatic
+                        >{rules.names[p.card]}{p.automatic
                             ? ' worked: somebody played a card on you'
                             : p.target
                               ? ` on ${nameOf(p.target)}`
@@ -153,7 +151,7 @@
                     {#if p.can_take_back}<button
                             class="circ s"
                             type="button"
-                            aria-label="Take back {CARD_NAMES[p.card]}"
+                            aria-label="Take back {rules.names[p.card]}"
                             title="Take back"
                             onclick={() => !busy && onback(p.id)}
                             ><Icon name="x" /></button
@@ -190,7 +188,7 @@
             <div class="detail">
                 {#if sel.automatic}
                     <p class="line">
-                        {CARD_NAMES[sel.card]} works by itself when somebody plays
+                        {rules.names[sel.card]} works by itself when somebody plays
                         a card on you. It costs {rules.costs[sel.card]} energy then{sel.why
                             ? ': you do not have it now'
                             : ''}.
@@ -199,7 +197,7 @@
                     <p class="line">{sel.why}.</p>
                 {:else}
                     <p class="line">
-                        {CARD_NAMES[sel.card]}: {cardText(sel.card, rules)}
+                        {rules.names[sel.card]}: {rules.texts[sel.card]}
                     </p>
                     <button
                         class="pill solid"
@@ -222,13 +220,12 @@
                 >
                 <ul>
                     {#each cards.hand as c (c.id)}<li>
-                            {CARD_NAMES[c.card]}: {c.why
+                            {rules.names[c.card]}: {c.why
                                 ? c.why.charAt(0).toLowerCase() + c.why.slice(1)
                                 : 'works by itself'}.
                         </li>{/each}
                 </ul>
-                {#if cards.energy.total < cards.energy.max}Next round you have {cards
-                        .energy.total + 1} energy.{/if}
+                {#if cards.energy.next > cards.energy.total}Next round you have {cards.energy.next} energy.{/if}
             </div>
         {/if}
     {/if}

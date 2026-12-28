@@ -1,5 +1,5 @@
-// The ten cards as the page shows them. Costs, rarities and every rule come from the server (config/cards.php);
-// here are only the words for them.
+// The data of the cards as the server sends it, and the sentences of the reveal. Names, texts, costs and every rule come
+// from the server (config/cards.php and App\Game\Cards\Words): none is written down here. See docs/cards-views.md.
 
 export type CardKey =
     | 'peek'
@@ -15,6 +15,9 @@ export type CardKey =
 
 /** What the page needs to know of config/cards.php (a page prop). */
 export interface CardRules {
+    names: Record<CardKey, string>;
+    /** The one line on each card. */
+    texts: Record<CardKey, string>;
     costs: Record<CardKey, number>;
     rare: CardKey[];
     /** Rulesets that can be played with cards. */
@@ -24,7 +27,6 @@ export interface CardRules {
     start_energy: number;
     max_energy: number;
     hand_limit: number;
-    gag: { words: number; exact: boolean };
     /** Shield and Mirror work by themselves from the hand. */
     automatic: boolean;
     swap_preview: boolean;
@@ -46,7 +48,8 @@ export interface HandCard {
 /** My cards in the open round, as the server tells only me. */
 export interface CardState {
     round: number;
-    energy: { left: number; total: number; max: number };
+    /** `next`: what the next round has. */
+    energy: { left: number; total: number; max: number; next: number };
     hand: HandCard[];
     draw: {
         last: boolean;
@@ -66,7 +69,8 @@ export interface CardState {
     }[];
     /** How many cards each player has face down (never which). */
     counts: Record<string, number>;
-    gag: { words: number; exact: boolean } | null;
+    /** Gag on me; `text` reads like "exactly 5 words". */
+    gag: { words: number; exact: boolean; text: string } | null;
     disguised: boolean;
     /** What happened to my hand after the last round (Pickpocket). */
     news: { kind: 'took' | 'lost'; player: string; card: CardKey }[];
@@ -114,53 +118,6 @@ export interface CardResult {
     reasons: Record<string, PointReason[]>;
 }
 
-export const CARD_NAMES: Record<CardKey, string> = {
-    peek: 'Peek',
-    second: 'Second guess',
-    shield: 'Shield',
-    double: 'Double or nothing',
-    gag: 'Gag',
-    pickpocket: 'Pickpocket',
-    swap: 'Swap',
-    mirror: 'Mirror',
-    disguise: 'Disguise',
-    frame: 'Frame',
-};
-
-export const gagText = (g: { words: number; exact: boolean }) =>
-    g.exact ? `exactly ${g.words} words` : `at most ${g.words} words`;
-
-export function cardText(card: CardKey, rules: CardRules): string {
-    switch (card) {
-        case 'peek':
-            return 'See one answer before you write.';
-        case 'second':
-            return 'See the votes, change yours once.';
-        case 'shield':
-            return rules.automatic
-                ? 'Works from your hand: stops a card played on you.'
-                : 'Stops a card played on you.';
-        case 'mirror':
-            return rules.automatic
-                ? 'Works from your hand: a card played on you hits its player.'
-                : 'A card played on you hits its player.';
-        case 'double':
-            return 'Right: 2 points. Wrong: lose 1.';
-        case 'gag':
-            return `They answer in ${gagText(rules.gag)}.`;
-        case 'pickpocket':
-            return 'Take a random card from them.';
-        case 'swap':
-            return rules.swap_preview
-                ? 'See their answer. Then your two answers may change names.'
-                : 'Your answer and theirs change names.';
-        case 'disguise':
-            return "Your answer is the AI's answer.";
-        case 'frame':
-            return 'Votes on their answer score for you.';
-    }
-}
-
 const GROUPS: [string, CardKey[]][] = [
     ['Shield and Mirror first', ['mirror', 'shield']],
     ['While writing', ['peek', 'gag', 'disguise']],
@@ -184,6 +141,7 @@ export interface Step {
 /** One step per played card, in the order the cards act. `me` reads as "you". */
 export function stepsOf(
     result: CardResult,
+    names: CardRules['names'],
     me: string,
     nameOf: (id: string) => string,
 ): Step[] {
@@ -198,7 +156,7 @@ export function stepsOf(
     for (const [group, cards] of GROUPS)
         for (const card of cards)
             for (const p of result.plays.filter((x) => x.card === card)) {
-                const name = CARD_NAMES[card];
+                const name = names[card];
                 const step = (
                     text: string,
                     extra: Partial<Step> = {},
@@ -226,7 +184,7 @@ export function stepsOf(
                         );
                         continue;
                     }
-                    const what = CARD_NAMES[hit.card];
+                    const what = names[hit.card];
                     const back = card === 'shield' && hit.by === p.by;
                     step(
                         card === 'mirror'
