@@ -12,11 +12,12 @@ return [
     // Cards every player starts a game with, before the first draw.
     'start_hand' => 2,
     'cards_per_round' => 1,
-    // Last place (alone or shared, only when not everybody is level) draws this many and keeps last_place_keep.
+    // Last place (alone or shared, only when not everybody is level) draws this many and keeps one.
     'last_place_draw' => 2,
-    'last_place_keep' => 1,
     // Points to win by default when the Cards switch is on.
     'default_target' => 10,
+    // Double or nothing: points for a right guess, and points lost for a wrong one.
+    'double' => ['right' => 2, 'wrong' => 1],
     // True: one Disguise per round for the whole table. Who plays it first has it; a second one is refused (card and
     // energy stay). Its fewest players are in its own line below.
     'disguise_once_per_round' => true,

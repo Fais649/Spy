@@ -142,6 +142,44 @@ test('who gets the bonus: shared last places all, level nobody, all five goals b
     expect(Deck::boosted(['a' => 9, 'b' => 1], 10))->toBe([])->and(CardTable::pageRules()['boost_from'])->toBeNull();
 });
 
+test('Disguise counts the players who are still there when it is played', function () {
+    card_game($this);
+    $id = card_round($this, ['ann' => ['disguise'], 'bob' => ['disguise', 'frame']]);
+    call_as($this, 'ann', 'POST', "/rounds/$id/absent", ['player_id' => 'dan'])->assertOk();
+    play_card($this, $id, 'ann', 'disguise')->assertStatus(409)->assertJson(['error' => 'too_few_players', 'message' => 'Needs 4 players.']);
+    $ann = cards_of($this, $id, 'ann');
+    expect($ann['energy']['left'])->toBe(5)->and($ann['hand'][0])->toMatchArray(['card' => 'disguise', 'why' => 'Needs 4 players']);
+    play_card($this, $id, 'bob', 'frame', 'cat')->assertOk();   // the other cards go on
+});
+
+test('a Disguise that was played stays when somebody leaves after it', function () {
+    card_game($this);
+    $id = card_round($this, ['ann' => ['disguise']]);
+    play_card($this, $id, 'ann', 'disguise')->assertOk();
+    call_as($this, 'ann', 'POST', "/rounds/$id/absent", ['player_id' => 'dan'])->assertOk();
+    call_as($this, 'ann', 'POST', "/rounds/$id/answers", ['text' => ''])->assertCreated();
+    write_as($this, $id, ['bob', 'cat']);
+    write_ai($this, $id, 'bob');
+    $res = vote_all($this, $id, ['ann' => 'AI', 'bob' => 'ann', 'cat' => 'ann']);
+    expect(array_column($res['answers'], 'text', 'author_id')['ann'])->toBe('the AI wrote this')->and($res['points'])->toEqual(['ann' => 3]);
+});
+
+test('others see a player in Disguise as still writing until the answers close', function () {
+    card_game($this);
+    $id = card_round($this, ['ann' => ['disguise']]);
+    play_card($this, $id, 'ann', 'disguise')->assertOk();
+    call_as($this, 'ann', 'POST', "/rounds/$id/answers", ['text' => ''])->assertCreated();
+    write_as($this, $id, ['bob']);
+    $see = fn (string $p) => call_as($this, $p, 'GET', "/rounds/$id")->json();
+    expect($see('bob')['answered'])->toBe(['bob'])->and($see('ann')['answered'])->toBe(['ann', 'bob'])->and($see('bob')['all_answered'])->toBeFalse();
+    write_as($this, $id, ['cat', 'dan']);
+    expect($see('bob')['all_answered'])->toBeFalse();   // the AI is missing
+    write_ai($this, $id, 'bob');
+    // Now the answers can close; until then the list still leaves ann out.
+    expect($see('bob')['all_answered'])->toBeTrue()->and($see('bob')['answered'])->toBe(['AI', 'bob', 'cat', 'dan']);
+    call_as($this, 'bob', 'POST', "/rounds/$id/reveal")->assertOk()->assertJsonPath('answered', ['AI', 'ann', 'bob', 'cat', 'dan']);
+});
+
 // ---------- twice, late, by hand ----------
 
 test('coming back finds the same hand, energy and plays, and draws nothing new', function () {

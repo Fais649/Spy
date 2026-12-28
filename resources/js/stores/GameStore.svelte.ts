@@ -1029,8 +1029,8 @@ export class GameEngine {
         if (round === null) return;
         this.error = null;
         try {
+            // No message to the others: they see a player in Disguise as still writing (see Round::overview).
             await api.answer(round, draft.trim());
-            rtc.broadcast('SUBMIT_ANSWER', { roundId: round });
             this.emit({ type: 'answered', playerId: this.localPlayer.id });
             this.markAnswered(this.localPlayer.id);
         } catch {
@@ -1258,6 +1258,8 @@ export class GameEngine {
         if (p.round_id !== this.roundId) return;
         this.voters = p.voters;
         this.takeAnswers(p);
+        if (p.all_answered && this.phase === 'ANSWERING')
+            return this.endAnsweringPhase();
         this.checkAnswerCompletion();
         // The device that writes the AI's answer changed (reload, screen lock): write it if it is missing.
         if (

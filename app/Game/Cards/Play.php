@@ -81,7 +81,9 @@ final class Play
             return self::RULESET_OFF;
         }
         $players = array_values($state['players']);
-        if (count($players) < (int) $definition['min_players']) {
+        // Disguise counts who is still there when it is played; the other cards who began the round.
+        $around = $card === 'disguise' ? array_intersect($players, $state['present'] ?? $players) : $players;
+        if (count($around) < (int) $definition['min_players']) {
             return self::TOO_FEW_PLAYERS;
         }
         // 'voting': the answers are shown and this player has not voted yet.

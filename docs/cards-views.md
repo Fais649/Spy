@@ -30,8 +30,8 @@ round, or I am not in it.
 | `energy` | `left`, `total` (this round), `max`, `next` (what the next round has) |
 | `hand[]` | `id`, `card`, `why` (sentence without full stop, or null = playable), `automatic`, `targets[]` (`id`, `why`) or null, `look` (Swap: `target`, `text`) or null |
 | `draw` | `last` (I am in last place), `cards[]`, `choose`: `keep`, `drop` or null |
-| `played[]` | my plays: `id`, `card`, `target`, `can_take_back`, `peek` (`text`, null = no answer of their own), `automatic` |
-| `counts` | player id → number of face-down cards. All that is known of others |
+| `played[]` | my plays: `id` (the number of the card), `card`, `target`, `can_take_back`, `peek` (`text`, null = no answer of their own), `automatic` |
+| `counts` | player id → number of face-down cards. Cards played on me are not counted for me. All that is known of others |
 | `gag` | null, or `words`, `exact`, `text` ("exactly 5 words") |
 | `disguised` | my answer will be the AI's |
 | `boost` | player ids whose right guess gives more this round, the same list for everybody; empty = nobody |
@@ -107,6 +107,8 @@ why they got points; the extra point of the last place is its own entry, `last_r
 
 - The seat number `counts` and the result are the only things about other players' cards. Do not hint at more: a Shield
   that worked shows only to its owner until the reveal.
+- `answered` leaves out others in Disguise until the answers close: they look as if they were still writing. Do not work
+  around that.
 - Everything that can be tapped is at least 44 px, reachable by keyboard, and has a name for screen readers.
 - With `prefers-reduced-motion` nothing turns or slides.
 

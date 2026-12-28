@@ -161,8 +161,8 @@ test('Pickpocket alone takes a random card and respects the hand limit', functio
         ],
     );
 
-    expect($result['steals'][0])->toBe(['play' => 0, 'thief' => 'ann', 'victim' => 'bob', 'card' => 'gag']);
-    expect($result['steals'][1])->toBe(['play' => 1, 'thief' => 'cat', 'victim' => 'bob', 'card' => 'frame']);
+    expect($result['steals'][0])->toBe(['play' => 0, 'thief' => 'ann', 'victim' => 'bob', 'card' => 'gag', 'index' => $result['steals'][0]['index']]);
+    expect($result['steals'][1])->toBe(['play' => 1, 'thief' => 'cat', 'victim' => 'bob', 'card' => 'frame', 'index' => $result['steals'][1]['index']]);
     expect($result['hands']['bob'])->toBe([]);
     expect($result['hands']['ann'])->toBe(['swap', 'double', 'peek', 'gag']);
     expect($result['hands']['cat'])->toBe(['frame']);
@@ -434,7 +434,7 @@ test('a bounced Pickpocket makes the Mirror holder the thief', function () {
         ],
     );
 
-    expect($result['steals'])->toBe([['play' => 1, 'thief' => 'bob', 'victim' => 'ann', 'card' => 'gag']]);
+    expect($result['steals'])->toBe([['play' => 1, 'thief' => 'bob', 'victim' => 'ann', 'card' => 'gag', 'index' => $result['steals'][0]['index']]]);
     expect($result['hands']['ann'])->toBe(['peek']);
     expect($result['hands']['bob'])->toBe(['frame', 'gag']);
     expect(stepFor($result, 'pickpocket'))->toMatchArray(['status' => 'bounced', 'final' => 'ann', 'outcome' => 'stolen']);

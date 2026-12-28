@@ -48,7 +48,7 @@ test('config/cards.php holds all ten cards and every rule number', function () {
     expect(config('cards.hand_limit'))->toBe(4);
     expect(config('cards.cards_per_round'))->toBe(1);
     expect(config('cards.last_place_draw'))->toBe(2);
-    expect(config('cards.last_place_keep'))->toBe(1);
+    expect(config('cards.double'))->toBe(['right' => 2, 'wrong' => 1]);
     expect(config('cards.default_target'))->toBe(10);
     expect(config('cards.disguise_once_per_round'))->toBeTrue();
     expect(config('cards.gag'))->toBe(['word_limit_on' => ['words' => 5, 'exact' => true], 'word_limit_off' => ['words' => 3, 'exact' => false]]);

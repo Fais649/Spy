@@ -313,8 +313,10 @@ class Round extends Model
     {
         $answers = $this->orderedAnswers();
         $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
-        $answered = $answers->pluck('author_id')->sort()->values()->all();
         $cards = $this->cards ? new CardTable($this) : null;
+        $authors = $answers->pluck('author_id')->all();
+        $answered = collect($cards?->answeredFor($player) ?? $authors)->sort()->values()->all();
+        $writers = array_diff($this->players ?? $this->voters, [$this->asker_id]);
         $mine = $answers->search(fn (Answer $a) => $a->author_id === $player);
 
         return [
@@ -325,6 +327,8 @@ class Round extends Model
             'fell_back' => (bool) $this->fell_back,
             'game' => $this->game,
             'answered' => $answered,
+            // Everybody and the AI: the answers can close (somebody in Disguise is not in the list above before that).
+            'all_answered' => array_diff([...array_intersect($writers, $this->ruleset === 'one' ? $writers : $this->voters), 'AI'], $authors) === [],
             'locked' => $this->isLocked(),
             'answers' => $this->isLocked() ? $answers->values()->map(fn ($a, $i) => ['slot' => $i, 'text' => $a->text])->all() : [],
             'mine' => $mine === false ? null : ($this->isLocked() ? $mine : null),

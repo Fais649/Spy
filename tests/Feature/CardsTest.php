@@ -205,7 +205,8 @@ test('Peek shows one written answer, of a person only', function () {
     call_as($this, 'bob', 'POST', "/rounds/$id/answers", ['text' => 'a hidden draft'])->assertCreated();
     write_as($this, $id, ['dan']);
     play_card($this, $id, 'ann', 'peek', 'dan')->assertOk()->assertJsonPath('cards.played.0.peek.text', 'words of dan');
-    play_card($this, $id, 'cat', 'peek', 'bob')->assertOk()->assertJsonPath('cards.played.0.peek.text', null)->assertDontSee('a hidden draft');
+    // Somebody in Disguise looks like somebody who is still writing.
+    play_card($this, $id, 'cat', 'peek', 'bob')->assertStatus(409)->assertJson(['error' => 'target_not_answered'])->assertDontSee('a hidden draft');
 });
 
 test('Pickpocket takes a card after the round; only the two of them learn which', function () {
@@ -228,7 +229,8 @@ test('Shield works by itself, costs its energy then, and is used up', function (
     $mine = play_card($this, $id, 'ann', 'frame', 'bob')->assertOk();
     expect(json_encode($mine->json()))->not->toContain('shield');   // the attacker learns nothing yet
     $bob = cards_of($this, $id, 'bob');
-    expect($bob['energy']['left'])->toBe(4)->and($bob['hand'])->toBe([])->and($bob['played'][0]['automatic'])->toBeTrue()->and($bob['counts'])->toBe(['ann' => 1]);
+    expect($bob['energy']['left'])->toBe(4)->and($bob['hand'])->toBe([])->and($bob['played'][0]['automatic'])->toBeTrue()->and($bob['counts'])->toBe([])
+        ->and(cards_of($this, $id, 'cat')['counts'])->toBe(['ann' => 1]);   // bob is not told whose card it was
     write_as($this, $id, FOUR);
     write_ai($this, $id);
     $res = vote_all($this, $id, ['ann' => 'AI', 'bob' => 'AI', 'cat' => 'bob', 'dan' => 'bob']);
