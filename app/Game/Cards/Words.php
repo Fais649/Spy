@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Game\Cards;
+
+/** The rules answer with codes; these are the short sentences the players read. */
+final class Words
+{
+    public static function why(string $code, ?string $card = null): string
+    {
+        $rule = config("cards.cards.$card") ?? [];
+
+        return match ($code) {
+            Play::NOT_ENOUGH_ENERGY => 'Needs '.($rule['cost'] ?? 'more').' energy',
+            Play::TOO_FEW_PLAYERS => 'Needs '.($rule['min_players'] ?? 'more').' players',
+            Play::RULESET_OFF, 'no_cards' => 'No cards in this round',
+            Play::WRONG_STAGE => 'The answers are closed',
+            Play::NOT_IN_HAND, Play::UNKNOWN_CARD => 'This card is not in your hand',
+            Play::ALREADY_PLAYED => 'Played already',
+            Play::ALREADY_ANSWERED => 'You have written already',
+            Play::NO_ANSWER_OF_OWN => 'You ask: no answer of yours',
+            Play::TARGET_REQUIRED => 'Choose a player first',
+            Play::TARGET_NOT_ALLOWED => 'This card is not played on a player',
+            Play::UNKNOWN_TARGET => 'Not in this round',
+            Play::TARGET_IS_SELF => 'Not on yourself',
+            Play::NO_ANSWER_TARGET => 'Asks, no answer',
+            Play::TARGET_NOT_ANSWERED => 'Has not written yet',
+            Play::TARGET_ALREADY_ANSWERED => 'Has written already',
+            Play::TARGET_HIT_THIS_ROUND => 'One card on them per round',
+            Play::TARGET_HIT_LAST_ROUND => 'You hit them last round',
+            Play::NOBODY => 'Nobody you can pick',
+            'automatic' => 'This card works by itself',
+            'choosing' => 'Choose from your drawn cards first',
+            'nothing_to_choose' => 'There is nothing to choose',
+            'look_first' => 'Look at the answer first',
+            'looked_already' => 'You have looked at another answer with this card this round',
+            'no_look' => 'This card shows no answer',
+            // Says that it is taken, not by whom.
+            'disguise_taken' => 'Only one Disguise works per round, and one is in play already. Your card and your energy are back.',
+            'stays_played' => 'This card stays played',
+            'no_second' => 'The time to change your vote is over',
+            'no_such_answer' => 'There is no such answer',
+            'own_answer' => 'You cannot pick your own answer',
+            'gag' => 'Somebody played Gag on you: answer in '.self::gag().'.',
+            default => 'This card cannot be played now',
+        };
+    }
+
+    /** Why a card did nothing, for the reveal. */
+    public static function nothing(string $outcome, string $card): string
+    {
+        return match (true) {
+            $outcome === 'empty' => 'The hand was empty: nothing to take.',
+            $outcome === 'too_late' => 'Mirror sent it back, but that answer was already written: no effect.',
+            $outcome === 'no_human_answer' => 'There was no answer of their own to see.',
+            $card === 'swap' => 'One of them was already in a Swap: no effect.',
+            $card === 'frame' => 'Somebody framed them first: no effect.',
+            default => 'No effect.',
+        };
+    }
+
+    public static function gag(): string
+    {
+        $gag = CardTable::gagRule();
+
+        return ($gag['exact'] ? 'exactly ' : 'at most ').$gag['words'].' words';
+    }
+}

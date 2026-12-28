@@ -3,6 +3,11 @@
     import { onDestroy, onMount } from 'svelte';
     import { availableModels } from '@/services/AiEngine';
     import { rtc } from '@/services/WebRTCService';
+    import CardDraw from '@/spy/CardDraw.svelte';
+    import CardHand from '@/spy/CardHand.svelte';
+    import CardReveal from '@/spy/CardReveal.svelte';
+    import { gagText, reasonText, type CardRules } from '@/spy/cards';
+    import Gems from '@/spy/Gems.svelte';
     import Icon from '@/spy/Icon.svelte';
     import { lookFor } from '@/spy/look';
     import type { Matrix } from '@/spy/matrix';
@@ -21,13 +26,17 @@
         room,
         guest,
         wordLimit = false,
+        cardRules = null,
     }: {
         room: { id: number; code: string };
         guest: { id: string; sig: string };
         wordLimit?: boolean;
+        cardRules?: CardRules | null;
     } = $props();
     // svelte-ignore state_referenced_locally
     game.wordLimit = wordLimit;
+    // svelte-ignore state_referenced_locally
+    game.cardRules = cardRules;
 
     let joined = $state(false);
     let nameInput = $state((localStorage.getItem('displayName') || '').trim());
@@ -39,6 +48,13 @@
     let copied = $state(false);
     let now = $state(Date.now());
     let seatMap = $state<Record<string, number>>({});
+
+    /** The card whose player is being chosen; the page shows only that then. */
+    let choosing = $state<number | null>(null);
+    /** The round whose card steps I have been through. */
+    let cardsSeen = $state<number | null>(null);
+    let marked = $state<string[]>([]);
+    let secondPick = $state<number | null>(null);
 
     const me = $derived(game.localPlayer);
     const nameOf = (id: string | null | undefined, you = 'You') =>
@@ -68,6 +84,22 @@
     );
     const others = $derived(game.players.filter((p) => p.id !== game.askerId));
     const result = $derived(game.result);
+    /** The card steps come first, then who wrote what. */
+    const showCards = $derived(
+        !!result?.cards?.plays.length &&
+            cardsSeen !== result.round_id &&
+            !!cardRules,
+    );
+    const secondNow = $derived(
+        game.phase === 'GUESSING' && game.cards?.second?.yours
+            ? game.cards.second
+            : null,
+    );
+    const drawing = $derived(
+        !!game.cards &&
+            (!!game.cards.draw?.choose || game.drawSeen !== game.roundId),
+    );
+    const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
     const found = $derived((result?.found ?? 0) > 0);
     const maxScore = $derived(Math.max(0, ...game.players.map((p) => p.score)));
     /** The server names the winners; a shared win (same total at the target) has several. */
@@ -237,6 +269,22 @@
             });
         });
     }
+    /** What the cards did to this answer, in one line above it. */
+    function cardLine(author: string): string {
+        const c = result?.cards;
+        if (!c || author === 'AI') return '';
+        const named = c.names[author] ?? author;
+        const parts: string[] = [];
+        if (named !== author)
+            parts.push(
+                `${nameOf(author)} wrote it, ${nameOf(named, 'your')}${named === me.id ? '' : "'s"} name on it (Swap)`,
+            );
+        if (c.disguised.includes(author)) parts.push('Disguise');
+        else if (c.gagged.includes(author)) parts.push('Gag');
+        if (c.framed[named])
+            parts.push(`framed by ${nameOf(c.framed[named], 'you')}`);
+        return parts.join(', ');
+    }
     const scorerOne = $derived.by(() => {
         // One guesses only: who scores from the asker's pick.
         if (!result || result.ruleset !== 'one' || askerGuess === null)
@@ -300,6 +348,7 @@
                     return p.score === maxScore && maxScore > 0
                         ? 'chosen'
                         : 'idle';
+                if (showCards) return 'idle';
                 return (result?.points[p.id] ?? 0) > 0 ? 'chosen' : 'idle';
             default:
                 return 'idle';
@@ -334,12 +383,23 @@
             const pts = result?.points[p.id] ?? 0;
             let score = '';
             if (game.phase === 'ROUND_RESULT')
-                score = showScores ? String(p.score) : pts ? `+${pts}` : '';
+                score = showScores
+                    ? String(p.score)
+                    : pts && !showCards
+                      ? signed(pts)
+                      : '';
             if (game.phase === 'GAME_OVER')
                 score = p.id === winner?.id ? '' : String(p.score);
             const wins = game.phase === 'GAME_OVER' && winnerIds.includes(p.id);
             const st = orbState(p);
+            const played = ['ANSWERING', 'REVEAL', 'GUESSING'].includes(
+                game.phase,
+            )
+                ? (game.cards?.counts[p.id] ?? 0)
+                : 0;
             list[i] = {
+                played,
+                marked: showCards && marked.includes(p.id),
                 key: p.id,
                 name: p.name,
                 colors: l.colors,
@@ -360,7 +420,7 @@
                         : null,
                 score,
                 center: game.phase === 'GAME_OVER' && p.id === winner?.id,
-                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${st === 'loading' ? ', downloading the AI' : ''}${p.away ? ', away' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
+                label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${played ? `, ${played} ${played === 1 ? 'card' : 'cards'} face down` : ''}${st === 'loading' ? ', downloading the AI' : ''}${p.away ? ', away' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
             };
         }
         for (const p of game.departed) {
@@ -393,7 +453,13 @@
     const matrixKey = $derived.by(() => {
         if (!joined) return 'scan';
         if (game.phase === 'ROUND_RESULT')
-            return showScores ? 'scores' : found ? 'lock' : 'away';
+            return showScores
+                ? 'scores'
+                : showCards
+                  ? 'cards'
+                  : found
+                    ? 'lock'
+                    : 'away';
         return game.phase;
     });
     $effect(() => {
@@ -417,6 +483,10 @@
                 break;
             case 'REVEAL':
             case 'GUESSING':
+                m.show('eye', { open: 1 });
+                break;
+            case 'cards':
+                m.gaze(null);
                 m.show('eye', { open: 1 });
                 break;
             case 'lock':
@@ -469,6 +539,8 @@
             question = '';
             answer = '';
         }
+        if (game.phase !== 'ANSWERING') choosing = null;
+        if (!game.cards?.second?.yours) secondPick = null;
     });
     function lookAt(e: Event) {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -569,6 +641,7 @@
                       ? 'The others are choosing. You play from the next round.'
                       : `${asker?.name ?? 'The asker'} is choosing.`;
             case 'ROUND_RESULT':
+                if (showCards) return 'All played cards turn over.';
                 return found ? 'Found.' : 'Got away.';
             case 'GAME_OVER':
                 return winnersLine;
@@ -771,6 +844,46 @@
                         >
                     {/each}
                 </div>
+                {#if cardRules}
+                    <div
+                        class="seg cards"
+                        role="group"
+                        aria-label="Cards, chosen by the host"
+                        aria-disabled={!me.isHost || !game.cardsAllowed}
+                    >
+                        {#each [false, true] as on (on)}
+                            <button
+                                type="button"
+                                aria-pressed={(game.settings.cards &&
+                                    game.cardsAllowed) === on}
+                                aria-label={on ? 'Cards on' : 'Cards off'}
+                                title={on ? 'Play with cards' : 'No cards'}
+                                class:off={!me.isHost ||
+                                    (on && !game.cardsAllowed)}
+                                aria-disabled={!me.isHost ||
+                                    (on && !game.cardsAllowed)}
+                                onclick={() =>
+                                    !me.isHost
+                                        ? flashHint(
+                                              `${hostName} picks if you play with cards.`,
+                                          )
+                                        : on && !game.cardsAllowed
+                                          ? flashHint(
+                                                'No cards in One guesses: only one player picks.',
+                                            )
+                                          : game.setCards(on)}
+                                >{#if on}<Icon name="cards" />Cards{:else}No
+                                    cards{/if}</button
+                            >
+                        {/each}
+                    </div>
+                {/if}
+                {#if game.settings.cards && game.cardsAllowed && cardRules}<p
+                        class="note"
+                    >
+                        Everyone draws a card each round. Energy: {cardRules.start_energy}
+                        in round 1, one more each round, up to {cardRules.max_energy}.
+                    </p>{/if}
                 <p class="note">
                     {modeNote} First to {game.settings.target} points wins.
                 </p>
@@ -908,7 +1021,20 @@
                     ? game.voters
                     : others.map((p) => p.id)}
             <p class="q">{game.currentQuestion}</p>
-            {#if game.isAsker}
+            {#if drawing && game.cards && cardRules}
+                <CardDraw
+                    cards={game.cards}
+                    rules={cardRules}
+                    busy={game.cardBusy}
+                    {nameOf}
+                    onchoose={(id) => game.chooseCard(id)}
+                    ondone={() => (game.drawSeen = game.roundId)}
+                />
+            {:else if game.cards === undefined && game.settings.cards && !game.sittingOut}
+                <p class="line" role="status">Your cards are coming.</p>
+            {:else if choosing !== null}
+                <!-- the player choice below has the page to itself -->
+            {:else if game.isAsker}
                 <p class="line">Everyone answers. So does the AI.</p>
                 {@render countDots(answerers, game.answeredIds)}
             {:else if game.sittingOut}
@@ -916,21 +1042,81 @@
                     You joined during this round: you play from the next one.
                 </p>
                 {@render countDots(answerers, game.answeredIds)}
-            {:else if myAnswer}
+            {:else if myAnswer && !game.cards?.disguised}
                 <p class="quote">{myAnswer.text}</p>
                 {@render countDots(answerers, game.answeredIds)}
+            {:else if game.cards?.disguised}
+                {#if game.hasAnswered(me.id)}
+                    <p class="quote">
+                        <small>Disguise</small>Your answer is the AI's. You see
+                        it at the vote, like everyone.
+                    </p>
+                    {@render countDots(answerers, game.answeredIds)}
+                {:else}
+                    <p class="hint" role="status">
+                        <b>Disguise:</b> your answer will be the AI's, word for word.
+                        You see it at the vote, like everyone. Take the card back
+                        to write your own.
+                    </p>
+                    <button
+                        class="pill solid"
+                        type="button"
+                        onclick={() => game.submitDisguise(answer)}
+                        ><Icon name="check" />Done</button
+                    >
+                {/if}
             {:else}
+                {@const gag = game.cards?.gag}
+                {#if gag}<p class="hint" role="alert">
+                        <b>Gag:</b> somebody played it on you. Answer in {gagText(
+                            gag,
+                        )}.
+                    </p>{/if}
                 <WordEntry
-                    placeholder={wordLimit
-                        ? 'Your answer, 5 to 10 words'
-                        : 'Your answer'}
-                    limit={wordLimit}
+                    placeholder={gag
+                        ? `Your answer, ${gagText(gag)}`
+                        : wordLimit
+                          ? 'Your answer, 5 to 10 words'
+                          : 'Your answer'}
+                    limit={wordLimit || !!gag}
+                    min={gag ? (gag.exact ? gag.words : 1) : 5}
+                    max={gag ? gag.words : 10}
                     label="Send answer"
                     bind:value={answer}
                     ontype={() => game.sendTyping()}
                     onsend={(t) => game.submitAnswer(t)}
                 />
             {/if}
+            {#if game.cards && cardRules && !drawing}
+                {#if choosing === null}
+                    {#each game.cards.played.filter((p) => p.peek) as p (p.id)}
+                        <p class="quote">
+                            <small>Peek: {nameOf(p.target)}</small>{p.peek
+                                ?.text ?? 'No answer of their own this round.'}
+                        </p>
+                    {/each}
+                    <Gems {...game.cards.energy} />
+                {/if}
+                <CardHand
+                    cards={game.cards}
+                    rules={cardRules}
+                    busy={game.cardBusy}
+                    bind:choosing
+                    {nameOf}
+                    {look}
+                    onplay={(id, target) => game.playCard(id, target)}
+                    onlook={(id, target) => game.lookForSwap(id, target)}
+                    onback={(id) => game.takeBackCard(id)}
+                />
+                {#if game.hasAnswered(me.id) && choosing === null}<p
+                        class="note"
+                    >
+                        Cards can be played until the answers show.
+                    </p>{/if}
+            {/if}
+            {#if game.cardError}<p class="hint" role="alert">
+                    {game.cardError}
+                </p>{/if}
             {#if game.fellBack}<p class="note">
                     Two players: only the asker guesses this round.
                 </p>{/if}
@@ -940,6 +1126,62 @@
                     {game.currentQuestion}
                 </p>{/if}
             {@render answerPills(false)}
+        {:else if game.phase === 'GUESSING' && secondNow?.counts}
+            {@const counts = secondNow.counts}
+            {@const mine = secondNow.pick}
+            {@const chosen = secondPick ?? mine}
+            <h2>Second guess</h2>
+            <p class="line">
+                Dots: how many others picked each answer. Change your vote once,
+                or keep it. {secondNow.seconds_left} seconds.
+            </p>
+            <ul class="answers">
+                {#each ordered as a (a.id)}
+                    <li style="display:contents">
+                        <button
+                            class="ans"
+                            class:own={a.mine}
+                            style="animation:none"
+                            type="button"
+                            disabled={a.mine}
+                            aria-pressed={chosen === a.id}
+                            aria-label="{a.text}{a.mine
+                                ? ' (your answer)'
+                                : ''}, {counts[a.id] ?? 0} {counts[a.id] === 1
+                                ? 'vote'
+                                : 'votes'} from others{mine === a.id
+                                ? ', your vote'
+                                : ''}"
+                            onclick={() => (secondPick = a.id)}
+                            >{a.text}<span class="tally" aria-hidden="true"
+                                >{#each Array.from( { length: counts[a.id] ?? 0 } ) as _, i (i)}<i
+                                    ></i>{/each}</span
+                            ></button
+                        >
+                    </li>
+                {/each}
+            </ul>
+            <div class="row wrap">
+                <button
+                    class="pill"
+                    type="button"
+                    onclick={() => game.secondGuess(null)}>Keep my vote</button
+                >
+                <button
+                    class="pill solid"
+                    class:wait={chosen === mine}
+                    type="button"
+                    aria-disabled={chosen === mine}
+                    onclick={() =>
+                        chosen === mine || chosen === null
+                            ? flashHint('Tap another answer first.')
+                            : game.secondGuess(chosen)}
+                    ><Icon name="eye" />Change to this</button
+                >
+            </div>
+            {#if game.cardError}<p class="hint" role="alert">
+                    {game.cardError}
+                </p>{/if}
         {:else if game.phase === 'GUESSING'}
             {#if game.iGuess}
                 <p class="line">
@@ -948,6 +1190,11 @@
                         : 'Which one is the AI?'}
                 </p>
                 {@render answerPills(true)}
+                {#if game.myGuess === null && game.cards?.played.some((p) => p.card === 'double')}<p
+                        class="hint"
+                    >
+                        Double or nothing: right is 2 points, wrong costs 1.
+                    </p>{/if}
                 {#if game.myGuess === null}
                     <button
                         class="circ l solid"
@@ -978,6 +1225,17 @@
                 </p>
                 {@render answerPills(false)}
             {/if}
+        {:else if game.phase === 'ROUND_RESULT' && result?.cards && showCards && cardRules}
+            <CardReveal
+                result={result.cards}
+                rules={cardRules}
+                me={me.id}
+                live={game.resultLive}
+                {nameOf}
+                {look}
+                onhighlight={(ids) => (marked = ids)}
+                ondone={() => (cardsSeen = result.round_id)}
+            />
         {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
             <div class="grp">
                 <h2>{found ? 'Found.' : 'Got away.'}</h2>
@@ -1032,7 +1290,11 @@
                                     label={author?.name ?? 'a player who left'}
                                 />{/if}
                         </span>
-                        <span>{a.text}</span>
+                        <span
+                            >{#if result.cards && cardLine(a.authorId)}<span
+                                    class="by">{cardLine(a.authorId)}</span
+                                >{/if}{a.text}</span
+                        >
                         {#if voters.length}
                             <span class="votes">
                                 {#each voters as v (v.voter_id)}<span
@@ -1051,6 +1313,34 @@
                     </li>
                 {/each}
             </ul>
+            {#if result.cards}
+                <h3>Points this round</h3>
+                <ul class="pts">
+                    {#each game.players as p (p.id)}
+                        <li>
+                            <Orb
+                                colors={look(p.id).colors}
+                                seed={look(p.id).seed}
+                            />
+                            <span
+                                ><b>{nameOf(p.id)}</b>
+                                {#each result.cards.reasons[p.id] ?? [] as r, i (i)}<small
+                                        >{signed(r.points)}: {reasonText(
+                                            r,
+                                            p.id,
+                                            me.id,
+                                            nameOf,
+                                        )}</small
+                                    >{:else}<small>No points</small
+                                    >{/each}</span
+                            >
+                            <span class="p"
+                                >{signed(result.points[p.id] ?? 0)}</span
+                            >
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
             <button
                 class="circ solid"
                 type="button"

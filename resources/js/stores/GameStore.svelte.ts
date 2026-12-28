@@ -14,6 +14,7 @@ import {
     type RoundState,
 } from '@/services/api';
 import { rtc } from '@/services/WebRTCService';
+import type { CardRules, CardState } from '@/spy/cards';
 import { freePalette } from '@/spy/look';
 import { countWords, lengthRule, shapeAnswer } from '@/spy/words';
 
@@ -30,7 +31,7 @@ export interface Player {
     modelReady: boolean;
     /** The model could not load on this device: plays as a human, never writes the AI's answer. */
     modelFailed?: boolean;
-    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks). */
+    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 with the cards. */
     ver?: number;
     /** What the device can do with the model (pages from version 2 on). */
     cap?: AiCapability;
@@ -40,7 +41,7 @@ export interface Player {
     away?: boolean;
 }
 
-export const PAGE_VERSION = 3;
+export const PAGE_VERSION = 4;
 
 /** An answer as shown from the reveal on: its slot in the server's order (the same on every device), never its author. */
 export interface Answer {
@@ -56,6 +57,8 @@ export interface Settings {
     ruleset: Ruleset;
     /** Points to win, for all rulesets. */
     target: number;
+    /** Play with cards (rulesets that allow them; off by default). */
+    cards: boolean;
 }
 export type GamePhase =
     | 'LOBBY'
@@ -122,7 +125,17 @@ export class GameEngine {
         model: ai.currentModelId,
         ruleset: 'one',
         target: DEFAULT_TARGET,
+        cards: false,
     });
+    /** The server's rules for the cards (costs, modes, limits); null on a page without them. */
+    cardRules = $state<CardRules | null>(null);
+    /** My cards this round, as the server says; null in a round without cards, undefined until it has said. */
+    cards = $state<CardState | null | undefined>(undefined);
+    /** Why the last card did not go through. */
+    cardError = $state<string | null>(null);
+    cardBusy = $state(false);
+    /** The round whose drawn card I have looked at. */
+    drawSeen = $state<number | null>(null);
     /** Player id → palette index, given out by the host so no two orbs look alike. */
     palettes = $state<Record<string, number>>({});
 
@@ -270,6 +283,8 @@ export class GameEngine {
     private markAnswered(id: string) {
         if (!this.answeredIds.includes(id))
             this.answeredIds = [...this.answeredIds, id];
+        // Who has answered decides which cards can be played on whom.
+        if (this.cards && this.phase === 'ANSWERING') this.syncFromServer();
         this.checkAnswerCompletion();
     }
 
@@ -455,6 +470,7 @@ export class GameEngine {
             target: TARGETS.includes(s.target ?? 0)
                 ? (s.target as number)
                 : DEFAULT_TARGET,
+            cards: !!s.cards,
         };
         if (!availableModels.some((m) => m.id === s.model)) return;
         if (modelChanged || !this.loadRequested) {
@@ -489,6 +505,72 @@ export class GameEngine {
             return;
         this.settings = { ...this.settings, target: t };
         rtc.broadcast('SETTINGS', this.settings);
+    }
+
+    /** Whether the chosen ruleset can be played with cards. */
+    get cardsAllowed() {
+        return !!this.cardRules?.modes.includes(this.settings.ruleset);
+    }
+    /** Cards on or off. The points to win follow, unless the host has picked other ones. */
+    setCards(on: boolean) {
+        if (!this.localPlayer.isHost || this.gameRunning || !this.cardRules)
+            return;
+        const [from, to] = on
+            ? [DEFAULT_TARGET, this.cardRules.target]
+            : [this.cardRules.target, DEFAULT_TARGET];
+        this.settings = {
+            ...this.settings,
+            cards: on,
+            target:
+                this.settings.target === from && TARGETS.includes(to)
+                    ? to
+                    : this.settings.target,
+        };
+        rtc.broadcast('SETTINGS', this.settings);
+    }
+
+    // ---------- cards ----------
+    /** One card call at a time; the reply is the round as I may see it. A refusal says why, and nothing was played. */
+    private async cardCall(
+        run: (round: number) => Promise<RoundState>,
+    ): Promise<boolean> {
+        if (this.roundId === null || this.cardBusy) return false;
+        const round = this.roundId;
+        this.cardBusy = true;
+        this.cardError = null;
+        try {
+            const s = await run(round);
+            if (round === this.roundId) this.applyState(s);
+            return true;
+        } catch (e) {
+            this.cardError =
+                e instanceof ApiError &&
+                e.status < 500 &&
+                typeof e.body?.message === 'string'
+                    ? e.body.message
+                    : 'That did not arrive. Try again.';
+            this.lastSync = 0;
+            this.syncFromServer();
+            return false;
+        } finally {
+            this.cardBusy = false;
+        }
+    }
+    playCard(card: number, target?: string) {
+        return this.cardCall((r) => api.playCard(r, card, target));
+    }
+    lookForSwap(card: number, target: string) {
+        return this.cardCall((r) => api.playCard(r, card, target, true));
+    }
+    takeBackCard(play: number) {
+        return this.cardCall((r) => api.takeBackCard(r, play));
+    }
+    chooseCard(card: number) {
+        return this.cardCall((r) => api.chooseCard(r, card));
+    }
+    async secondGuess(slot: number | null) {
+        const ok = await this.cardCall((r) => api.secondGuess(r, slot));
+        if (ok && slot !== null) this.myGuess = slot;
     }
 
     // ---------- players ----------
@@ -676,6 +758,8 @@ export class GameEngine {
         this.aiGrace = false;
         this.aiDevice = null;
         this.aiFree = true;
+        this.cards = undefined;
+        this.cardError = null;
         this.stopTimer();
         this.stopVoteClock();
         if (this.revealTimer) clearTimeout(this.revealTimer);
@@ -689,7 +773,11 @@ export class GameEngine {
         this.starting = true;
         this.error = null;
         try {
-            await api.newGame(this.roomCode, this.settings.target);
+            await api.newGame(
+                this.roomCode,
+                this.settings.target,
+                this.settings.cards && this.cardsAllowed,
+            );
         } catch (e) {
             console.error(e);
             this.error = 'The game could not start. Try again.';
@@ -767,6 +855,7 @@ export class GameEngine {
             voters: this.voters,
         });
         this.emit({ type: 'question', playerId: this.localPlayer.id });
+        if (this.settings.cards) this.syncSoon();
         this.generateAiAnswer(question);
     }
 
@@ -794,6 +883,7 @@ export class GameEngine {
         this.phase = 'ANSWERING';
         this.startWithEndTime(Date.now() + r.secondsLeft * 1000);
         this.emit({ type: 'question', playerId: r.askerId ?? undefined });
+        if (this.settings.cards) this.syncSoon();
         this.generateAiAnswer(r.question);
     }
 
@@ -867,13 +957,32 @@ export class GameEngine {
                 return;
             }
             this.error =
-                e instanceof ApiError && e.status === 409
-                    ? 'Too late: the answers are closed.'
-                    : e instanceof ApiError && e.status === 403
-                      ? 'You joined during this round: you play from the next one.'
-                      : 'Your answer did not arrive. Try again.';
+                e instanceof ApiError && e.body?.error === 'gag'
+                    ? e.body.message
+                    : e instanceof ApiError && e.status === 409
+                      ? 'Too late: the answers are closed.'
+                      : e instanceof ApiError && e.status === 403
+                        ? 'You joined during this round: you play from the next one.'
+                        : 'Your answer did not arrive. Try again.';
             this.syncFromServer();
         }
+    }
+
+    /** Disguise: my answer will be the AI's. What I had typed goes along, for the case that no AI answer comes. */
+    async submitDisguise(draft: string) {
+        const round = this.roundId;
+        if (round === null) return;
+        this.error = null;
+        try {
+            await api.answer(round, draft.trim());
+            rtc.broadcast('SUBMIT_ANSWER', { roundId: round });
+            this.emit({ type: 'answered', playerId: this.localPlayer.id });
+            this.markAnswered(this.localPlayer.id);
+        } catch {
+            this.error = 'That did not arrive. Try again.';
+        }
+        this.lastSync = 0;
+        this.syncFromServer();
     }
 
     sendTyping() {
@@ -1025,6 +1134,7 @@ export class GameEngine {
             this.aiFree = !!p.ai_free;
         }
         if (p.mine_text) this.myAnswerText = p.mine_text;
+        if (p.cards !== undefined) this.cards = p.cards;
         if (p.locked && p.answers)
             this.answers = p.answers.map((a) => ({
                 id: a.slot,
@@ -1040,6 +1150,12 @@ export class GameEngine {
         this.lastSync = 0;
         this.syncFromServer();
         setTimeout(() => (this.catchingUp = false), 4000);
+    }
+
+    /** Now rather than at the next look (my cards of the new round). */
+    private syncSoon() {
+        this.lastSync = 0;
+        setTimeout(() => this.syncFromServer(), 0);
     }
 
     /** Compare with the server's latest round of this room and fill in whatever a lost message missed. */
@@ -1311,6 +1427,7 @@ export class GameEngine {
             (d.settings.model !== this.settings.model ||
                 d.settings.ruleset !== this.settings.ruleset ||
                 d.settings.target !== this.settings.target ||
+                !!d.settings.cards !== this.settings.cards ||
                 !this.loadRequested)
         )
             this.applySettings(d.settings);

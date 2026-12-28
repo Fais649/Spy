@@ -10,4 +10,7 @@ return [
 
     // SHA-256 (hex) of the token agents' test browsers send (X-Spy-Test): their rounds are marked as tests.
     'test_token_hash' => strtolower((string) env('SPY_TEST_TOKEN_HASH', '')),
+
+    // A test server: every round counts as a test, whoever plays.
+    'all_test' => (bool) env('SPY_ALL_TEST', false),
 ];

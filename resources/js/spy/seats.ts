@@ -14,4 +14,11 @@ export type SeatView = {
     score?: string;
     label: string;
     center?: boolean;
+    /** Cards this player has face down this round. */
+    played?: number;
+    /** Part of the card step being shown. */
+    marked?: boolean;
 };
+
+/** How a player's orb looks (see lookFor). */
+export type SeatLook = { colors: string[]; seed: number };

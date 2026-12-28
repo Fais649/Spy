@@ -18,11 +18,12 @@ class Room extends Model
         'code',
         'game',
         'target',
+        'cards',
     ];
 
     protected function casts(): array
     {
-        return ['game' => 'integer', 'target' => 'integer'];
+        return ['game' => 'integer', 'target' => 'integer', 'cards' => 'boolean'];
     }
 
     /**
