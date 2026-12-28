@@ -41,6 +41,8 @@ export class Hand {
     away = 0;
     /** The highest place a card may reach at reading size. */
     floor = 300;
+    /** What the phone keeps for itself at the bottom (home bar). */
+    safe = 0;
     private stay = false;
     private left = 0;
     private total = 0;
@@ -93,6 +95,22 @@ export class Hand {
         });
         listen('pointercancel', () => this.cancel());
         listen('keydown', (e) => e.key === 'Escape' && this.lower());
+        // Safari goes back a page when a finger slides in from the side, also over touch-action: none. Not from a card.
+        const edge = (e: TouchEvent) => {
+            const x = e.touches[0]?.clientX ?? innerWidth / 2;
+
+            if (
+                e.cancelable &&
+                (x < 32 || x > innerWidth - 32) &&
+                (e.target as HTMLElement).closest('.card')
+            ) {
+                e.preventDefault();
+            }
+        };
+        table.layer.addEventListener('touchstart', edge, { passive: false });
+        this.off.push(() =>
+            table.layer.removeEventListener('touchstart', edge),
+        );
     }
     stop() {
         this.off.forEach((f) => f());
@@ -102,6 +120,10 @@ export class Hand {
     }
 
     // ---------- Places ----------
+    /** Where the hand stands: the bottom of the screen, or the home bar. */
+    private get bottom() {
+        return innerHeight - this.safe;
+    }
     private get wide() {
         return innerWidth >= 720;
     }
@@ -116,8 +138,8 @@ export class Hand {
     /** Where the page must stop. */
     get top() {
         return this.away === 1
-            ? innerHeight - 10
-            : innerHeight - this.shows - 34 + this.away * this.shows;
+            ? this.bottom - 10
+            : this.bottom - this.shows - 34 + this.away * this.shows;
     }
     private slot(i: number, n = this.cards.length): Place & { gap: number } {
         const w = CARD_W * this.k;
@@ -128,12 +150,13 @@ export class Hand {
         );
         const o = i - (n - 1) / 2;
         const sunk =
-            this.away * (this.away === 1 ? this.shows + 40 : this.shows);
+            this.away *
+            (this.away === 1 ? this.shows + 40 + this.safe : this.shows);
 
         return {
             x: innerWidth / 2 + o * gap,
             y:
-                innerHeight -
+                this.bottom -
                 this.shows +
                 (CARD_H * this.k) / 2 +
                 o * o * (this.wide ? 4 : 5) +
@@ -145,7 +168,7 @@ export class Hand {
     }
     /** Reading size, above the hand. */
     private reading(card: Card): Place {
-        const bottom = innerHeight - this.shows + 6;
+        const bottom = this.bottom - this.shows + 6;
         const k = clamp((bottom - this.floor) / CARD_H, 0.72, 1);
         const s = this.slot(this.cards.indexOf(card));
         const half = (CARD_W * k) / 2 + 10;
@@ -174,7 +197,7 @@ export class Hand {
                     hover
                         ? {
                               x: s.x,
-                              y: innerHeight - (CARD_H * 0.92) / 2 - 10,
+                              y: this.bottom - (CARD_H * 0.92) / 2 - 10,
                               rot: 0,
                               k: 0.92,
                           }
@@ -200,7 +223,7 @@ export class Hand {
         const e = this.energyEl.style;
         const sunk =
             this.away * (this.away === 1 ? this.shows + 60 : this.shows);
-        e.transform = `translate(-50%,${innerHeight - this.shows - 34 + sunk}px)`;
+        e.transform = `translate(-50%,${this.bottom - this.shows - 34 + sunk}px)`;
         e.opacity = this.away === 1 ? '0' : '1';
 
         for (const c of this.cards) {

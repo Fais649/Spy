@@ -311,10 +311,12 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .card.hot, .card.hot .side { will-change: transform; }
 .card .turn.tilt { transition: transform .12s linear; }
 
+html:has(.col.table) { overscroll-behavior: none; }
 /* The table: everything has its place on the screen (table.svelte.ts), nothing pushes anything. */
 .col.table { position: fixed; inset: 0; max-width: none; min-height: 0; padding: env(safe-area-inset-top, 0px) 0 0; display: block; overflow: hidden; overflow: clip; }
 .table .stage { position: absolute; margin: 0; transition: width .5s var(--ease), height .5s var(--ease), left .5s var(--ease), top .5s var(--ease); }
-.layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; overflow: clip; }
+/* The padding moves nothing: the hand reads from it how much the home bar takes (hand.ts). */
+.layer { position: absolute; inset: 0; padding-bottom: env(safe-area-inset-bottom, 0px); pointer-events: none; overflow: hidden; overflow: clip; }
 .layer .card { pointer-events: auto; }
 .layer .fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 60; pointer-events: none; }
 .table .panel { position: absolute; left: 50%; top: 0; width: min(100vw - 26px, 460px); gap: var(--s3); transition: opacity .2s; }

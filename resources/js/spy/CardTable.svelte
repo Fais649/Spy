@@ -435,6 +435,7 @@
             10 +
             (parseFloat(getComputedStyle(layer.parentElement!).paddingTop) ||
                 0);
+        hand.safe = parseFloat(getComputedStyle(layer).paddingBottom) || 0;
         hand.away =
             result || typing || game.cards === null
                 ? 1
