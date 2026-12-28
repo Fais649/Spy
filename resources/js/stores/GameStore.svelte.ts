@@ -770,6 +770,9 @@ export class GameEngine {
     }
 
     starting = $state(false);
+    /** My question, or my answer, is on its way. */
+    private opening = false;
+    private answering = false;
     /** Host: a new game on the server (its rounds add up to the points to win), then the first round. */
     async startGame() {
         if (!this.localPlayer.isHost || this.starting) return;
@@ -829,6 +832,9 @@ export class GameEngine {
 
     /** Opens a round on the server (with my question, or with a drawn one) and tells the other devices. */
     private async openRound(text: string | null) {
+        // A second tap while the first one is on its way would open a second round.
+        if (this.opening) return;
+        this.opening = true;
         this.error = null;
         let question = text ?? '';
         try {
@@ -848,6 +854,8 @@ export class GameEngine {
             this.error = 'The round could not start. Try again.';
             console.error(e);
             return;
+        } finally {
+            this.opening = false;
         }
         this.currentQuestion = question;
         this.answers = [];
@@ -943,10 +951,11 @@ export class GameEngine {
     }
 
     async submitAnswer(text: string) {
-        if (!text.trim() || this.roundId === null) return;
+        if (!text.trim() || this.roundId === null || this.answering) return;
+        this.answering = true;
         this.error = null;
+        const round = this.roundId;
         try {
-            const round = this.roundId;
             await api.answer(round, text);
             this.myAnswerText = text.trim();
             // Only that I answered travels, never the text: nobody can match answers to players before the result.
@@ -971,21 +980,31 @@ export class GameEngine {
                         ? 'You joined during this round: you play from the next one.'
                         : 'Your answer did not arrive. Try again.';
             this.syncFromServer();
+        } finally {
+            this.answering = false;
         }
     }
 
     /** Disguise: my answer will be the AI's. What I had typed goes along, for the case that no AI answer comes. */
     async submitDisguise(draft: string) {
         const round = this.roundId;
-        if (round === null) return;
+        if (round === null || this.answering) return;
+        this.answering = true;
         this.error = null;
         try {
             // No message to the others: they see a player in Disguise as still writing (see Round::overview).
             await api.answer(round, draft.trim());
             this.emit({ type: 'answered', playerId: this.localPlayer.id });
             this.markAnswered(this.localPlayer.id);
-        } catch {
-            this.error = 'That did not arrive. Try again.';
+        } catch (e) {
+            // Sent again after the first one had arrived without its reply: it counts once, and all is well.
+            if (
+                !(e instanceof ApiError) ||
+                e.body?.message !== 'already answered'
+            )
+                this.error = 'That did not arrive. Try again.';
+        } finally {
+            this.answering = false;
         }
         this.lastSync = 0;
         this.syncFromServer();

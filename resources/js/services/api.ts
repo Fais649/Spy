@@ -34,10 +34,12 @@ async function call<T = any>(
     url: string,
     body?: unknown,
     keepalive = false,
+    signal?: AbortSignal,
 ): Promise<T> {
     const res = await fetch(url, {
         method,
         keepalive,
+        signal,
         credentials: 'same-origin',
         headers: {
             Accept: 'application/json',
@@ -56,6 +58,32 @@ async function call<T = any>(
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, data);
     return data as T;
+}
+
+/** A regular request is given up after this long, or one that never ends would stop all later ones. */
+const REGULAR_MS = 40_000;
+const open = new Map<string, Promise<unknown>>();
+
+/**
+ * For what a page asks again and again: while one request is open (the server may wait for its database), the next one
+ * is not sent but gets the same reply. So a slow server never has more than one of each kind from a page.
+ */
+function regular<T>(
+    method: 'GET' | 'POST',
+    url: string,
+    body?: unknown,
+): Promise<T> {
+    const key = `${method} ${url}`;
+    const now = open.get(key) as Promise<T> | undefined;
+    if (now) return now;
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), REGULAR_MS);
+    const next = call<T>(method, url, body, false, stop.signal).finally(() => {
+        clearTimeout(timer);
+        open.delete(key);
+    });
+    open.set(key, next);
+    return next;
 }
 
 type Ruleset = 'one' | 'all' | 'auto';
@@ -147,13 +175,15 @@ export interface AiLoadReport {
 export const api = {
     /** How far the AI is on this device; the answer says which device of the room has the job, and how far that is. */
     ai: (code: string, report: AiReport) =>
-        call<AiStatus>('POST', `/rooms/${code}/ai`, report),
+        report.retry
+            ? call<AiStatus>('POST', `/rooms/${code}/ai`, report)
+            : regular<AiStatus>('POST', `/rooms/${code}/ai`, report),
     /** This page closes; still sent while it does. */
     aiClosing: (code: string, page: string) =>
         call('POST', `/rooms/${code}/ai`, { page, closing: true }, true),
     /** Keeps my seat in the room, or asks for one (409 when the room is full). `page`: the number of the newest page. */
     seat: (code: string) =>
-        call<{ ok: true; page?: number }>('POST', `/rooms/${code}/seat`),
+        regular<{ ok: true; page?: number }>('POST', `/rooms/${code}/seat`),
     /** Gives my seat back; still sent while the page is closing. */
     leaveSeat: (code: string) =>
         call<{ ok: true }>('DELETE', `/rooms/${code}/seat`, undefined, true),
@@ -221,7 +251,7 @@ export const api = {
         call<RoundState>('POST', `/rounds/${round}/absent`, {
             player_id: playerId,
         }),
-    state: (round: number) => call<RoundState>('GET', `/rounds/${round}`),
+    state: (round: number) => regular<RoundState>('GET', `/rounds/${round}`),
     latest: (code: string) =>
-        call<{ round: RoundState | null }>('GET', `/rooms/${code}/round`),
+        regular<{ round: RoundState | null }>('GET', `/rooms/${code}/round`),
 };
