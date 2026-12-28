@@ -1,7 +1,9 @@
 // The hand: a fan at the bottom edge, always there, over the page and never part of it.
 // Touch lifts a card to reading size, sliding goes through the fan, a flick up or a drag onto a player plays it.
 // With a mouse: hover, click, drag. With the keyboard: Tab, Enter, then the button or a player.
-import { CARD_H, CARD_W, Card, type Place } from './card';
+import { CARD_H, CARD_W } from './card';
+import type { Card } from './card';
+import type { Place } from './card';
 import { clamp } from './dots';
 import type { Line } from './fx';
 import { RM } from './matrix';
@@ -73,8 +75,9 @@ export class Hand {
             if (
                 this.up &&
                 !(e.target as HTMLElement).closest?.('.card,.seat,.act')
-            )
+            ) {
                 this.lower();
+            }
         });
         listen('pointermove', (e) => this.move(e));
         listen('pointerup', () => this.release());
@@ -116,6 +119,7 @@ export class Hand {
         const o = i - (n - 1) / 2;
         const sunk =
             this.away * (this.away === 1 ? this.shows + 40 : this.shows);
+
         return {
             x: innerWidth / 2 + o * gap,
             y:
@@ -135,6 +139,7 @@ export class Hand {
         const k = clamp((bottom - this.floor) / CARD_H, 0.72, 1);
         const s = this.slot(this.cards.indexOf(card));
         const half = (CARD_W * k) / 2 + 10;
+
         return {
             x: clamp(s.x, half, innerWidth - half),
             y: bottom - (CARD_H * k) / 2,
@@ -146,9 +151,13 @@ export class Hand {
         const u = this.up ? this.cards.indexOf(this.up) : -1;
         const hover = !this.stay && this.mouse;
         this.cards.forEach((c, i) => {
-            if (c === this.dragging) return;
+            if (c === this.dragging) {
+                return;
+            }
+
             c.z(10 + i);
             const s = this.slot(i);
+
             if (c === this.up) {
                 c.z(40);
                 c.at(
@@ -162,12 +171,15 @@ export class Hand {
                         : this.reading(c),
                     ms * 0.8,
                 );
+
                 return;
             }
+
             if (u >= 0) {
                 s.x += Math.sign(i - u) * s.gap * 0.16;
                 s.y += hover ? 8 : 22;
             }
+
             c.at({ x: s.x, y: s.y, rot: s.rot, k: s.k }, ms);
         });
         const e = this.energyEl.style;
@@ -175,8 +187,10 @@ export class Hand {
             this.away * (this.away === 1 ? this.shows + 60 : this.shows);
         e.transform = `translate(-50%,${innerHeight - this.shows - 34 + sunk}px)`;
         e.opacity = this.away === 1 ? '0' : '1';
-        for (const c of this.cards)
+
+        for (const c of this.cards) {
             c.el.toggleAttribute('inert', this.away === 1);
+        }
     }
 
     // ---------- Cards and energy ----------
@@ -219,25 +233,36 @@ export class Hand {
                 !this.down &&
                 !this.stay &&
                 this.up === card
-            )
+            ) {
                 this.lower();
+            }
         };
         card.el.onclick = (e) => {
-            if (e.detail !== 0 || !this.cards.includes(card) || this.busy)
+            if (e.detail !== 0 || !this.cards.includes(card) || this.busy) {
                 return;
+            }
+
             this.mouse = false;
             this.raise(card, true);
             this.act.querySelector('button')?.focus();
         };
         this.cards.splice(at, 0, card);
+
         if (from) {
             card.at(from, 0);
             void card.el.offsetWidth;
         }
+
         setTimeout(() => {
-            if (!this.cards.includes(card)) return;
+            if (!this.cards.includes(card)) {
+                return;
+            }
+
             this.layout(ms);
-            if (card.isDown) setTimeout(() => card.turn(true, 380), 60);
+
+            if (card.isDown) {
+                setTimeout(() => card.turn(true, 380), 60);
+            }
         }, delay);
         this.refresh();
     }
@@ -249,11 +274,16 @@ export class Hand {
             card.el.onpointerleave =
             card.el.onclick =
                 null;
+
         if (this.dragging === card) {
             this.down?.line?.end();
             this.down = this.dragging = null;
         }
-        if (this.up === card) this.lower();
+
+        if (this.up === card) {
+            this.lower();
+        }
+
         this.layout();
     }
     /** The server has news about the cards. */
@@ -265,7 +295,10 @@ export class Hand {
                 r.why ? `${r.why}.` : r.automatic ? 'Works by itself.' : '',
             );
         }
-        if (this.up && this.stay && !this.down) this.raise(this.up, true);
+
+        if (this.up && this.stay && !this.down) {
+            this.raise(this.up, true);
+        }
     }
     energy(left: number, total: number, max: number, slow = 0) {
         while (this.energyEl.children.length < max) {
@@ -273,6 +306,7 @@ export class Hand {
             s.append(document.createElement('i'));
             this.energyEl.append(s);
         }
+
         this.left = left;
         this.total = total;
         [...this.energyEl.children].forEach((s, i) => {
@@ -292,6 +326,7 @@ export class Hand {
             .slice(Math.max(0, this.left - n), this.left)
             .map((s) => {
                 const r = s.getBoundingClientRect();
+
                 return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
             });
         this.energy(
@@ -343,7 +378,11 @@ export class Hand {
         const full = stay || !this.mouse;
         const cost = card.info!.cost;
         this.layout();
-        if (was !== card) card.front.pulse(0, 0, 0.7);
+
+        if (was !== card) {
+            card.front.pulse(0, 0, 0.7);
+        }
+
         this.energyEl.classList.toggle(
             'wants',
             !r.why && !r.automatic && !r.verb,
@@ -369,7 +408,10 @@ export class Hand {
         this.on.busy(full);
     }
     lower() {
-        if (!this.up && !this.stay) return;
+        if (!this.up && !this.stay) {
+            return;
+        }
+
         this.up?.tilt(0, 0);
         this.up = null;
         this.stay = false;
@@ -382,16 +424,20 @@ export class Hand {
     }
     private said(what: Said | null, card?: Card) {
         this.act.classList.toggle('on', !!what);
+
         if (!what || !card) {
             this.act
                 .querySelectorAll('button')
                 .forEach((b) => (b.tabIndex = -1));
+
             return;
         }
+
         const old = this.act.firstElementChild as HTMLElement | null;
         const text = what.play ?? what.say ?? '';
         const p = this.reading(card);
         let el = old;
+
         // The same words again (the server has only confirmed them): the button stays, and keeps the focus.
         if (
             !old ||
@@ -401,10 +447,16 @@ export class Hand {
             el = document.createElement(what.play ? 'button' : 'span');
             el.className = `pill ${what.play ? 'solid' : 'say'}`;
             el.textContent = text;
-            if (what.play) (el as HTMLButtonElement).type = 'button';
-            else el.setAttribute('role', 'status');
+
+            if (what.play) {
+                (el as HTMLButtonElement).type = 'button';
+            } else {
+                el.setAttribute('role', 'status');
+            }
+
             this.act.replaceChildren(el);
         }
+
         el!.tabIndex = what.play ? 0 : -1;
         el!.onclick = what.play ? () => this.play(card) : null;
         const half = Math.min(innerWidth / 2 - 12, el!.offsetWidth / 2);
@@ -413,8 +465,15 @@ export class Hand {
 
     // ---------- Fingers ----------
     private press(e: PointerEvent, card: Card) {
-        if (this.away === 1 || this.busy || !this.cards.includes(card) || e.button)
+        if (
+            this.away === 1 ||
+            this.busy ||
+            !this.cards.includes(card) ||
+            e.button
+        ) {
             return;
+        }
+
         e.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur?.();
         this.mouse = e.pointerType === 'mouse';
@@ -429,11 +488,18 @@ export class Hand {
             vx: 0,
             vy: 0,
         };
-        if (!(this.up === card && (this.stay || this.mouse))) this.raise(card);
+
+        if (!(this.up === card && (this.stay || this.mouse))) {
+            this.raise(card);
+        }
     }
     private move(e: PointerEvent) {
         const d = this.down;
-        if (!d) return;
+
+        if (!d) {
+            return;
+        }
+
         const dt = Math.max(1, e.timeStamp - d.t);
         d.vx = 0.6 * d.vx + 0.4 * ((e.clientX - d.lx) / dt);
         d.vy = 0.6 * d.vy + 0.4 * ((e.clientY - d.ly) / dt);
@@ -442,20 +508,22 @@ export class Hand {
         d.t = e.timeStamp;
         const dx = e.clientX - d.x;
         const dy = e.clientY - d.y;
+
         if (!this.dragging) {
             if (dy < -20 && Math.abs(dy) > Math.abs(dx) * 0.7) {
                 const r = this.on.rule(d.card);
+
                 if (r.why || r.automatic) {
                     d.card.at(
                         {
-                            y:
-                                this.reading(d.card).y -
-                                Math.min(18, -dy * 0.2),
+                            y: this.reading(d.card).y - Math.min(18, -dy * 0.2),
                         },
                         60,
                     );
+
                     return;
                 }
+
                 this.dragging = d.card;
                 d.targets = r.targets;
                 d.card.z(50);
@@ -467,24 +535,34 @@ export class Hand {
                 let far = 1e9;
                 this.cards.forEach((c, i) => {
                     const q = Math.abs(this.slot(i).x - e.clientX);
+
                     if (q < far) {
                         far = q;
                         best = c;
                     }
                 });
+
                 if (best !== this.up) {
                     d.card = best;
                     this.raise(best);
                     navigator.vibrate?.(4);
                 }
+
                 return;
-            } else return;
+            } else {
+                return;
+            }
         }
-        if (!this.frame)
+
+        if (!this.frame) {
             this.frame = requestAnimationFrame(() => {
                 this.frame = 0;
-                if (this.down && this.dragging) this.drag(this.down);
+
+                if (this.down && this.dragging) {
+                    this.drag(this.down);
+                }
             });
+        }
     }
     private drag(d: Press) {
         const T = this.table;
@@ -499,23 +577,30 @@ export class Hand {
         );
         let near: string | null = null;
         let far = T.o + 26;
+
         for (const t of d.targets ?? []) {
-            if (t.why) continue;
+            if (t.why) {
+                continue;
+            }
+
             const q = T.pos(t.id);
             const h = Math.min(
                 Math.hypot(q.x - x, q.y - y),
                 Math.hypot(q.x - x, q.y - d.ly),
             );
+
             if (h < far) {
                 far = h;
                 near = t.id;
             }
         }
+
         if (near !== (d.near ?? null)) {
             d.near = near;
             T.aim(near);
             d.line?.end();
             d.line = null;
+
             if (near) {
                 const to = near;
                 navigator.vibrate?.(8);
@@ -530,9 +615,11 @@ export class Hand {
                 });
             }
         }
+
         // Over a player it lets go of the finger and leans in beside them, so the ring around them can be seen.
         const q = d.near && T.pos(d.near);
-        if (q)
+
+        if (q) {
             c.at(
                 {
                     x: q.x + (T.cx - q.x) * 0.62,
@@ -542,31 +629,53 @@ export class Hand {
                 },
                 170,
             );
-        else
+        } else {
             c.at({ x, y, k, rot: clamp(d.vx * 9, -14, 14) }, 70, 'linear');
+        }
     }
     private release() {
         const d = this.down;
         const c = this.dragging;
-        if (!d) return;
+
+        if (!d) {
+            return;
+        }
+
         this.down = null;
         this.dragging = null;
         d.line?.end();
         this.table.look();
+
         if (!c) {
             const r = this.on.rule(d.card);
-            if (d.was && !r.why && !r.automatic && !r.targets)
+
+            if (d.was && !r.why && !r.automatic && !r.targets) {
                 return void this.play(d.card);
-            if (d.was) return this.lower();
+            }
+
+            if (d.was) {
+                return this.lower();
+            }
+
             return this.raise(d.card, true);
         }
+
         c.tilt(0, 0);
+
         if (d.targets) {
-            if (d.near) return void this.play(c, d.near);
+            if (d.near) {
+                return void this.play(c, d.near);
+            }
+
             this.table.aim(null);
+
             return this.raise(c, true);
         }
-        if (d.vy < -0.3 || d.ly < d.y - 90) return void this.play(c);
+
+        if (d.vy < -0.3 || d.ly < d.y - 90) {
+            return void this.play(c);
+        }
+
         this.raise(c, true);
     }
     private cancel() {
@@ -580,21 +689,35 @@ export class Hand {
     /** A player on the ring was tapped. */
     pick(id: string) {
         const c = this.up;
-        if (!c || !this.stay || this.busy) return;
+
+        if (!c || !this.stay || this.busy) {
+            return;
+        }
+
         const r = this.on.rule(c);
         const t = r.targets?.find((q) => q.id === id);
-        if (!t || r.why) return;
+
+        if (!t || r.why) {
+            return;
+        }
+
         if (t.why) {
             const why = t.why[0].toLowerCase() + t.why.slice(1);
+
             return this.said({ say: `${this.table.who(id).name}: ${why}` }, c);
         }
+
         this.play(c, id);
     }
 
     // ---------- Playing ----------
     private async play(card: Card, target: string | null = null) {
         const r = this.on.rule(card);
-        if (this.busy || r.why) return;
+
+        if (this.busy || r.why) {
+            return;
+        }
+
         this.busy = true;
         const T = this.table;
         const me = T.who(T.me).look;
@@ -617,24 +740,36 @@ export class Hand {
             this.refresh();
             this.on.settled();
         };
+
         if (r.verb) {
             // Put away: down and out of sight.
             card.z(52).at({ y: innerHeight + 260 }, 300);
-            if (!(await this.on.play(card, null))) return back();
+
+            if (!(await this.on.play(card, null))) {
+                return back();
+            }
+
             setTimeout(() => card.remove(), 320);
             this.busy = false;
+
             return this.on.settled();
         }
+
         T.aim(target);
         card.z(52).at({ ...T.eye(), rot: 0, k: T.show }, 260);
         const yes = await this.on.play(card, target);
-        if (!yes) return back();
+
+        if (!yes) {
+            return back();
+        }
+
         await wait(120);
         const paid = this.pay(card);
         await wait(180);
         card.own(me);
         await paid;
         let line: Line | undefined;
+
         if (target) {
             line = T.fx.line({
                 from: () => T.pos(T.me),
@@ -646,6 +781,7 @@ export class Hand {
             await wait(230);
             T.hit(target);
         }
+
         card.turn(false, 340);
         await wait(target ? 260 : 160);
         this.unhand(card);

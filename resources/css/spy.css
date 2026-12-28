@@ -272,7 +272,7 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .card canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
 .card .face { position: absolute; left: 1.7em; right: 1.5em; top: 21.6em; display: block; height: auto; }
 .card .nm { display: block; font: 3.3em/1 var(--font-heading); letter-spacing: .02em; white-space: nowrap; }
-.card .nm.long { font-size: 2.55em; line-height: 1.29; }
+.card .nm.long { font-size: 2.4em; line-height: 1.37; }
 .card .tx { display: block; margin-top: .5em; font-size: 1.5em; line-height: 1.22; text-wrap: pretty; }
 .card .tx.long { font-size: 1.36em; }
 /* What it costs: one charge cell for each energy that goes in. */

@@ -27,7 +27,10 @@
         c.el.style.touchAction = 'pan-y';
         c.el.onclick = () => c.turn(c.isDown, 520);
         c.el.onpointermove = (e) => {
-            if (e.pointerType !== 'mouse' || RM.matches || c.isDown) return;
+            if (e.pointerType !== 'mouse' || RM.matches || c.isDown) {
+                return;
+            }
+
             const r = node.getBoundingClientRect();
             c.tilt(
                 -((e.clientY - r.y) / r.height - 0.5) * 16,
@@ -42,6 +45,7 @@
         $effect(() => {
             c.at({ x: w / 2, y: w * 0.7, rot: 0, k: w / 240 }, 0);
         });
+
         return {
             destroy() {
                 seen.disconnect();

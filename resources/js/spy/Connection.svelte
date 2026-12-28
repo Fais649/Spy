@@ -16,14 +16,19 @@
             const state = connection()?.connection?.state;
             const ok = navigator.onLine && (!state || state === 'connected');
             clearTimeout(timer);
-            if (ok) lost = false;
-            else if (!lost) timer = setTimeout(() => (lost = true), 2000);
+
+            if (ok) {
+                lost = false;
+            } else if (!lost) {
+                timer = setTimeout(() => (lost = true), 2000);
+            }
         };
         const c = connection()?.connection;
         c?.bind('state_change', look);
         addEventListener('online', look);
         addEventListener('offline', look);
         look();
+
         return () => {
             clearTimeout(timer);
             c?.unbind('state_change', look);

@@ -1,7 +1,8 @@
 // One card as a thing on the table: where it lies, which side is up, whose colours it wears. It is always laid out at
 // reading size (240 x 336) and only ever scaled, so it has the same proportions everywhere. Names, texts and costs come
 // from the server (CardRules).
-import { blobs, type Blobs } from './blobs';
+import { blobs } from './blobs';
+import type { Blobs } from './blobs';
 import type { CardKey, CardRules, HandCard } from './cards';
 import { Dots } from './dots';
 import type { Look } from './look';
@@ -53,7 +54,11 @@ export class Card {
     ) {
         this.isDown = down;
         const el = (this.el = document.createElement(tag));
-        if (tag === 'button') (el as HTMLButtonElement).type = 'button';
+
+        if (tag === 'button') {
+            (el as HTMLButtonElement).type = 'button';
+        }
+
         el.className = `card${down ? ' down' : ''}`;
         el.innerHTML =
             '<span class="turn"><span class="side front"><span class="flood"></span><canvas></canvas>' +
@@ -65,7 +70,11 @@ export class Card {
         this.back = new Dots(b, { picture: 'back' });
         this.front.size(CARD_W);
         this.back.size(CARD_W);
-        if (key && info) this.become(key, info);
+
+        if (key && info) {
+            this.become(key, info);
+        }
+
         this.label();
         this.ink();
         all.add(this);
@@ -111,34 +120,43 @@ export class Card {
         Object.assign(this.pos, pos);
         const { x, y, rot, k } = this.pos;
         const s = this.el.style;
-        s.transition =
-            ms && !RM.matches ? `transform ${ms}ms ${ease}` : 'none';
+        s.transition = ms && !RM.matches ? `transform ${ms}ms ${ease}` : 'none';
         s.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${k.toFixed(4)})`;
         s.setProperty('--k', k.toFixed(4));
+
         return this;
     }
     /** In the hand or in the show it is ready to move. On the table it rests, and costs nothing. */
     hot(on: boolean) {
         clearTimeout(this.cooling);
-        if (on) this.el.classList.add('hot');
-        else
+
+        if (on) {
+            this.el.classList.add('hot');
+        } else {
             this.cooling = setTimeout(
                 () => this.el.classList.remove('hot'),
                 600,
             );
+        }
+
         return this;
     }
     z(n: number) {
         this.el.style.zIndex = String(n);
+
         return this;
     }
     /** Turns the card over. Up: the eye on the back opens first, then the picture grows out of the middle. */
     turn(up: boolean, ms = 460) {
-        if (up === !this.isDown) return;
+        if (up === !this.isDown) {
+            return;
+        }
+
         this.isDown = !up;
         this.label();
         clearTimeout(this.opening);
         this.turnEl.style.transitionDuration = `${ms}ms`;
+
         if (up) {
             this.back.lid(1, ms * 0.4);
             this.turnEl.style.transitionDelay = RM.matches
@@ -149,6 +167,7 @@ export class Card {
             this.turnEl.style.transitionDelay = '0s';
             this.back.lid(0, ms * 0.8);
         }
+
         this.el.classList.toggle('down', !up);
     }
     /** The colours of a player; null: black and white again. */
@@ -156,16 +175,21 @@ export class Card {
         this.floods.forEach((f) => f.stop());
         this.floods = [];
         this.owner = look;
-        if (look)
+
+        if (look) {
             this.floods = [
                 ...this.el.querySelectorAll<HTMLElement>('.flood'),
             ].map((h) => {
                 h.textContent = '';
+
                 return blobs(h, look, { speed: 1.4 });
             });
+        }
+
         void this.el.offsetWidth;
         this.el.classList.toggle('owned', !!look);
         this.ink();
+
         return this;
     }
     /** How many of its energy cells are paid. */
@@ -173,6 +197,7 @@ export class Card {
         this.el
             .querySelectorAll('.cost i')
             .forEach((e, i) => e.classList.toggle('in', i < n));
+
         return this;
     }
     /** Can be played: it moves. Cannot: it is still, and pale. */
@@ -202,7 +227,9 @@ export class Card {
         all.forEach((c) => c.ink());
     }
 }
-if (typeof matchMedia === 'function')
+
+if (typeof matchMedia === 'function') {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () =>
         Card.repaint(),
     );
+}

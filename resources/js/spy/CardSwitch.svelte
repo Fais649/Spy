@@ -32,9 +32,16 @@
             });
             c.el.setAttribute('aria-hidden', 'true');
             c.el.removeAttribute('aria-label');
+            // eslint-disable-next-line svelte/no-dom-manipulating -- the cards are moved by card.ts, Svelte renders nothing in here
             host.append(c.el);
+
             return c.at(
-                { x: 66 + (i - 1) * 42, y: 47 + (i === 1 ? 0 : 3), rot: (i - 1) * 7, k: K },
+                {
+                    x: 66 + (i - 1) * 42,
+                    y: 47 + (i === 1 ? 0 : 3),
+                    rot: (i - 1) * 7,
+                    k: K,
+                },
                 0,
             );
         });
@@ -45,6 +52,7 @@
         cards.forEach((c, i) => {
             const t = setTimeout(() => c.turn(up, 420), untrack(() => i) * 90);
             c.front.live(up);
+
             return () => clearTimeout(t);
         });
     });

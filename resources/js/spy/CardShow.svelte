@@ -5,7 +5,8 @@
     import type { RoundResult } from '@/services/api';
     import { game } from '@/stores/GameStore.svelte';
     import type { Card } from './card';
-    import { reasonText, stepsOf, type CardRules } from './cards';
+    import { reasonText, stepsOf } from './cards';
+    import type { CardRules } from './cards';
     import Icon from './Icon.svelte';
     import { lookFor } from './look';
     import Orb from './Orb.svelte';
@@ -57,41 +58,71 @@
         showing = true;
         points = false;
         onstep('show');
-        if (!live) reveal!.skip();
+
+        if (!live) {
+            reveal!.skip();
+        }
+
         await reveal!.run();
-        if (!reveal) return;
+
+        if (!reveal) {
+            return;
+        }
+
         showing = false;
         list.scrollTo({ top: 0, behavior: 'smooth' });
+        // eslint-disable-next-line svelte/no-dom-manipulating -- this line is written by the reveal
         told.textContent = played ? `${summary} Tap any card.` : summary;
-        for (const card of reveal.cards.values())
+
+        for (const card of reveal.cards.values()) {
             card.el.onclick = () => read(card);
+        }
+
         if (live && !again) {
             onstep('gain');
             timer = setTimeout(() => onstep('total'), 1600);
-        } else onstep('total');
+        } else {
+            onstep('total');
+        }
     }
     /** A card on the table, large, with what it did. */
     function read(card: Card) {
         const beat = reveal?.beatOf(card);
-        if (!beat || showing) return;
+
+        if (!beat || showing) {
+            return;
+        }
+
         const was = table.held;
         put();
-        if (was === card) return;
+
+        if (was === card) {
+            return;
+        }
+
         reveal!.tell(beat);
         table.hold(card);
         card.front.live(true);
     }
     function put() {
-        if (!table.held) return;
+        if (!table.held) {
+            return;
+        }
+
         table.held.front.live(false);
         table.hold(null);
+        // eslint-disable-next-line svelte/no-dom-manipulating -- this line is written by the reveal
         told.textContent = `${summary} Tap any card.`;
     }
     function replay() {
         put();
         clearTimeout(timer);
         again = true;
-        for (const c of reveal!.cards.values()) c.el.onclick = null;
+
+        for (const c of reveal!.cards.values()) {
+            c.el.onclick = null;
+        }
+
         reveal!.rewind();
         showing = true;
         points = false;
@@ -113,7 +144,11 @@
 <p class="told" bind:this={told} aria-hidden={showing ? 'true' : undefined}>
     {played ? 'All cards on the table.' : 'Who wrote what.'}
 </p>
-<ul class="answers show" class:done={!showing} hidden={points} bind:this={list}
+<ul
+    class="answers show"
+    class:done={!showing}
+    hidden={points}
+    bind:this={list}
 ></ul>
 {#if points}
     <ul class="pts">

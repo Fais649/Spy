@@ -14,28 +14,44 @@ const DARK = [5];
 
 export const seedOf = (id: string) => {
     let h = 0;
-    for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+
+    for (const c of id) {
+        h = (h * 31 + c.charCodeAt(0)) | 0;
+    }
+
     return Math.abs(h) % 100000;
 };
 
 export const rnd = (s: number) => {
     const x = Math.sin(s * 9301 + 49297) * 233280;
+
     return x - Math.floor(x);
 };
 
 /** The lowest palette nobody in `taken` has; with more than eight, it starts again. */
 export function freePalette(taken: number[]): number {
-    for (let i = 0; i < PALETTES.length; i++) if (!taken.includes(i)) return i;
+    for (let i = 0; i < PALETTES.length; i++) {
+        if (!taken.includes(i)) {
+            return i;
+        }
+    }
+
     return taken.length % PALETTES.length;
 }
 
 /** How a player looks: the orb's colours, the ink on them, and the same colours once round (rings). */
-export type Look = { seed: number; colors: string[]; ink: string; ring: string };
+export type Look = {
+    seed: number;
+    colors: string[];
+    ink: string;
+    ring: string;
+};
 
 export function lookFor(id: string, palette: number | undefined): Look {
     const seed = seedOf(id);
     const n = (palette ?? seed) % PALETTES.length;
     const colors = PALETTES[n];
+
     return {
         seed,
         colors,

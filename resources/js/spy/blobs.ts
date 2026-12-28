@@ -1,11 +1,13 @@
 // The soft colour blobs of an orb, as plain elements: for the cards in a player's colours and the small orbs of the reveal.
 // Orb.svelte is the same orb as a component.
-import { rnd, type Look } from './look';
+import { rnd } from './look';
+import type { Look } from './look';
 import { RM, ticker } from './matrix';
 
 const FALLOFF = Array.from({ length: 9 }, (_, k) => {
     const o = k / 8;
     const s = o * o * (3 - 2 * o);
+
     return [o, Math.pow(1 - s, 1.6)];
 });
 const hexA = (hex: string, a: number) =>
@@ -30,6 +32,7 @@ export function blobs(
         el.className = 'blob';
         el.style.background = gradient(c);
         host.append(el);
+
         return {
             el,
             i,
@@ -48,13 +51,21 @@ export function blobs(
         }
     };
     const tick = (dt: number) => {
-        if (RM.matches || !host.isConnected) return false;
+        if (RM.matches || !host.isConnected) {
+            return false;
+        }
+
         phase += dt * 0.45 * speed;
         place();
+
         return true;
     };
     place();
-    if (!still) ticker.add(tick);
+
+    if (!still) {
+        ticker.add(tick);
+    }
+
     return { stop: () => ticker.remove(tick) };
 }
 
@@ -66,5 +77,6 @@ export function orbElement(look: Look): HTMLElement {
     body.className = 'body';
     el.append(body);
     blobs(body, look, { still: true });
+
     return el;
 }

@@ -32,6 +32,7 @@ const between = (colors: string[], k: number) => {
     const i = Math.min(n - 1, Math.floor(k * n));
     const a = rgb(colors[i]);
     const b = rgb(colors[i + 1]);
+
     return `rgb(${a.map((v, q) => Math.round(mix(v, b[q], k * n - i))).join(',')})`;
 };
 
@@ -53,12 +54,17 @@ export class Fx {
         this.canvas.height = innerHeight * this.d;
     }
     private wake() {
-        if (this.raf) return;
+        if (this.raf) {
+            return;
+        }
+
         this.last = performance.now();
         this.raf = requestAnimationFrame((t) => this.draw(t));
     }
     /** Runs from one place to the other in `ms`, in a bow through `via`, and stays until end(). */
-    line(l: Pick<LineState, 'from' | 'to' | 'via' | 'colors'> & { ms?: number }): Line {
+    line(
+        l: Pick<LineState, 'from' | 'to' | 'via' | 'colors'> & { ms?: number },
+    ): Line {
         const state: LineState = {
             ...l,
             ms: RM.matches ? 1 : (l.ms ?? 240),
@@ -68,6 +74,7 @@ export class Fx {
         };
         this.lines.add(state);
         this.wake();
+
         return {
             end: () => {
                 state.ending = true;
@@ -81,11 +88,15 @@ export class Fx {
         colors: string[],
         width: number,
     ) {
-        if (RM.matches) return;
+        if (RM.matches) {
+            return;
+        }
+
         const p = (width * k) / 25.6;
         const c = Math.cos(rot / 57.3);
         const s = Math.sin(rot / 57.3);
-        for (let j = 0; j < 35; j += 2)
+
+        for (let j = 0; j < 35; j += 2) {
             for (let i = 0; i < 25; i += 2) {
                 const a = (i - 12) * p;
                 const b = (j - 17) * p;
@@ -99,11 +110,16 @@ export class Fx {
                     0.45 + Math.random() * 0.4,
                 );
             }
+        }
+
         this.wake();
     }
     /** Dots in all directions from one place: somebody has won. */
     burst({ x, y }: Point, colors: string[], n = 130) {
-        if (RM.matches) return;
+        if (RM.matches) {
+            return;
+        }
+
         for (let i = 0; i < n; i++) {
             const a = (i / n) * TAU + Math.random() * 0.2;
             this.throw(
@@ -115,9 +131,17 @@ export class Fx {
                 0.8 + Math.random() * 0.8,
             );
         }
+
         this.wake();
     }
-    private throw(at: Point, a: number, v: number, r: number, c: string, life: number) {
+    private throw(
+        at: Point,
+        a: number,
+        v: number,
+        r: number,
+        c: string,
+        life: number,
+    ) {
         this.bits.push({
             ...at,
             vx: Math.cos(a) * v,
@@ -151,13 +175,19 @@ export class Fx {
             ctx.arc(x, y, r, 0, TAU);
             ctx.fill();
         };
+
         for (const l of this.lines) {
             l.age += dt;
-            if (l.ending) l.out += dt / 160;
+
+            if (l.ending) {
+                l.out += dt / 160;
+            }
+
             if (l.out >= 1) {
                 this.lines.delete(l);
                 continue;
             }
+
             const a = l.from();
             const b = l.to();
             const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -173,9 +203,14 @@ export class Fx {
             );
             const head = ease(l.age / l.ms);
             const run = (l.age / 420) % 1;
+
             for (let i = 0; i <= n; i++) {
                 const k = i / n;
-                if (k > head || k < l.out) continue;
+
+                if (k > head || k < l.out) {
+                    continue;
+                }
+
                 const u = 1 - k;
                 const near = 1 - Math.min(1, Math.abs(k - run) * 5);
                 dot(
@@ -186,14 +221,18 @@ export class Fx {
                 );
             }
         }
+
         this.bits = this.bits.filter((b) => (b.age += dt / 1000) < b.life);
+
         for (const b of this.bits) {
             b.vy += (520 * dt) / 1000;
             b.x += (b.vx * dt) / 1000;
             b.y += (b.vy * dt) / 1000;
             dot(b.x, b.y, b.r * (1 - (b.age / b.life) ** 2), b.c);
         }
-        if (this.lines.size || this.bits.length)
+
+        if (this.lines.size || this.bits.length) {
             this.raf = requestAnimationFrame((q) => this.draw(q));
+        }
     }
 }

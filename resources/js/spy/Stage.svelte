@@ -3,9 +3,11 @@
     // cards the table says where it stands and how large it is (`fit`); else it stands in the column of the page.
     import { onDestroy, onMount } from 'svelte';
     import DotMatrix from './DotMatrix.svelte';
+    import { RM, ticker } from './matrix';
+    import type { Matrix } from './matrix';
     import Orb from './Orb.svelte';
-    import { RM, ticker, type Matrix } from './matrix';
-    import { isUp, type SeatView } from './seats';
+    import { isUp } from './seats';
+    import type { SeatView } from './seats';
 
     let {
         seats = [],
@@ -30,7 +32,10 @@
         turn = $state(0),
         page = $state(innerWidth);
     function measure() {
-        if (!stage) return;
+        if (!stage) {
+            return;
+        }
+
         const cs = getComputedStyle(stage);
         page = innerWidth;
         W = stage.offsetWidth;
@@ -38,12 +43,15 @@
         m = parseFloat(cs.getPropertyValue('--m')) || 180;
     }
     const side = $derived(fit ? fit.m + 2 * fit.o + 76 : W);
-    const R = $derived(fit ? fit.m / 2 + 24 + fit.o / 2 : m / 2 + 24 + orbPx / 2);
+    const R = $derived(
+        fit ? fit.m / 2 + 24 + fit.o / 2 : m / 2 + 24 + orbPx / 2,
+    );
     const pos = (angle: number) => {
         const a = angle + turn;
         const x = Math.cos(a) * R;
         const room = 2 * (Math.min(page, 720) / 2 - Math.abs(x)) - 6;
-        const apart = seats.length > 2 ? 2 * R * Math.sin(Math.PI / seats.length) : 120;
+        const apart =
+            seats.length > 2 ? 2 * R * Math.sin(Math.PI / seats.length) : 120;
         // Beside the eye a name ends before the hairline round it.
         const orb = fit ? fit.o : orbPx;
         const line = R - 24 - orb / 2 + 9;
@@ -52,6 +60,7 @@
             Math.abs(y) < line && !isUp(a)
                 ? 2 * (Math.abs(x) - Math.sqrt(line * line - y * y))
                 : 120;
+
         return {
             left: side / 2 + x,
             top: side / 2 + Math.sin(a) * R,
@@ -61,8 +70,12 @@
     };
     let ro: ResizeObserver;
     const spinTick = (dt: number) => {
-        if (!spin || RM.matches) return false;
+        if (!spin || RM.matches) {
+            return false;
+        }
+
         turn += dt * 0.06;
+
         return true;
     };
     $effect(() => {
@@ -72,8 +85,11 @@
         setTimeout(measure, 520);
     });
     $effect(() => {
-        if (spin) ticker.add(spinTick);
-        else ticker.remove(spinTick);
+        if (spin) {
+            ticker.add(spinTick);
+        } else {
+            ticker.remove(spinTick);
+        }
     });
     onMount(() => {
         ro = new ResizeObserver(measure);

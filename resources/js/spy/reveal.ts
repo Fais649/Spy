@@ -32,13 +32,22 @@ export function beatsOf(r: CardResult): Beat[] {
         r.plays
             .filter((d) => d.against === id)
             .sort((a, b) => a.card.localeCompare(b.card)); // Mirror before Shield
-    for (const key of ORDER)
-        for (const play of r.plays)
-            if (play.card === key) beats.push({ play, met: on(play.id) });
+
+    for (const key of ORDER) {
+        for (const play of r.plays) {
+            if (play.card === key) {
+                beats.push({ play, met: on(play.id) });
+            }
+        }
+    }
+
     // Played by hand beforehand and never needed (only if the server lets Shield and Mirror be played).
-    for (const play of r.plays)
-        if (!ORDER.includes(play.card) && play.against === null)
+    for (const play of r.plays) {
+        if (!ORDER.includes(play.card) && play.against === null) {
             beats.push({ play, met: [] });
+        }
+    }
+
     return beats;
 }
 
@@ -56,7 +65,8 @@ function sentence(
     const name = rules.names[p.card];
     const wall = met.find((d) => d.card === 'shield');
     const glass = met.find((d) => d.card === 'mirror');
-    if (glass && wall)
+
+    if (glass && wall) {
         return [
             own(glass.by),
             `${rules.names.mirror} sent`,
@@ -65,15 +75,20 @@ function sentence(
             own(p.by),
             `${rules.names.shield} stopped it.`,
         ];
-    if (wall)
+    }
+
+    if (wall) {
         return [
             own(wall.by),
             `${rules.names.shield} broke`,
             own(p.by),
             `${name}.`,
         ];
+    }
+
     if (p.status === 'nothing') {
         const why = (p.reason ?? 'no effect').replace(/\.?$/, '.');
+
         return [
             own(p.by),
             name,
@@ -81,7 +96,8 @@ function sentence(
             why[0].toLowerCase() + why.slice(1),
         ];
     }
-    if (glass)
+
+    if (glass) {
         return [
             own(glass.by),
             `${rules.names.mirror} turned`,
@@ -89,6 +105,8 @@ function sentence(
             name,
             'around.',
         ];
+    }
+
     switch (p.card) {
         case 'peek':
             return [a, 'peeked at', own(p.target), 'answer.'];
@@ -126,8 +144,7 @@ export class Reveal {
     /** Whose name is on which row right now. */
     private row: Record<string, HTMLElement> = {};
     private patterns: Dots[] = [];
-    private timers: { t: ReturnType<typeof setTimeout>; go: () => void }[] =
-        [];
+    private timers: { t: ReturnType<typeof setTimeout>; go: () => void }[] = [];
     private t0 = 0;
     private due = 0;
     private r: CardResult;
@@ -148,7 +165,10 @@ export class Reveal {
 
     // ---------- Time ----------
     private wait(ms: number) {
-        if (this.over) return Promise.resolve();
+        if (this.over) {
+            return Promise.resolve();
+        }
+
         return new Promise<void>((go) =>
             this.timers.push({ go, t: setTimeout(go, ms) }),
         );
@@ -156,13 +176,17 @@ export class Reveal {
     /** The next beat of the show, counted from its start: a slow phone shows fewer pictures, never a longer show. */
     private beat(ms: number) {
         this.due += ms;
+
         return this.wait(Math.max(0, this.t0 + this.due - performance.now()));
     }
     private ms(n: number) {
         return this.over ? 0 : n;
     }
     skip() {
-        if (this.over) return;
+        if (this.over) {
+            return;
+        }
+
         this.over = true;
         document.documentElement.classList.add('fast');
         this.timers.forEach((w) => {
@@ -183,34 +207,51 @@ export class Reveal {
     private gatherCards() {
         const T = this.T;
         const free: Record<string, Card[]> = {};
-        for (const id in T.down) free[id] = [...T.down[id]];
+
+        for (const id in T.down) {
+            free[id] = [...T.down[id]];
+        }
+
         const mine = (p: PlayedCard) =>
             free[p.by]?.find((c) => c.playId === p.id);
+
         for (const p of this.r.plays) {
             let card =
                 mine(p) ??
                 (p.automatic
                     ? undefined
                     : free[p.by]?.find((c) => c.playId === null));
-            if (card) free[p.by].splice(free[p.by].indexOf(card), 1);
-            else {
+
+            if (card) {
+                free[p.by].splice(free[p.by].indexOf(card), 1);
+            } else {
                 card = new Card(null, null, { down: true });
                 T.layer.append(card.el);
                 card.at({ ...T.pos(p.by), rot: 0, k: 0.02 }, 0);
-                if (!p.automatic) T.put(p.by, card);
+
+                if (!p.automatic) {
+                    T.put(p.by, card);
+                }
             }
+
             card.become(p.card, infoOf(this.rules, p.card));
             card.playId = p.id;
-            if (!card.owner) card.own(T.who(p.by).look);
+
+            if (!card.owner) {
+                card.own(T.who(p.by).look);
+            }
+
             card.fill(99);
             card.el.tabIndex = -1;
             this.cards.set(p.id, card);
         }
-        for (const id in free)
+
+        for (const id in free) {
             for (const c of free[id]) {
                 T.take(c);
                 c.remove();
             }
+        }
     }
     /** Everything lies face down again, for another look. */
     rewind() {
@@ -219,11 +260,15 @@ export class Reveal {
             c.el.classList.remove('gone');
             c.front.live(false);
             c.turn(false, 200);
+
             if (p.automatic) {
                 this.T.take(c);
                 c.at({ ...this.T.pos(p.by), rot: 0, k: 0.02 }, 250);
-            } else this.T.put(p.by, c, 250);
+            } else {
+                this.T.put(p.by, c, 250);
+            }
         }
+
         this.patterns.forEach((d) => d.stop());
         this.patterns = [];
         this.over = false;
@@ -236,6 +281,7 @@ export class Reveal {
         const e = document.createElement(tag);
         e.className = cls;
         e.textContent = text;
+
         return e;
     }
     private nameOf(id: string) {
@@ -256,14 +302,19 @@ export class Reveal {
                 const li = this.el('li', 'ans');
                 this.row[a.author_id] = li;
                 const who = this.el('span', 'who');
+
                 if (ai) {
                     const orb = this.el('span', 'orb ai');
                     const body = this.el('span', 'body');
                     body.append(this.pattern('var(--ink)'));
                     orb.append(body);
                     who.append(orb);
-                } else who.append(orbElement(T.who(a.author_id).look));
+                } else {
+                    who.append(orbElement(T.who(a.author_id).look));
+                }
+
                 const votes = this.el('span', 'votes');
+
                 for (const g of this.result.guesses) {
                     const at =
                         first.get(g.voter_id) ??
@@ -271,8 +322,12 @@ export class Reveal {
                         this.result.answers.findIndex(
                             (x) => x.id === g.answer_id,
                         );
-                    if (at === slot) votes.append(this.vote(g.voter_id));
+
+                    if (at === slot) {
+                        votes.append(this.vote(g.voter_id));
+                    }
                 }
+
                 li.append(
                     this.el('span', 'aim'),
                     who,
@@ -284,6 +339,7 @@ export class Reveal {
                     this.el('span', 'said', a.text),
                     votes,
                 );
+
                 return li;
             }),
         );
@@ -292,20 +348,21 @@ export class Reveal {
         const o = orbElement(this.T.who(id).look);
         o.dataset.voter = id;
         o.setAttribute('role', 'img');
-        o.setAttribute(
-            'aria-label',
-            `${this.nameOf(id)} picked this`,
-        );
+        o.setAttribute('aria-label', `${this.nameOf(id)} picked this`);
         o.append(document.createElement('b'));
+
         return o;
     }
     private rowOf(id: string | null): HTMLElement | undefined {
         const li = id === null ? undefined : this.row[id];
-        if (li && this.list.scrollHeight > this.list.clientHeight + 4)
+
+        if (li && this.list.scrollHeight > this.list.clientHeight + 4) {
             li.scrollIntoView({
                 block: 'nearest',
                 behavior: this.over || RM.matches ? 'auto' : 'smooth',
             });
+        }
+
         return li;
     }
     /** The row of the answer in a slot, wherever it is now. */
@@ -320,14 +377,21 @@ export class Reveal {
         );
     }
     private kick(el: HTMLElement | undefined, cls: string) {
-        if (!el) return;
+        if (!el) {
+            return;
+        }
+
         el.classList.remove(cls);
         void el.offsetWidth;
         el.classList.add(cls);
     }
     private tag(id: string, text: string, by: string) {
         const li = this.rowOf(id);
-        if (!li) return;
+
+        if (!li) {
+            return;
+        }
+
         const look = this.T.who(by).look;
         const t = this.el('span', 'tag', text);
         t.style.cssText = `--by:${look.ring};--by-ink:${look.ink}`;
@@ -344,7 +408,10 @@ export class Reveal {
         to: { x: number; y: number },
         { bow = 40, ms = 420 } = {},
     ) {
-        if (this.over || RM.matches) return;
+        if (this.over || RM.matches) {
+            return;
+        }
+
         const a = el.getBoundingClientRect();
         const dx = to.x - a.x;
         const dy = to.y - a.y;
@@ -382,6 +449,7 @@ export class Reveal {
         d.paint(colour, 'transparent');
         d.live(true);
         this.patterns.push(d);
+
         return canvas;
     }
 
@@ -392,7 +460,11 @@ export class Reveal {
         const back = met.some((d) => d.card === 'mirror');
         const by = back ? p.target! : p.by;
         const on = back ? p.by : p.target;
-        if (p.status === 'nothing') return;
+
+        if (p.status === 'nothing') {
+            return;
+        }
+
         switch (p.card) {
             case 'peek':
                 this.ring(on!, by);
@@ -402,18 +474,26 @@ export class Reveal {
                 break;
             case 'gag':
                 this.kick(this.rowOf(on), 'squeeze');
-                if (!r.disguised.includes(on!))
+
+                if (!r.disguised.includes(on!)) {
                     this.tag(on!, this.rules.names.gag, by);
+                }
+
                 break;
             case 'disguise': {
                 // Two answers melt into one look, and nobody can tell them apart any more.
                 const a = this.rowOf(by);
                 const b = this.row.AI;
-                if (!a || !b) break;
+
+                if (!a || !b) {
+                    break;
+                }
+
                 const mid =
                     (b.getBoundingClientRect().y -
                         a.getBoundingClientRect().y) /
                     2;
+
                 if (!this.over) {
                     for (const [el, d] of [
                         [a, mid],
@@ -423,16 +503,20 @@ export class Reveal {
                         el.style.zIndex = el === b ? '5' : '4';
                         el.style.transform = `translateY(${d}px)`;
                     }
+
                     b.classList.add('over');
                 }
+
                 await this.wait(u * 0.42);
                 const worn = this.el('span', 'worn');
                 worn.append(this.pattern(T.who(by).look.ink));
                 a.querySelector('.who')!.append(worn);
+
                 for (const el of [a, b]) {
                     el.classList.remove('melt', 'over');
                     el.style.transform = '';
                 }
+
                 this.tag(by, this.rules.names.disguise, by);
                 await this.wait(u * 0.1);
                 a.style.zIndex = b.style.zIndex = '';
@@ -441,10 +525,14 @@ export class Reveal {
             case 'swap': {
                 const a = this.rowOf(by);
                 const b = this.rowOf(on);
-                if (!a || !b) break;
+
+                if (!a || !b) {
+                    break;
+                }
+
                 const parts = (li: HTMLElement) =>
-                    ['.who', '.by'].map(
-                        (s) => li.querySelector<HTMLElement>(s)!,
+                    ['.who', '.by'].map((s) =>
+                        li.querySelector<HTMLElement>(s)!,
                     );
                 const pa = parts(a);
                 const pb = parts(b);
@@ -485,13 +573,18 @@ export class Reveal {
                         ),
                 );
                 const from = o?.closest<HTMLElement>('.ans');
-                if (!o || !li || !from) break;
+
+                if (!o || !li || !from) {
+                    break;
+                }
+
                 if (from === li) {
                     this.kick(o, 'twice');
                     await this.wait(u * 0.3);
                     o.classList.remove('twice');
                     break;
                 }
+
                 const votes = li.querySelector('.votes')!;
                 const box = votes.getBoundingClientRect();
                 from.style.zIndex = '4';
@@ -509,7 +602,11 @@ export class Reveal {
                 const points = (r.reasons[p.by] ?? []).find((q) =>
                     q.kind.startsWith('double'),
                 )?.points;
-                if (!o || !points) break;
+
+                if (!o || !points) {
+                    break;
+                }
+
                 const n = o.lastChild as HTMLElement;
                 n.textContent = points > 0 ? `+${points}` : `−${-points}`;
                 n.style.color = T.who(p.by).look.ink;
@@ -517,7 +614,10 @@ export class Reveal {
                 break;
             }
             case 'pickpocket': {
-                if (this.over) break;
+                if (this.over) {
+                    break;
+                }
+
                 const c = new Card(null, null, { down: true, tag: 'span' });
                 const a = T.pos(on!);
                 const b = T.pos(by);
@@ -551,7 +651,11 @@ export class Reveal {
         const votes = [
             ...this.list.querySelectorAll<HTMLElement>('[data-voter]'),
         ];
-        if (this.over || RM.matches || !votes.length) return;
+
+        if (this.over || RM.matches || !votes.length) {
+            return;
+        }
+
         const box = this.list.getBoundingClientRect();
         const n = votes.length;
         votes.forEach((o, i) => {
@@ -582,15 +686,22 @@ export class Reveal {
         const T = this.T;
         const u = clamp(
             (TOTAL - 420) /
-                (this.beats.reduce((n, s) => n + 1.26 + s.met.length * 0.45, 0) ||
-                    1),
+                (this.beats.reduce(
+                    (n, s) => n + 1.26 + s.met.length * 0.45,
+                    0,
+                ) || 1),
             380,
             1100,
         );
         this.t0 = performance.now();
         this.due = 0;
-        if (!this.beats.length) await this.votesIn();
-        else await this.beat(300);
+
+        if (!this.beats.length) {
+            await this.votesIn();
+        } else {
+            await this.beat(300);
+        }
+
         for (const s of this.beats) {
             const p = s.play;
             const card = this.cards.get(p.id)!;
@@ -607,6 +718,7 @@ export class Reveal {
             this.tell(s);
             await this.beat(u * 0.13);
             let line: Line | undefined;
+
             if (target && !this.over) {
                 line = T.fx.line({
                     from: () => T.pos(p.by),
@@ -618,10 +730,15 @@ export class Reveal {
                 T.aim(target, p.by);
                 const q = T.pos(target);
                 T.look(q.x, q.y);
-                if (target === T.me) navigator.vibrate?.(30);
+
+                if (target === T.me) {
+                    navigator.vibrate?.(30);
+                }
             }
+
             await this.beat(u * 0.2);
             let broken = false;
+
             for (const d of s.met) {
                 // Shield or Mirror comes out of the hand of the one who was meant.
                 const q = T.pos(d.by);
@@ -639,12 +756,19 @@ export class Reveal {
                     );
                 dc.turn(true, this.ms(u * 0.24) || 1);
                 await this.beat(u * 0.26);
-                if (!this.over) T.hit(d.by);
+
+                if (!this.over) {
+                    T.hit(d.by);
+                }
+
                 line?.end();
                 line = undefined;
+
                 if (d.card === 'shield') {
-                    if (!this.over)
+                    if (!this.over) {
                         T.fx.shatter(card.pos, from.colors, CARD_W);
+                    }
+
                     card.el.classList.add('gone');
                     broken = true;
                     T.pulse();
@@ -658,31 +782,43 @@ export class Reveal {
                     });
                     T.aim(p.by, d.by);
                 }
+
                 await this.beat(u * 0.19);
                 T.put(d.by, dc, this.ms(300));
             }
+
             if (!broken) {
-                if (target && !s.met.length && !this.over) T.hit(target);
+                if (target && !s.met.length && !this.over) {
+                    T.hit(target);
+                }
+
                 const done = this.effect(s, u);
                 await this.beat(u * 0.55);
                 await done;
             }
+
             await this.beat(u * (broken ? 0.3 : 0.1));
             line?.end();
             T.aim(null);
-            if (!broken) T.put(p.by, card, this.ms(u * 0.34));
+
+            if (!broken) {
+                T.put(p.by, card, this.ms(u * 0.34));
+            }
+
             await this.beat(u * 0.08);
         }
+
         await this.beat(120);
         T.look();
         T.fx.clear();
         this.over = true;
         this.took = performance.now() - this.t0;
-        for (const c of this.cards.values()) c.el.tabIndex = 0;
-        setTimeout(
-            () => document.documentElement.classList.remove('fast'),
-            60,
-        );
+
+        for (const c of this.cards.values()) {
+            c.el.tabIndex = 0;
+        }
+
+        setTimeout(() => document.documentElement.classList.remove('fast'), 60);
     }
     /** How long the show took (for the checks). */
     took = 0;
@@ -693,9 +829,10 @@ export class Reveal {
         this.told.replaceChildren(
             ...sentence(s, this.r, this.rules, T.me).map((q, i) => {
                 const e = document.createElement('span');
-                if (typeof q === 'string')
+
+                if (typeof q === 'string') {
                     e.textContent = i ? q : q[0].toUpperCase() + q.slice(1);
-                else {
+                } else {
                     const id = q.p ?? '';
                     const you = id === T.me;
                     e.append(
@@ -704,6 +841,7 @@ export class Reveal {
                             (q.after ?? ''),
                     );
                 }
+
                 return e;
             }),
         );

@@ -4,27 +4,26 @@
     import { availableModels } from '@/services/AiEngine';
     import { rtc } from '@/services/WebRTCService';
     import CardGallery from '@/spy/CardGallery.svelte';
+    import type { CardRules } from '@/spy/cards';
     import CardShow from '@/spy/CardShow.svelte';
     import CardSwitch from '@/spy/CardSwitch.svelte';
-    import CardTable, { type Asking, type Opened } from '@/spy/CardTable.svelte';
-    import type { CardRules } from '@/spy/cards';
+    import CardTable from '@/spy/CardTable.svelte';
+    import type { Asking, Opened } from '@/spy/CardTable.svelte';
     import Connection from '@/spy/Connection.svelte';
     import { Fx } from '@/spy/fx';
     import type { Hand } from '@/spy/hand';
     import Icon from '@/spy/Icon.svelte';
     import { lookFor } from '@/spy/look';
     import type { Matrix } from '@/spy/matrix';
-    import Orb, { type OrbState } from '@/spy/Orb.svelte';
-    import { angleAt, MAX_PLAYERS, type SeatView } from '@/spy/seats';
+    import Orb from '@/spy/Orb.svelte';
+    import type { OrbState } from '@/spy/Orb.svelte';
+    import { angleAt, MAX_PLAYERS } from '@/spy/seats';
+    import type { SeatView } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
     import type { Table } from '@/spy/table.svelte';
     import WordEntry from '@/spy/WordEntry.svelte';
-    import {
-        game,
-        MIN_PLAYERS_ALL,
-        TARGETS,
-        type Player,
-    } from '@/stores/GameStore.svelte';
+    import { game, MIN_PLAYERS_ALL, TARGETS } from '@/stores/GameStore.svelte';
+    import type { Player } from '@/stores/GameStore.svelte';
 
     let {
         room,
@@ -140,7 +139,11 @@
     );
     const winnersLine = $derived.by(() => {
         const ids = winnerIds;
-        if (ids.length === 0) return '';
+
+        if (ids.length === 0) {
+            return '';
+        }
+
         const youWin = ids.includes(me.id);
         const others = ids.filter((id) => id !== me.id).map((id) => nameOf(id));
         const list = youWin ? ['You', ...others] : others;
@@ -148,20 +151,31 @@
             list.length <= 1
                 ? (list[0] ?? '')
                 : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
-        if (ids.length === 1) return `${text} ${youWin ? 'win' : 'wins'}.`;
+
+        if (ids.length === 1) {
+            return `${text} ${youWin ? 'win' : 'wins'}.`;
+        }
+
         const pts =
             game.result?.totals?.[ids[0]] ??
             game.players.find((p) => p.id === ids[0])?.score ??
             game.target;
+
         return `${text} win together, ${pts} points each.`;
     });
     const modeNote = $derived.by(() => {
-        if (game.settings.ruleset === 'all' && !canAll)
+        if (game.settings.ruleset === 'all' && !canAll) {
             return 'Everyone guesses needs 3 players.';
-        if (game.settings.ruleset === 'all')
+        }
+
+        if (game.settings.ruleset === 'all') {
             return "Everyone picks the AI's answer.";
-        if (game.settings.ruleset === 'auto')
+        }
+
+        if (game.settings.ruleset === 'auto') {
             return "Nobody asks: a random question each round. Everyone answers and picks the AI's answer.";
+        }
+
         return "The asker picks the AI's answer.";
     });
     let startTried = $state(false);
@@ -174,19 +188,31 @@
     }
     const names = (list: Player[]) => {
         const n = list.map((p) => (p.id === me.id ? 'you' : p.name));
+
         return n.length <= 1
             ? (n[0] ?? '')
             : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`;
     };
     /** What the lobby waits for, in words with names. */
     const lobbyWait = $derived.by(() => {
-        if (game.players.length < 2)
+        if (game.players.length < 2) {
             return 'waiting for a second player: share the code';
-        if (game.someoneHasModel) return '';
-        if (game.needsComputer) return 'someone needs to join from a computer';
+        }
+
+        if (game.someoneHasModel) {
+            return '';
+        }
+
+        if (game.needsComputer) {
+            return 'someone needs to join from a computer';
+        }
+
         const loading = game.loadingPlayers;
-        if (loading.length)
+
+        if (loading.length) {
             return `waiting for the AI to load on ${names(loading)}`;
+        }
+
         return 'no device here could load the AI: someone needs to join from a computer';
     });
     const lobbyLine = $derived.by(() => {
@@ -194,9 +220,14 @@
         const awayNote = away.length
             ? ` ${names(away)} ${away.length === 1 ? 'is' : 'are'} away.`
             : '';
-        if (game.players.length < 2) return 'Share the code to invite players.';
+
+        if (game.players.length < 2) {
+            return 'Share the code to invite players.';
+        }
+
         if (!me.isHost) {
             const host = game.players.find((p) => p.isHost);
+
             return (
                 (lobbyWait
                     ? `${lobbyWait[0].toUpperCase()}${lobbyWait.slice(1)}. `
@@ -205,6 +236,7 @@
                 awayNote
             );
         }
+
         return (
             (lobbyWait
                 ? `${lobbyWait[0].toUpperCase()}${lobbyWait.slice(1)}.`
@@ -225,11 +257,13 @@
         answerId?: number;
     };
     const ordered = $derived.by((): Shown[] => {
-        if (!result)
+        if (!result) {
             return game.answers.map((a) => ({
                 ...a,
                 authorId: a.mine ? me.id : '',
             }));
+        }
+
         return result.answers.map((a, i) => ({
             id: a.slot ?? i,
             text: a.text,
@@ -249,8 +283,10 @@
      * state at once), never with reduced motion. The end state is the plain layout.
      */
     function flyVotes(node: HTMLElement, live: boolean) {
-        if (!live || matchMedia('(prefers-reduced-motion: reduce)').matches)
+        if (!live || matchMedia('(prefers-reduced-motion: reduce)').matches) {
             return;
+        }
+
         requestAnimationFrame(() => {
             const box = node.getBoundingClientRect();
             const orbs = [
@@ -306,9 +342,12 @@
     );
     const scorerOne = $derived.by(() => {
         // One guesses only: who scores from the asker's pick.
-        if (!result || result.ruleset !== 'one' || askerGuess === null)
+        if (!result || result.ruleset !== 'one' || askerGuess === null) {
             return null;
+        }
+
         const a = result.answers.find((x) => x.id === askerGuess);
+
         return a ? (a.author_id === 'AI' ? game.askerId : a.author_id) : null;
     });
 
@@ -317,25 +356,32 @@
         const ids = [...game.players, ...game.departed].map((p) => p.id);
         const map = { ...seatMap };
         let changed = false;
+
         for (const id of ids) {
-            if (map[id] !== undefined) continue;
+            if (map[id] !== undefined) {
+                continue;
+            }
+
             const used = Object.values(map);
             const free = Array.from({ length: maxPlayers + 8 }, (_, i) => i);
             // The first ones across from you, then the places in between.
             const order = [4, 2, 6, 1, 7, 3, 5]
                 .filter((s) => s < maxPlayers)
                 .concat(free.slice(1));
-            map[id] =
-                id === me.id ? 0 : order.find((s) => !used.includes(s))!;
+            map[id] = id === me.id ? 0 : order.find((s) => !used.includes(s))!;
             changed = true;
         }
+
         for (const id of Object.keys(map)) {
             if (!ids.includes(id)) {
                 delete map[id];
                 changed = true;
             }
         }
-        if (changed) seatMap = map;
+
+        if (changed) {
+            seatMap = map;
+        }
     });
     /** Who sits on the ring, in its order. In the lobby everybody has one of the free places; in the game they share it. */
     const ring = $derived(
@@ -350,8 +396,11 @@
     );
     const angleOf = (id?: string) => {
         const seat = (id && seatMap[id]) || 0;
-        if (!joined || game.phase === 'LOBBY')
+
+        if (!joined || game.phase === 'LOBBY') {
             return angleAt(seat, Math.max(maxPlayers, ring.length));
+        }
+
         return angleAt(Math.max(0, ring.indexOf(id ?? '')), ring.length);
     };
     const tablePlayers = $derived(
@@ -364,14 +413,19 @@
     );
 
     function orbState(p: Player): OrbState {
-        if (p.away && game.phase !== 'GAME_OVER') return 'out';
+        if (p.away && game.phase !== 'GAME_OVER') {
+            return 'out';
+        }
+
         switch (game.phase) {
             case 'LOBBY':
                 if (
                     (p.modelFailed && !p.noModel) ||
                     (p.id === me.id && game.modelError)
-                )
+                ) {
                     return 'error';
+                }
+
                 return p.modelReady ? 'idle' : 'loading';
             case 'QUESTION':
                 return p.id === game.askerId && isTyping(p.id)
@@ -380,19 +434,28 @@
             case 'REVEAL':
                 return 'idle';
             case 'ANSWERING':
-                if (answered(p.id)) return 'done';
+                if (answered(p.id)) {
+                    return 'done';
+                }
+
                 return isTyping(p.id) ? 'typing' : 'idle';
             case 'GUESSING':
-                if (game.roundRuleset === 'one')
+                if (game.roundRuleset === 'one') {
                     return p.id === game.askerId ? 'thinking' : 'idle';
+                }
+
                 return game.voted.includes(p.id) ? 'done' : 'idle';
             case 'ROUND_RESULT':
-                if (showScores)
+                if (showScores) {
                     return p.score === maxScore && maxScore > 0
                         ? 'chosen'
                         : 'idle';
-                if (onTable && result?.cards && cardStep !== 'gain')
+                }
+
+                if (onTable && result?.cards && cardStep !== 'gain') {
                     return 'idle';
+                }
+
                 return (result?.points[p.id] ?? 0) > 0 ? 'chosen' : 'idle';
             default:
                 return 'idle';
@@ -400,15 +463,20 @@
     }
     const seats = $derived.by(() => {
         const list: SeatView[] = [];
-        if (!joined || game.phase === 'LOBBY')
-            for (let i = 0; i < maxPlayers; i++)
-                if (!joined ? i > 0 : !Object.values(seatMap).includes(i))
+
+        if (!joined || game.phase === 'LOBBY') {
+            for (let i = 0; i < maxPlayers; i++) {
+                if (!joined ? i > 0 : !Object.values(seatMap).includes(i)) {
                     list.push({
                         key: `free${i}`,
                         angle: angleAt(i, Math.max(maxPlayers, ring.length)),
                         state: 'empty',
                         label: 'free seat',
                     });
+                }
+            }
+        }
+
         if (!joined) {
             const l = lookFor(nameInput || '?', undefined);
             list.push({
@@ -420,32 +488,43 @@
                 label: 'your orb',
                 center: true,
             });
+
             return list;
         }
+
         const aimed = table?.aimed ?? null;
-        const choice = (onTable && table?.choice) || null;
+        const choice: Choice[] | null = onTable ? (table?.choice ?? null) : null;
+
         for (const p of game.players) {
-            if (seatMap[p.id] === undefined) continue;
+            if (seatMap[p.id] === undefined) {
+                continue;
+            }
+
             const l = look(p.id);
             const pts = result?.points[p.id] ?? 0;
             let score = '';
+
             if (game.phase === 'ROUND_RESULT') {
-                if (onTable && result?.cards)
+                if (onTable && result?.cards) {
                     score =
                         cardStep === 'show'
                             ? ''
                             : cardStep === 'gain' && pts
                               ? signed(pts)
                               : String(p.score);
-                else
+                } else {
                     score = showScores
                         ? String(p.score)
                         : pts
                           ? signed(pts)
                           : '';
+                }
             }
-            if (game.phase === 'GAME_OVER')
+
+            if (game.phase === 'GAME_OVER') {
                 score = p.id === winner?.id ? '' : String(p.score);
+            }
+
             const wins = game.phase === 'GAME_OVER' && winnerIds.includes(p.id);
             const st = orbState(p);
             const played = ['ANSWERING', 'REVEAL', 'GUESSING'].includes(
@@ -483,12 +562,15 @@
                 label: `${p.name}${p.id === me.id ? ' (you)' : ''}${p.id === game.askerId && game.phase !== 'LOBBY' ? ', asks' : ''}${st === 'done' ? ', done' : ''}${played ? `, ${played} ${played === 1 ? 'card' : 'cards'} face down` : ''}${boost ? ', last: a right guess counts double' : ''}${st === 'loading' ? ', downloading the AI' : ''}${p.away ? ', away' : ''}${st === 'error' ? ', the AI could not load here' : ''}${showScores || game.phase === 'GAME_OVER' ? `, ${p.score} ${p.score === 1 ? 'point' : 'points'}` : ''}`,
             });
         }
+
         for (const p of game.departed) {
             if (
                 seatMap[p.id] === undefined ||
                 game.players.some((q) => q.id === p.id)
-            )
+            ) {
                 continue;
+            }
+
             list.push({
                 key: p.id,
                 angle: angleOf(p.id),
@@ -497,6 +579,7 @@
                 label: `${p.name} left`,
             });
         }
+
         return list;
     });
     const stageSize = $derived.by(() => {
@@ -505,17 +588,24 @@
             game.phase === 'LOBBY' ||
             game.phase === 'GAME_OVER' ||
             (game.phase === 'ROUND_RESULT' && showScores)
-        )
+        ) {
             return '' as const;
-        if (game.phase === 'QUESTION' || game.phase === 'ANSWERING')
+        }
+
+        if (game.phase === 'QUESTION' || game.phase === 'ANSWERING') {
             return 'mid' as const;
+        }
+
         return 'small' as const;
     });
 
     // ---------- the matrix follows the game ----------
     const matrixKey = $derived.by(() => {
-        if (!joined) return 'scan';
-        if (game.phase === 'ROUND_RESULT')
+        if (!joined) {
+            return 'scan';
+        }
+
+        if (game.phase === 'ROUND_RESULT') {
             return showScores
                 ? 'scores'
                 : onTable && result?.cards && cardStep === 'show'
@@ -523,11 +613,17 @@
                   : found
                     ? 'lock'
                     : 'away';
+        }
+
         return game.phase;
     });
     $effect(() => {
         const m = matrix;
-        if (!m) return;
+
+        if (!m) {
+            return;
+        }
+
         switch (matrixKey) {
             case 'scan':
                 m.show('scan');
@@ -576,36 +672,52 @@
         }
     });
     $effect(() => {
-        if (matrixKey === 'LOBBY') matrix?.set({
+        if (matrixKey === 'LOBBY') {
+            matrix?.set({
                 ring: readyCount / Math.max(game.players.length, 2),
             });
+        }
     });
     $effect(() => {
-        if (matrixKey === 'ANSWERING')
+        if (matrixKey === 'ANSWERING') {
             matrix?.set({
                 text: String(game.roundTimer),
                 frac: game.roundTimer / 60,
             });
+        }
     });
     $effect(() => {
         if (
             matrixKey === 'GUESSING' &&
             game.roundRuleset === 'all' &&
             game.voteSecondsLeft !== null
-        )
+        ) {
             matrix?.set({
                 clock: game.voteSecondsLeft / game.voteSecondsTotal,
             });
+        }
     });
     $effect(() => {
-        if (game.phase !== 'ROUND_RESULT') showScores = false;
-        if (game.phase !== 'GUESSING') selected = null;
+        if (game.phase !== 'ROUND_RESULT') {
+            showScores = false;
+        }
+
+        if (game.phase !== 'GUESSING') {
+            selected = null;
+        }
+
         if (game.phase === 'QUESTION') {
             question = '';
             answer = '';
         }
-        if (game.phase !== 'ROUND_RESULT') cardStep = 'show';
-        if (!game.cards?.second?.yours) secondPick = null;
+
+        if (game.phase !== 'ROUND_RESULT') {
+            cardStep = 'show';
+        }
+
+        if (!game.cards?.second?.yours) {
+            secondPick = null;
+        }
     });
     function lookAt(e: Event) {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -615,7 +727,11 @@
     // ---------- joining and leaving ----------
     function enter() {
         const name = nameInput.trim().slice(0, 16);
-        if (!name) return;
+
+        if (!name) {
+            return;
+        }
+
         localStorage.setItem('displayName', name);
         document.cookie = `displayName=${encodeURIComponent(name)}; path=/; max-age=31536000`;
         game.localPlayer.name = name;
@@ -626,13 +742,19 @@
     /** The same guest id for this tab and room across reloads and tab restarts, so a player comes back as themselves. */
     function tabGuest(): { id: string; sig: string } {
         const key = `spyGuest:${room.code}`;
+
         try {
             const kept = JSON.parse(sessionStorage.getItem(key) || 'null');
-            if (kept?.id && kept?.sig) return kept;
+
+            if (kept?.id && kept?.sig) {
+                return kept;
+            }
+
             sessionStorage.setItem(key, JSON.stringify(guest));
         } catch {
             /* no storage: a new guest each time */
         }
+
         return guest;
     }
     function leave() {
@@ -641,14 +763,19 @@
         } catch {
             /* ignore */
         }
+
         window.location.href = '/';
     }
     async function share() {
         const url = `${location.origin}/rooms/${room.code}`;
+
         try {
-            if (navigator.share && matchMedia('(pointer: coarse)').matches)
+            if (navigator.share && matchMedia('(pointer: coarse)').matches) {
                 await navigator.share({ title: 'Spy', url });
-            else await navigator.clipboard.writeText(url);
+            } else {
+                await navigator.clipboard.writeText(url);
+            }
+
             copied = true;
             matrix?.flash();
             setTimeout(() => (copied = false), 1500);
@@ -662,21 +789,40 @@
     let leftTimer: ReturnType<typeof setTimeout> | undefined;
     onMount(() => {
         document.title = `Spy · ${room.code}`;
-        if (nameInput) enter();
+
+        if (nameInput) {
+            enter();
+        }
+
         off = game.on((e) => {
             const m = matrix;
-            if (!m) return;
-            if (e.type === 'joined') m.pulseAngle(angleOf(e.playerId), 1);
-            if (e.type === 'typing') m.pulseAngle(angleOf(e.playerId), 0.3);
-            if (e.type === 'answered' || e.type === 'guessed')
+
+            if (!m) {
+                return;
+            }
+
+            if (e.type === 'joined') {
                 m.pulseAngle(angleOf(e.playerId), 1);
+            }
+
+            if (e.type === 'typing') {
+                m.pulseAngle(angleOf(e.playerId), 0.3);
+            }
+
+            if (e.type === 'answered' || e.type === 'guessed') {
+                m.pulseAngle(angleOf(e.playerId), 1);
+            }
+
             if (e.type === 'left') {
                 m.pulse(0, 0, 1);
                 leftName = game.departed.at(-1)?.name ?? '';
                 clearTimeout(leftTimer);
                 leftTimer = setTimeout(() => (leftName = ''), 6000);
             }
-            if (e.type === 'timeup') m.flash();
+
+            if (e.type === 'timeup') {
+                m.flash();
+            }
         });
         clock = setInterval(() => (now = Date.now()), 500);
     });
@@ -684,7 +830,10 @@
         off?.();
         clearInterval(clock);
         clearTimeout(leftTimer);
-        if (joined) rtc.leaveRoom(room.id);
+
+        if (joined) {
+            rtc.leaveRoom(room.id);
+        }
     });
 
     /** The winners' colours fly out of the eye. */
@@ -694,9 +843,12 @@
             setTimeout(
                 () => {
                     const at = document
-                        .querySelector(`.stage [data-id="${CSS.escape(id)}"] .orb`)
+                        .querySelector(
+                            `.stage [data-id="${CSS.escape(id)}"] .orb`,
+                        )
                         ?.getBoundingClientRect();
-                    if (at)
+
+                    if (at) {
                         fx.burst(
                             {
                                 x: at.x + at.width / 2,
@@ -704,10 +856,12 @@
                             },
                             look(id).colors,
                         );
+                    }
                 },
                 650 + i * 300,
             ),
         );
+
         return {
             destroy() {
                 timers.forEach(clearTimeout);
@@ -720,13 +874,18 @@
     );
 
     const status = $derived.by(() => {
-        if (!joined) return 'Type your name.';
+        if (!joined) {
+            return 'Type your name.';
+        }
+
         switch (game.phase) {
             case 'LOBBY':
                 return `Room ${room.code.split('').join(' ')}. ${readyCount} of ${game.players.length} ready.`;
             case 'QUESTION':
-                if (game.settings.ruleset === 'auto')
+                if (game.settings.ruleset === 'auto') {
                     return 'A random question is coming.';
+                }
+
                 return game.isAsker
                     ? game.wordLimit
                         ? 'You ask. Write a question of 5 to 10 words.'
@@ -753,6 +912,7 @@
             case 'GAME_OVER':
                 return winnersLine;
         }
+
         return '';
     });
 </script>
@@ -799,9 +959,10 @@
 {#snippet wrote(id: string | null, text: string | null)}
     <p class="told">
         <span
-            ><Orb colors={look(id ?? '').colors} seed={look(id ?? '').seed} />{nameOf(
-                id,
-            )}</span
+            ><Orb
+                colors={look(id ?? '').colors}
+                seed={look(id ?? '').seed}
+            />{nameOf(id)}</span
         >
         <span>{text === null ? 'has no answer of their own.' : 'wrote:'}</span>
         {#if text !== null}<q>{text}</q>{/if}
@@ -1082,7 +1243,8 @@
                             class="circ l"
                             role="img"
                             aria-label="Waiting for the host to start"
-                            title="Waiting for the host"><Icon name="wait" /></span
+                            title="Waiting for the host"
+                            ><Icon name="wait" /></span
                         >
                     {/if}
                     {#if game.modelError}
@@ -1151,7 +1313,9 @@
                     : others.map((p) => p.id)}
             {@const missing = game.players.filter(
                 (p) =>
-                    answerers.includes(p.id) && !game.hasAnswered(p.id) && !p.away,
+                    answerers.includes(p.id) &&
+                    !game.hasAnswered(p.id) &&
+                    !p.away,
             )}
             {#if choose === 'keep'}
                 <p class="q">
@@ -1346,7 +1510,7 @@
                           : 'Which one is the AI?'}
                 </p>
                 {@render answerPills(true)}
-                                {#if game.myGuess === null && !onTable}
+                {#if game.myGuess === null && !onTable}
                     <button
                         class="circ l solid"
                         class:wait={selected === null}
@@ -1459,9 +1623,7 @@
                                     label={author?.name ?? 'a player who left'}
                                 />{/if}
                         </span>
-                        <span
-                            >{a.text}</span
-                        >
+                        <span>{a.text}</span>
                         {#if voters.length}
                             <span class="votes">
                                 {#each voters as v (v.voter_id)}<span
@@ -1519,7 +1681,10 @@
             <ol class="standings">
                 {#each standings as p (p.id)}
                     <li class:won={winnerIds.includes(p.id)}>
-                        <Orb colors={look(p.id).colors} seed={look(p.id).seed} />
+                        <Orb
+                            colors={look(p.id).colors}
+                            seed={look(p.id).seed}
+                        />
                         <b>{nameOf(p.id)}</b>
                         <span class="p">{p.score}</span>
                     </li>

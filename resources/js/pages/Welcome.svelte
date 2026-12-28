@@ -4,7 +4,8 @@
     import { onMount } from 'svelte';
     import Icon from '@/spy/Icon.svelte';
     import type { Matrix } from '@/spy/matrix';
-    import { angleAt, MAX_PLAYERS, type SeatView } from '@/spy/seats';
+    import { angleAt, MAX_PLAYERS } from '@/spy/seats';
+    import type { SeatView } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
 
     const ALPHABET = /[^ACDEFGHJKLMNPQRTUVWXY34679]/;
@@ -16,9 +17,18 @@
     let matrix: Matrix | null = $state(null);
     let code = $state('');
     let form: HTMLFormElement;
-    const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content || '';
-    const notice = $derived(NOTES[(page.props as any).notice as string] ?? null);
-    const seats: SeatView[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({ key: `e${i}`, angle: angleAt(i, MAX_PLAYERS), state: 'empty', label: 'free seat' }));
+    const csrf =
+        document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
+            ?.content || '';
+    const notice = $derived(
+        NOTES[(page.props as any).notice as string] ?? null,
+    );
+    const seats: SeatView[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
+        key: `e${i}`,
+        angle: angleAt(i, MAX_PLAYERS),
+        state: 'empty',
+        label: 'free seat',
+    }));
 
     $effect(() => {
         matrix?.show('eye', { open: 1 });
@@ -29,12 +39,17 @@
 
     function typed(e: Event) {
         const el = e.currentTarget as HTMLInputElement;
-        code = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        code = el.value
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '')
+            .slice(0, 4);
         el.value = code;
         matrix?.pulse(0, 1, 0.4);
     }
     function join() {
-        if (code.length === 4) window.location.href = `/rooms/${code}`;
+        if (code.length === 4) {
+            window.location.href = `/rooms/${code}`;
+        }
     }
 </script>
 
@@ -46,7 +61,9 @@
         {#if notice}<p class="err" role="status">{notice}</p>{/if}
         <form bind:this={form} method="post" action="/rooms">
             <input type="hidden" name="_token" value={csrf} />
-            <button class="pill solid wide" type="submit"><Icon name="plus" />New room</button>
+            <button class="pill solid wide" type="submit"
+                ><Icon name="plus" />New room</button
+            >
         </form>
         <div class="row">
             <label class="field code wide">
@@ -61,9 +78,18 @@
                     oninput={typed}
                     onkeydown={(e) => e.key === 'Enter' && join()}
                 />
-                <button class="circ s solid" type="button" aria-label="Join room" title="Join room" disabled={code.length < 4} onclick={join}><Icon name="arrow" /></button>
+                <button
+                    class="circ s solid"
+                    type="button"
+                    aria-label="Join room"
+                    title="Join room"
+                    disabled={code.length < 4}
+                    onclick={join}><Icon name="arrow" /></button
+                >
             </label>
         </div>
-        {#if code.length === 4 && ALPHABET.test(code)}<p class="note">Codes never use 0 O 1 I 5 S 2 Z 8 B.</p>{/if}
+        {#if code.length === 4 && ALPHABET.test(code)}<p class="note">
+                Codes never use 0 O 1 I 5 S 2 Z 8 B.
+            </p>{/if}
     </div>
 </main>
