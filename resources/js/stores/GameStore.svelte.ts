@@ -146,6 +146,10 @@ export class GameEngine {
     /** Players whose page is older than this one (they cannot hear it): they must reload. */
     oldPages = $state<string[]>([]);
     now = $state(Date.now());
+    /** Players a room takes (the server's limit). */
+    maxPlayers = $state(8);
+    /** The server refused me: the room is full. 'lost': I played here and was away too long. */
+    full = $state<false | 'new' | 'lost'>(false);
     /** Just joined a room with others in it: the room's state is on its way (at most a few seconds). */
     catchingUp = $state(false);
 
@@ -293,6 +297,9 @@ export class GameEngine {
             this.syncInterval = setInterval(() => {
                 tick++;
                 this.now = Date.now();
+                if (this.full) return;
+                // My seat, every 10 s: the server gives on only seats that are quiet and not connected.
+                if (tick % 8 === 0) api.seat(this.roomCode).catch(() => {});
                 if (this.localPlayer.isHost && tick % 4 === 0)
                     rtc.broadcast('SYNC_STATE', this.getSnapshot());
                 // The server's round, every 2.5 s while a game runs: fills in whatever a lost message missed.
@@ -300,6 +307,23 @@ export class GameEngine {
                 if (tick === 10 && !rtc.stateHeard) this.claimHostIfNone();
             }, 1250);
         }
+    }
+
+    /** The server refused the room's channel: no seat. Asks again every few seconds and comes in when one is free. */
+    shutOut() {
+        if (this.full) return;
+        this.full = rtc.members.size > 0 ? 'lost' : 'new';
+        this.catchingUp = false;
+        const again = setInterval(() => {
+            // A forgotten tab in the background does not take a seat.
+            if (document.hidden) return;
+            api.seat(this.roomCode)
+                .then(() => {
+                    clearInterval(again);
+                    location.reload();
+                })
+                .catch(() => {});
+        }, 4000);
     }
 
     /** Nobody hosts (the host's page is old or gone): the lowest id with this page version takes over, the same on every device. */
@@ -594,15 +618,23 @@ export class GameEngine {
     }
     private assignPalettes() {
         let changed = false;
+        const taken: number[] = [];
         for (const p of this.players) {
-            if (this.palettes[p.id] === undefined) {
-                this.palettes[p.id] = freePalette(
-                    this.players
-                        .map((q) => this.palettes[q.id])
-                        .filter((x) => x !== undefined),
-                );
+            const mine = this.palettes[p.id];
+            if (mine !== undefined && !taken.includes(mine)) taken.push(mine);
+        }
+        const given = new Set<number>();
+        for (const p of this.players) {
+            // New here, or back after somebody else got the same colours.
+            if (
+                this.palettes[p.id] === undefined ||
+                given.has(this.palettes[p.id])
+            ) {
+                this.palettes[p.id] = freePalette(taken);
+                taken.push(this.palettes[p.id]);
                 changed = true;
             }
+            given.add(this.palettes[p.id]);
         }
         if (changed) rtc.broadcast('PALETTES', $state.snapshot(this.palettes));
     }
@@ -783,6 +815,14 @@ export class GameEngine {
         await this.openRound(text);
     }
 
+    /** The players of a new round. Somebody who dropped out can still be listed next to who got their seat: the away ones go first. */
+    private playersToSend(): string[] {
+        return [...this.players]
+            .sort((a, b) => Number(!!a.away) - Number(!!b.away))
+            .slice(0, this.maxPlayers)
+            .map((p) => p.id);
+    }
+
     /** Opens a round on the server (with my question, or with a drawn one) and tells the other devices. */
     private async openRound(text: string | null) {
         this.error = null;
@@ -792,7 +832,7 @@ export class GameEngine {
                 this.roomCode,
                 text,
                 text === null ? 'auto' : this.settings.ruleset,
-                this.players.map((p) => p.id),
+                this.playersToSend(),
                 this.getAiGeneratorId(),
             );
             if (this.phase !== 'QUESTION') return;
@@ -1524,6 +1564,7 @@ export class GameEngine {
                 this.resetGame();
                 break;
             case 'LEFT':
+                rtc.members.delete(payload.senderId);
                 this.removePlayer(payload.senderId);
                 break;
         }

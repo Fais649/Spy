@@ -7,10 +7,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -41,7 +41,7 @@ class AppServiceProvider extends ServiceProvider
     protected function configureRateLimits(): void
     {
         RateLimiter::for('rooms', fn (Request $request) => Limit::perMinute(20)->by('rooms|'.$request->ip()));
-        // A whole party often shares one address (home wifi): six players polling every few seconds fit easily.
+        // A whole party often shares one address (home wifi): eight players polling every few seconds fit easily.
         // The analytics password: 5 tries a minute and 20 an hour per address.
         RateLimiter::for('stats-login', fn (Request $request) => [
             Limit::perMinute(5)->by('stats|'.$request->ip()),
@@ -83,7 +83,8 @@ class AppServiceProvider extends ServiceProvider
             // Only a server-signed id (App\Game\Guest) counts; anything else gets a throwaway one.
             $guestId = Guest::id($request) ?? 'guest_'.bin2hex(random_bytes(4));
 
-            $displayName = $request->header('X-Display-Name') ?? $request->cookie('displayName', 'Guest');
+            // Percent-encoded by the page: a header cannot carry Arabic, and an ü arrives as broken text.
+            $displayName = mb_scrub(rawurldecode((string) ($request->header('X-Display-Name') ?? $request->cookie('displayName', 'Guest'))));
 
             return new GenericUser([
                 'id' => $guestId,
