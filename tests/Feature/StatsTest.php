@@ -5,6 +5,7 @@ use App\Events\RoundClosed;
 use App\Game\Questions;
 use App\Game\RoundStats;
 use App\Http\Controllers\StatsController;
+use App\Models\Room;
 use App\Models\Round;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -97,6 +98,45 @@ test('a small game counted by hand matches the page', function () {
     $typed = collect($d['questions'])->firstWhere('question', 'Your worst habit?');
     expect($typed['typed'])->toBeTrue()->and($typed['enough'])->toBeFalse()->and($typed['answers'][0]['words'])->toBe(4);
     expect(collect($d['questions'])->every(fn ($q) => ! $q['enough']))->toBeTrue();   // nothing has 5 plays yet
+});
+
+test('rounds with and without cards are never mixed in one rate, and test rounds with cards do not count', function () {
+    auto_room();
+    $row = fn (array $x) => DB::table('round_stats')->insert([
+        'round_id' => Round::create(['room_id' => auto_room()->id, 'asker_id' => '', 'question' => 'q', 'ruleset' => 'auto', 'voters' => ['a']])->id,
+        'question_key' => 'q', 'question' => 'q', 'typed' => false, 'mode' => 'auto', 'word_limit' => false, 'players' => 4,
+        'guesses' => 4, 'caught' => 0, 'test' => false, 'cards_used' => false, 'cards' => null, 'created_at' => now(), ...$x]);
+    $row(['caught' => 1]);
+    $row(['caught' => 4, 'cards_used' => true, 'cards' => json_encode(['gag', 'gag', 'swap'])]);
+    $row(['caught' => 2, 'cards_used' => true, 'cards' => json_encode(['gag'])]);
+    $row(['caught' => 0, 'cards_used' => true, 'cards' => json_encode([])]);
+    $row(['caught' => 4, 'cards_used' => true, 'cards' => json_encode(['peek']), 'test' => true]);
+
+    $without = (new StatsController)->data();
+    $with = (new StatsController)->data(true);
+    expect($without['total'])->toBe(['plays' => 1, 'guesses' => 4, 'caught' => 1, 'rate' => 25.0])
+        ->and($with['total'])->toBe(['plays' => 3, 'guesses' => 12, 'caught' => 6, 'rate' => 50.0])
+        ->and($with['kinds'])->toBe(['without' => $without['total'], 'with' => $with['total']])
+        ->and($without['questions'][0]['plays'])->toBe(1)->and($with['questions'][0]['plays'])->toBe(3)
+        ->and($with['modes'][0]['rate'])->toBe(50.0)->and($without['modes'][0]['rate'])->toBe(25.0);
+    expect($with['playedCards'])->toBe([
+        ['card' => 'gag', 'name' => 'Gag', 'times' => 3, 'plays' => 2, 'guesses' => 8, 'caught' => 6, 'rate' => 75.0],
+        ['card' => 'swap', 'name' => 'Swap', 'times' => 1, 'plays' => 1, 'guesses' => 4, 'caught' => 4, 'rate' => 100.0],
+    ]);
+    $this->withSession(['spy_stats' => true])->get('/stats?cards=1')->assertInertia(fn ($p) => $p->where('cards', true)->where('total.plays', 3));
+});
+
+test('a round with cards stores which cards were played, without who', function () {
+    Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
+    card_game($this);
+    $id = card_round($this, ['ann' => ['double'], 'bob' => ['frame']]);
+    play_card($this, $id, 'ann', 'double')->assertOk();
+    play_card($this, $id, 'bob', 'frame', 'cat')->assertOk();
+    write_as($this, $id, FOUR);
+    write_ai($this, $id);
+    vote_all($this, $id, VOTES);
+    $row = DB::table('round_stats')->where('round_id', $id)->first();
+    expect((bool) $row->cards_used)->toBeTrue()->and($row->cards)->toBe('["double","frame"]')->and(json_encode($row))->not->toContain('ann')->not->toContain('bob');
 });
 
 test('five plays of one question give it a rate', function () {
