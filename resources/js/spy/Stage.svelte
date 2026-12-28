@@ -4,15 +4,16 @@
     import DotMatrix from './DotMatrix.svelte';
     import Orb from './Orb.svelte';
     import { RM, ticker, type Matrix } from './matrix';
-    import { SEAT_ANGLES, type SeatView } from './seats';
+    import { anglesFor, type RingSize, type SeatView } from './seats';
 
     let {
         seats = [],
         size = '',
+        ring = 6,
         scored = false,
         spin = false,
         matrix = $bindable(null),
-    }: { seats?: (SeatView | null)[]; size?: '' | 'mid' | 'small'; scored?: boolean; spin?: boolean; matrix?: Matrix | null } = $props();
+    }: { seats?: (SeatView | null)[]; size?: '' | 'mid' | 'small'; ring?: RingSize; scored?: boolean; spin?: boolean; matrix?: Matrix | null } = $props();
 
     let stage: HTMLDivElement;
     let W = $state(340), orbPx = $state(48), m = $state(180), turn = $state(0);
@@ -24,9 +25,11 @@
         m = parseFloat(cs.getPropertyValue('--m')) || 180;
     }
     const R = $derived(m / 2 + 24 + orbPx / 2);
+    // Eight seats: a little wider than high where the screen allows, so the names beside the matrix stay off it.
+    const Rx = $derived(ring === 8 ? Math.min(R + 14, innerWidth / 2 - orbPx / 2 - 39) : R);
     const pos = (i: number) => {
-        const a = SEAT_ANGLES[i] + turn;
-        return { left: W / 2 + Math.cos(a) * R, top: W / 2 + Math.sin(a) * R, up: Math.sin(a) < -0.8, side: Math.cos(a) < -0.3 ? 'l' : Math.cos(a) > 0.3 ? 'r' : '' };
+        const a = anglesFor(ring)[i] + turn;
+        return { left: W / 2 + Math.cos(a) * Rx, top: W / 2 + Math.sin(a) * R, up: Math.sin(a) < (ring === 8 ? -0.5 : -0.8), side: Math.cos(a) < -0.3 ? 'l' : Math.cos(a) > 0.3 ? 'r' : '' };
     };
     let ro: ResizeObserver;
     const spinTick = (dt: number) => {
@@ -36,6 +39,7 @@
     };
     $effect(() => {
         void size;
+        void ring;
         setTimeout(measure, 0);
         setTimeout(measure, 520);
     });
@@ -54,7 +58,7 @@
     });
 </script>
 
-<div bind:this={stage} class="stage {size}" class:scored class:spin>
+<div bind:this={stage} class="stage {size}" class:eight={ring === 8} class:scored class:spin>
     <DotMatrix bind:matrix />
     {#each seats as s, i (i)}
         {@const p = pos(i)}

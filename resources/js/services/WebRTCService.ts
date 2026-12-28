@@ -25,13 +25,18 @@ export class WebRTCService {
         const name = gameStore.localPlayer.name;
         const headers = window.Echo?.options?.auth?.headers;
         if (headers) {
-            if (name) headers['X-Display-Name'] = name;
+            if (name) headers['X-Display-Name'] = encodeURIComponent(name);
             const guest = getGuest();
             headers['X-Guest-ID'] = guest.id;
             headers['X-Guest-Sig'] = guest.sig;
         }
 
         this.channel = window.Echo.join(`room.${roomId}`);
+
+        // A full room: the server refuses the channel (also after a reconnect, when my seat went to somebody else).
+        this.channel.error((e: { status?: number }) => {
+            if (e?.status === 403) gameStore.shutOut();
+        });
 
         this.channel.here((users: Array<{ id: string; name: string }>) => {
             const alone =

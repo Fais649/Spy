@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Game\Guest;
 use App\Game\RoomCode;
+use App\Game\Seats;
 use App\Models\Room;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
@@ -46,6 +47,7 @@ class RoomController extends Controller
         return Inertia::render('rooms/Show', [
             'room' => ['id' => $room->id, 'code' => $room->code],
             'guest' => Guest::issue(),
+            'maxPlayers' => Seats::max(),
             'wordLimit' => (bool) config('spy.word_limit'),
         ]);
     }
