@@ -14,6 +14,8 @@ return [
     'cards_per_round' => 1,
     // Last place (alone or shared, only when not everybody is level) draws this many and keeps one.
     'last_place_draw' => 2,
+    // The time the last place takes to choose does not count as time to write, up to this many seconds.
+    'last_place_choose_seconds' => 10,
     // Points to win by default when the Cards switch is on.
     'default_target' => 10,
     // Double or nothing: points for a right guess, and points lost for a wrong one.

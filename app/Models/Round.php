@@ -286,6 +286,37 @@ class Round extends Model
     /** Seconds the players have to answer, counted from the question. */
     public const ANSWER_SECONDS = 60;
 
+    /** Pages count for themselves: a second or two of difference is no reason to refuse an answer. */
+    private const ANSWER_LEEWAY = 2;
+
+    /** Everybody who writes has written, and the AI. */
+    public function allAnswered(): bool
+    {
+        $writers = array_diff($this->players ?? $this->voters, [$this->asker_id]);
+
+        return array_diff([...array_intersect($writers, $this->ruleset === 'one' ? $writers : $this->voters), 'AI'], $this->answers()->pluck('author_id')->all()) === [];
+    }
+
+    /** The time to write is over, but the last place took some of it to choose a card: the reveal waits for them. */
+    public function waitsForChoice(): bool
+    {
+        if (! $this->cards || $this->isLocked() || $this->isClosed()) {
+            return false;
+        }
+        $gone = $this->created_at->diffInSeconds(now());
+
+        return $gone >= self::ANSWER_SECONDS - self::ANSWER_LEEWAY
+            && $gone < self::ANSWER_SECONDS + (new CardTable($this))->waitSeconds() - 1
+            && ! $this->allAnswered();
+    }
+
+    /** While the reveal waits for somebody's choice, the others do not write or play any more. */
+    public function timeIsUpFor(string $player): bool
+    {
+        return $this->waitsForChoice()
+            && $this->created_at->diffInSeconds(now()) > self::ANSWER_SECONDS + (new CardTable($this))->extraSeconds($player) + self::ANSWER_LEEWAY;
+    }
+
     /** While open: only who has guessed, never what. */
     public function progress(): array
     {
@@ -307,11 +338,11 @@ class Round extends Model
     public function overview(string $player): array
     {
         $answers = $this->orderedAnswers();
-        $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
         $cards = $this->cards ? new CardTable($this) : null;
+        $left = fn (int $more = 0): int => $this->created_at === null ? 0
+            : max(0, (int) ceil(now()->diffInSeconds($this->created_at->addSeconds(self::ANSWER_SECONDS + $more), false)));
         $authors = $answers->pluck('author_id')->all();
         $answered = collect($cards?->answeredFor($player) ?? $authors)->sort()->values()->all();
-        $writers = array_diff($this->players ?? $this->voters, [$this->asker_id]);
         $mine = $answers->search(fn (Answer $a) => $a->author_id === $player);
 
         return [
@@ -323,13 +354,15 @@ class Round extends Model
             'game' => $this->game,
             'answered' => $answered,
             // Everybody and the AI: the answers can close (somebody in Disguise is not in the list above before that).
-            'all_answered' => array_diff([...array_intersect($writers, $this->ruleset === 'one' ? $writers : $this->voters), 'AI'], $authors) === [],
+            'all_answered' => $this->allAnswered(),
             'locked' => $this->isLocked(),
             'answers' => $this->isLocked() ? $answers->values()->map(fn ($a, $i) => ['slot' => $i, 'text' => $a->text])->all() : [],
             'mine' => $mine === false ? null : ($this->isLocked() ? $mine : null),
             // With Disguise the text turns into the AI's at the very moment the answers close: not from a reply that began before.
             'mine_text' => $mine === false || ($cards?->isDisguised($player) && ! $this->isLocked()) ? null : $answers[$mine]->text,
-            'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
+            'answer_seconds_left' => $left($cards?->extraSeconds($player) ?? 0),
+            // With cards: how long my clock still stands while I choose a card, and when the answers close for everybody.
+            ...($cards === null ? [] : ['answer_hold' => $cards->holdSeconds($player), 'reveal_seconds_left' => $left($cards->waitSeconds())]),
             'voting' => $this->vote_ends_at !== null,
             'cards' => $cards?->state($player),
             // Whose device writes the AI's answer. Nobody can take the job by asking; ai_free stays for older pages.
