@@ -21,11 +21,24 @@ class StatsController extends Controller
 
     public function show(Request $request): Response
     {
+        // The proxy's key opens the page for this request only (nothing in the session): access ends when the proxy stops sending it.
+        if (self::proxyKey($request)) {
+            return Inertia::render('stats/Index', [...$this->data(), 'viaProxy' => true]);
+        }
         if (! $request->session()->get('spy_stats')) {
             return Inertia::render('stats/Login', ['closed' => config('spy.stats_password_hash') === '']);
         }
 
         return Inertia::render('stats/Index', $this->data());
+    }
+
+    /** X-Spy-Stats-Key matches the configured SHA-256 (never logged). */
+    private static function proxyKey(Request $request): bool
+    {
+        $hash = (string) config('spy.stats_proxy_key_sha256');
+        $key = (string) $request->header('X-Spy-Stats-Key', '');
+
+        return $hash !== '' && $key !== '' && hash_equals(strtolower($hash), hash('sha256', $key));
     }
 
     public function login(Request $request): RedirectResponse
