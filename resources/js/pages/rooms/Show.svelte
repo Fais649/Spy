@@ -240,6 +240,10 @@
             });
         });
     }
+    // The AI's device dropped out and nobody could take over: the round was played without an AI answer.
+    const noAi = $derived(
+        !!result && !result.answers.some((a) => a.author_id === 'AI'),
+    );
     const scorerOne = $derived.by(() => {
         // One guesses only: who scores from the asker's pick.
         if (!result || result.ruleset !== 'one' || askerGuess === null)
@@ -572,7 +576,11 @@
                       ? 'The others are choosing. You play from the next round.'
                       : `${asker?.name ?? 'The asker'} is choosing.`;
             case 'ROUND_RESULT':
-                return found ? 'Found.' : 'Got away.';
+                return noAi
+                    ? 'No AI this round.'
+                    : found
+                      ? 'Found.'
+                      : 'Got away.';
             case 'GAME_OVER':
                 return winnersLine;
         }
@@ -983,9 +991,18 @@
             {/if}
         {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
             <div class="grp">
-                <h2>{found ? 'Found.' : 'Got away.'}</h2>
+                <h2>
+                    {noAi
+                        ? 'No AI this round.'
+                        : found
+                          ? 'Found.'
+                          : 'Got away.'}
+                </h2>
                 <p class="line">
-                    {#if result.ruleset !== 'one'}
+                    {#if noAi}
+                        The device writing its answer dropped out. Points
+                        only for answers taken for the AI.
+                    {:else if result.ruleset !== 'one'}
                         {result.found} of {result.voters.length} found the AI.
                     {:else if askerGuess === null}
                         No guess this round.
