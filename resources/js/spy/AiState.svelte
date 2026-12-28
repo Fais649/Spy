@@ -4,7 +4,7 @@
     // aiText.ts: device, state, percent, seconds_left, before, why); the sentences are aiLine() there. The circle of the
     // lobby shows the same (matrix.ts, `fill`).
     import { aiJob } from '@/stores/AiJob.svelte';
-    import { aiLine } from './aiText';
+    import { aiLine, smallerLine } from './aiText';
     import Icon from './Icon.svelte';
     import type { Look } from './look';
     import Orb from './Orb.svelte';
@@ -40,6 +40,9 @@
                     seed={look(ai.device).seed}
                 />{/if}{words}
         </p>
+        {#if aiJob.smaller}<p class="note">
+                {smallerLine(ai, me, nameOf)}
+            </p>{/if}
         {#if loads && ai?.device !== me}<p class="note">
                 You have nothing to load.
             </p>{/if}

@@ -1,4 +1,5 @@
 import type { TextGenerationPipeline } from '@huggingface/transformers';
+import { LARGE_MODEL, SMALL_MODEL } from '@/services/aiChoice';
 import { ENGINE_BYTES, ENGINE_FILE, LoadSum } from '@/services/aiFiles';
 import { loadPipeline } from '@/services/aiPipeline';
 
@@ -77,13 +78,13 @@ export async function aiCapability(): Promise<AiCapability> {
 
 export const availableModels: ModelInfo[] = [
     {
-        id: 'smollm2-360m-instruct',
+        id: SMALL_MODEL,
         name: 'SmolLM2 360M',
         size: '369 MB',
         bytes: 387_943_246,
     },
     {
-        id: 'gemma-3-1b-it',
+        id: LARGE_MODEL,
         name: 'Gemma 3 1B (Google)',
         size: '859 MB',
         bytes: 859_454_179,
@@ -175,7 +176,7 @@ class AIEngine {
     private loadToken = 0;
     private _status: ModelLoadStatus = 'idle';
     // The smaller model is the default: less to download on phones; Gemma stays selectable in the lobby.
-    currentModelId: string = 'smollm2-360m-instruct';
+    currentModelId: string = SMALL_MODEL;
 
     // Base system instructions and few-shot examples to seed every session
     private readonly baseMessages: ChatMessage[] = [
@@ -277,8 +278,8 @@ class AIEngine {
     }
 
     /**
-     * No download. localStorage.spyFakeLoad: seconds it takes (default 1), 'fail' (breaks at 40 %) or 'stuck' (nothing
-     * comes any more after 40 %). It is read while it runs, so a test can change it and press "Try again".
+     * No download. localStorage.spyFakeLoad: seconds it takes (default 1), 'fail' (breaks at 40 %), 'stuck' (nothing
+     * comes any more after 40 %) or 'big' (the large model comes whole but does not start). It is read while it runs, so a test can change it and press "Try again".
      */
     private async fakeLoad(
         token: number,
@@ -291,13 +292,15 @@ class AIEngine {
         for (let t = 0.25; t <= seconds; t += 0.25) {
             await new Promise((r) => setTimeout(r, 250));
             if (token !== this.loadToken) return;
-            if (!Number(plan) && t / seconds > 0.4) {
+            if ((plan === 'fail' || plan === 'stuck') && t / seconds > 0.4) {
                 if (plan === 'fail') throw new Error('stand-in failure');
                 continue;
             }
             progress((total * t) / seconds, 'onnx/stand-in');
         }
         if (plan === 'stuck') await new Promise(() => {});
+        if (plan === 'big' && this.currentModelId === LARGE_MODEL)
+            throw new Error('stand-in: out of memory');
     }
 
     private async realLoad(

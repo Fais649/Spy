@@ -162,10 +162,20 @@ test('one device per room: the first that can, WebGPU before a computer without 
 test('everybody hears how far the device is', function () {
     ai_report($this, 'ann', ['state' => 'loading', 'percent' => 42, 'seconds_left' => 60, 'bytes' => 9]);
     ai_report($this, 'phone', ['can' => 'none', 'state' => 'idle'])->assertExactJson([
-        'device' => 'ann', 'state' => 'loading', 'percent' => 42, 'seconds_left' => 60, 'before' => null, 'why' => null, 'try' => 0, 'yours' => false,
+        'device' => 'ann', 'state' => 'loading', 'percent' => 42, 'seconds_left' => 60, 'model' => 'm', 'before' => null, 'why' => null, 'try' => 0, 'yours' => false,
     ]);
     ai_report($this, 'ann', ['state' => 'starting']);
     ai_report($this, 'phone', ['can' => 'none', 'state' => 'idle'])->assertJsonPath('state', 'starting')->assertJsonPath('percent', null);
+});
+
+test('everybody hears which model the device uses, also after it takes the small one or another device takes over', function () {
+    ai_report($this, 'ann', ['state' => 'starting', 'model' => 'gemma-3-1b-it']);
+    ai_report($this, 'bob', ['can' => 'wasm', 'state' => 'idle'])->assertJsonPath('device', 'ann')->assertJsonPath('model', 'gemma-3-1b-it');
+    // The large one does not start: the same device goes on with the small one and keeps the job.
+    ai_report($this, 'ann', ['state' => 'loading', 'model' => 'smollm2-360m-instruct', 'percent' => 3])->assertJsonPath('yours', true);
+    ai_report($this, 'bob', ['can' => 'wasm', 'state' => 'idle'])->assertJsonPath('device', 'ann')->assertJsonPath('model', 'smollm2-360m-instruct');
+    ai_report($this, 'ann', ['state' => 'ready', 'model' => 'gemma-3-1b-it']);
+    ai_report($this, 'ann', ['state' => 'failed', 'model' => 'gemma-3-1b-it'])->assertJsonPath('device', 'bob')->assertJsonPath('model', 'm');
 });
 
 test('a request cannot name a device: ai_device of older pages and of hand-made requests is not read', function () {
