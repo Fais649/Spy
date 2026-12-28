@@ -7,10 +7,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -41,7 +41,7 @@ class AppServiceProvider extends ServiceProvider
     protected function configureRateLimits(): void
     {
         RateLimiter::for('rooms', fn (Request $request) => Limit::perMinute(20)->by('rooms|'.$request->ip()));
-        // A whole party often shares one address (home wifi): six players polling every few seconds fit easily.
+        // A whole party often shares one address (home wifi): eight players polling every few seconds fit easily.
         // The analytics password: 5 tries a minute and 20 an hour per address.
         RateLimiter::for('stats-login', fn (Request $request) => [
             Limit::perMinute(5)->by('stats|'.$request->ip()),
