@@ -77,6 +77,12 @@ export class AiJob {
         );
     }
 
+    /** A device has the job, maybe still loading: worth waiting for as long as the clock of the round runs. */
+    get possible() {
+        const state = this.status?.state;
+        return state !== 'none' && state !== 'failed';
+    }
+
     private tick() {
         const quiet = Date.now() - this.movedAt;
         if (

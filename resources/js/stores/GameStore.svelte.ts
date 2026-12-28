@@ -841,7 +841,7 @@ export class GameEngine {
                 (pool.length === 0 || pool.includes(p.id)),
         );
         const done = humans.every((p) => this.hasAnswered(p.id));
-        const aiDone = this.hasAnswered('AI') || !aiJob.coming;
+        const aiDone = this.hasAnswered('AI') || !aiJob.possible;
         if (humans.length > 0 && done && aiDone) this.endAnsweringPhase();
     }
 
