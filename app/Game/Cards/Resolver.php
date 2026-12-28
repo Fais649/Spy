@@ -111,7 +111,8 @@ final class Resolver
                     if ($final === null) {
                         break;
                     }
-                    if ($play['late']) {
+                    // Too late only for a player it came back to: they had written before they played it.
+                    if ($play['late'] && $play['status'] === 'bounced') {
                         $plays[$i]['outcome'] = 'too_late';
                     } elseif (isset($disguised[$final])) {
                         $plays[$i]['outcome'] = 'beaten_by_disguise';

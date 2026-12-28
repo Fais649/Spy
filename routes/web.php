@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Controllers\CardController;
 use App\Http\Controllers\AiLoadController;
+use App\Http\Controllers\CardController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
 use App\Http\Controllers\StatsController;

@@ -600,7 +600,7 @@ final class CardTable
     /** What this player wrote themselves; null when their answer will be the AI's (Peek and Swap show human answers only). */
     private function ownWords(string $player): ?string
     {
-        return $this->isDisguised($player) ? null : $this->round->answers()->where('author_id', $player)->value('text');
+        return $player === 'AI' || $this->isDisguised($player) ? null : $this->round->answers()->where('author_id', $player)->value('text');
     }
 
     /** @return array{round: int, target: string, text: string|null}|null this round's look with a Swap */
