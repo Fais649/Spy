@@ -5,10 +5,15 @@
     import { api } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
     import Icon from '@/spy/Icon.svelte';
-    import { lookFor } from '@/spy/look';
+    import { lookFor, PALETTES } from '@/spy/look';
     import type { Matrix } from '@/spy/matrix';
     import Orb, { type OrbState } from '@/spy/Orb.svelte';
-    import { SEAT_ANGLES, type SeatView } from '@/spy/seats';
+    import {
+        anglesFor,
+        assignSeats,
+        ringFor,
+        type SeatView,
+    } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
     import WordEntry from '@/spy/WordEntry.svelte';
     import {
@@ -246,6 +251,22 @@
                     { duration: total, easing: 'linear', fill: 'both' },
                 );
                 flights.push(a);
+                // The name appears when its orb has landed.
+                const name = el.parentElement?.querySelector('.pn');
+                if (name)
+                    flights.push(
+                        name.animate(
+                            [
+                                { opacity: 0, offset: 0 },
+                                {
+                                    opacity: 0,
+                                    offset: Math.min(1, leave + flight / total),
+                                },
+                                { opacity: 1, offset: 1 },
+                            ],
+                            { duration: total, fill: 'both' },
+                        ),
+                    );
             });
             // Back to the resting layers once every orb has landed (or the animations were cancelled).
             Promise.allSettled(flights.map((a) => a.finished)).then(() =>
@@ -257,6 +278,26 @@
     const noAi = $derived(
         !!result && !result.answers.some((a) => a.author_id === 'AI'),
     );
+    /** Six places, as always; eight from the seventh player on. */
+    const ring = $derived(
+        game.full
+            ? ringFor(maxPlayers)
+            : ringFor(
+                  new Set([...game.players, ...game.departed].map((p) => p.id))
+                      .size,
+              ),
+    );
+    // More than six people in the round: names next to the orbs, colours alone no longer tell everybody apart.
+    const named = $derived(
+        !!result &&
+            (ring === 8 ||
+                new Set([
+                    ...result.voters,
+                    ...result.answers
+                        .map((a) => a.author_id)
+                        .filter((id) => id !== 'AI'),
+                ]).size > 6),
+    );
     const scorerOne = $derived.by(() => {
         // One guesses only: who scores from the asker's pick.
         if (!result || result.ruleset !== 'one' || askerGuess === null)
@@ -267,30 +308,20 @@
 
     // Seats stay with a player for the whole game: you at the bottom, the others where they first sat.
     $effect(() => {
-        const ids = [...game.players, ...game.departed].map((p) => p.id);
-        const map = { ...seatMap };
-        let changed = false;
-        for (const id of ids) {
-            if (map[id] !== undefined) continue;
-            const used = Object.values(map);
-            const seat =
-                id === me.id
-                    ? 0
-                    : [1, 2, 3, 4, 5].find((s) => !used.includes(s));
-            if (seat !== undefined) {
-                map[id] = seat;
-                changed = true;
-            }
-        }
-        for (const id of Object.keys(map)) {
-            if (!ids.includes(id)) {
-                delete map[id];
-                changed = true;
-            }
-        }
-        if (changed) seatMap = map;
+        const map = assignSeats(
+            seatMap,
+            me.id,
+            game.players,
+            game.departed.map((p) => p.id),
+        );
+        const ids = Object.keys(map);
+        if (
+            ids.length !== Object.keys(seatMap).length ||
+            ids.some((id) => map[id] !== seatMap[id])
+        )
+            seatMap = map;
     });
-    const angleOf = (id?: string) => SEAT_ANGLES[(id && seatMap[id]) || 0];
+    const angleOf = (id?: string) => anglesFor(ring)[(id && seatMap[id]) || 0];
 
     function orbState(p: Player): OrbState {
         if (p.away && game.phase !== 'GAME_OVER') return 'out';
@@ -327,7 +358,7 @@
     }
     const seats = $derived.by(() => {
         const list: (SeatView | null)[] = Array.from(
-            { length: 6 },
+            { length: ring },
             (_, i) =>
                 ({
                     key: `e${i}`,
@@ -347,6 +378,15 @@
             };
             return list;
         }
+        if (game.full)
+            // Somebody sits everywhere; who it is stays in the room.
+            return list.map((_, i) => ({
+                key: `t${i}`,
+                colors: PALETTES[i],
+                seed: i,
+                state: 'idle' as const,
+                label: 'taken seat',
+            }));
         for (const p of game.players) {
             const i = seatMap[p.id];
             if (i === undefined) continue;
@@ -399,6 +439,7 @@
     const stageSize = $derived.by(() => {
         if (
             !joined ||
+            game.full ||
             game.phase === 'LOBBY' ||
             game.phase === 'GAME_OVER' ||
             (game.phase === 'ROUND_RESULT' && showScores)
@@ -467,7 +508,7 @@
         }
     });
     $effect(() => {
-        if (matrixKey === 'LOBBY') matrix?.set({ ring: readyCount / 6 });
+        if (matrixKey === 'LOBBY') matrix?.set({ ring: readyCount / ring });
     });
     $effect(() => {
         if (matrixKey === 'ANSWERING')
@@ -657,6 +698,7 @@
     <Stage
         {seats}
         size={stageSize}
+        {ring}
         scored={game.phase === 'ROUND_RESULT'}
         bind:matrix
     />
@@ -1007,6 +1049,7 @@
                 {#if game.myGuess === null}
                     <button
                         class="circ l solid"
+                        class:stay={ring === 8}
                         class:wait={selected === null}
                         type="button"
                         aria-label="This one is the AI"
@@ -1065,7 +1108,11 @@
                     {/if}
                 </p>
             </div>
-            <ul class="answers reveal" use:flyVotes={game.resultLive}>
+            <ul
+                class="answers reveal"
+                class:named
+                use:flyVotes={game.resultLive}
+            >
                 {#each ordered as a (a.id)}
                     {@const isAi = a.authorId === 'AI'}
                     {@const picked =
@@ -1097,19 +1144,35 @@
                                     label={author?.name ?? 'a player who left'}
                                 />{/if}
                         </span>
-                        <span>{a.text}</span>
+                        <span class="said">
+                            {#if named}<b class="by"
+                                    >{isAi
+                                        ? 'The AI'
+                                        : author
+                                          ? nameOf(a.authorId)
+                                          : 'A player who left'}</b
+                                >{/if}
+                            {a.text}
+                        </span>
                         {#if voters.length}
                             <span class="votes">
+                                {#if named}<span class="lead">Picked by</span
+                                    >{/if}
                                 {#each voters as v (v.voter_id)}<span
-                                        class="vote"
-                                        data-n={v.n}
-                                        ><Orb
-                                            colors={look(v.voter_id).colors}
-                                            seed={look(v.voter_id).seed}
-                                            label="{nameOf(
-                                                v.voter_id,
-                                            )} picked this"
-                                        /></span
+                                        class="pick"
+                                        ><span class="vote" data-n={v.n}
+                                            ><Orb
+                                                colors={look(v.voter_id).colors}
+                                                seed={look(v.voter_id).seed}
+                                                label="{nameOf(
+                                                    v.voter_id,
+                                                )} picked this"
+                                            /></span
+                                        >{#if named}<span
+                                                class="pn"
+                                                aria-hidden="true"
+                                                >{nameOf(v.voter_id)}</span
+                                            >{/if}</span
                                     >{/each}
                             </span>
                         {/if}

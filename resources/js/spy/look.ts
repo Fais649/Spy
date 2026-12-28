@@ -6,7 +6,11 @@ export const PALETTES: string[][] = [
     ['#E84A8A', '#7C5CE8', '#FF9F8F'], // berry
     ['#4CCB85', '#B5D33D', '#2F6B4F'], // moss
     ['#5B3BD6', '#1E2A78', '#B9A6FF'], // night
+    ['#17181C', '#F6E7C8', '#17181C'], // eclipse: black and cream, told apart by light alone
+    ['#C4161C', '#6B0F1A', '#FF5A3C'], // ember
 ];
+/** Without a palette from the host (before joining) the orb takes one of the first six, as always. */
+const UNASSIGNED = 6;
 
 export const seedOf = (id: string) => {
     let h = 0;
@@ -19,7 +23,7 @@ export const rnd = (s: number) => {
     return x - Math.floor(x);
 };
 
-/** The lowest palette nobody in `taken` has; with more than six, it starts again. */
+/** The lowest palette nobody in `taken` has; with more than eight, it starts again. */
 export function freePalette(taken: number[]): number {
     for (let i = 0; i < PALETTES.length; i++) if (!taken.includes(i)) return i;
     return taken.length % PALETTES.length;
@@ -27,7 +31,10 @@ export function freePalette(taken: number[]): number {
 
 export function lookFor(id: string, palette: number | undefined) {
     const seed = seedOf(id);
-    return { seed, colors: PALETTES[(palette ?? seed) % PALETTES.length] };
+    return {
+        seed,
+        colors: PALETTES[(palette ?? seed % UNASSIGNED) % PALETTES.length],
+    };
 }
 
 // Thin straight icons on a 24 grid.
