@@ -1049,7 +1049,7 @@
                 {#if game.myGuess === null}
                     <button
                         class="circ l solid"
-                        class:stay={ring === 8}
+                        class:stay={ring === 8 && selected !== null}
                         class:wait={selected === null}
                         type="button"
                         aria-label="This one is the AI"
