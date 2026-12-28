@@ -160,6 +160,7 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .ans:has(.votes) { padding-right: calc(22px + 5px + var(--votes, 1) * 13px); }
 .ans .votes { position: absolute; right: 10px; top: 50%; translate: 0 -50%; display: flex; flex-direction: row-reverse; flex-wrap: wrap; justify-content: flex-start;
   max-width: calc(5px + 4 * 13px); padding-left: 5px; row-gap: 2px; --orb: 18px; }
+.answers.flying .ans .votes { z-index: 20; }
 .ans .votes .vote { display: block; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ground); will-change: transform; }
 /* The AI's answer looks like the others, black on white; only its orb (the dot-matrix one) marks it. */
 .ans.picked:not(.ai) { border-style: dashed; }

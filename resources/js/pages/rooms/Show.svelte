@@ -206,6 +206,9 @@
                 step = 170,
                 flight = 750;
             const total = gather + Math.max(0, n - 1) * step + flight + 250;
+            // While they fly, the orbs stay above every answer box (each .votes is its own layer); at rest nothing changes.
+            node.classList.add('flying');
+            setTimeout(() => node.classList.remove('flying'), total + 50);
             orbs.forEach((el, i) => {
                 const r = el.getBoundingClientRect();
                 const spread = Math.min(26, (box.width - 40) / Math.max(n, 1));
