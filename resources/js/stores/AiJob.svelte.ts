@@ -68,10 +68,12 @@ export class AiJob {
     /** The AI's answer can still come soon: its device has the AI, or is about to. */
     get coming() {
         const s = this.status;
+        // Not heard yet (this page has just loaded): it must not close the answers for everybody. The clock ends the wait.
+        if (!s) return true;
         return (
-            s?.state === 'ready' ||
-            s?.state === 'starting' ||
-            (s?.state === 'loading' && (s.percent ?? 0) >= 90)
+            s.state === 'ready' ||
+            s.state === 'starting' ||
+            (s.state === 'loading' && (s.percent ?? 0) >= 90)
         );
     }
 
