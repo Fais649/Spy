@@ -250,6 +250,27 @@ test('rule switch: disguised player scores nothing from their own vote', () => {
   // Own pick suppressed; the two other picks of the disguised copy still score.
   assert.deepEqual(noOwn.points, [2, 0, 0]);
   assert.equal(noOwn.found, normal.found);
+  // Variant f: a disguised player who is last keeps their own-vote point.
+  const lastKeeps = scoreRound({
+    n,
+    players: [0, 1, 2],
+    votes,
+    effects,
+    disguiseNoOwnVotePoint: true,
+    disguiseLastKeepsOwnPoint: true,
+    lastPlayers: new Set([0]),
+  });
+  assert.deepEqual(lastKeeps.points, [3, 0, 0]);
+  const notLast = scoreRound({
+    n,
+    players: [0, 1, 2],
+    votes,
+    effects,
+    disguiseNoOwnVotePoint: true,
+    disguiseLastKeepsOwnPoint: true,
+    lastPlayers: new Set([1]),
+  });
+  assert.deepEqual(notLast.points, [2, 0, 0]);
 });
 
 test('Swap exchanges names and Frame redirects points', () => {

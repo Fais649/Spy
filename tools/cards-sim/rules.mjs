@@ -121,6 +121,7 @@ export const DEFAULT_RULE_OPTIONS = {
   disguiseMinPlayers: 4, // Disguise allowed from this table size
   disguiseOncePerRound: true, // only first Disguise in seat order acts per round
   disguiseNoOwnVotePoint: false, // a disguised player scores nothing from their own vote
+  disguiseLastKeepsOwnPoint: false, // ...unless that disguised player is last at round start
   cardsInOne: false, // cards are off in ruleset 'one'
   excludeCards: [],
   gagWordsLimitOn: 5, // Gag words with word limit on (metadata; looks-human model fixed)
@@ -689,6 +690,8 @@ export function scoreRound({
   lastThirdVoters = null,
   lastThirdBonusExtra = 1,
   disguiseNoOwnVotePoint = false,
+  disguiseLastKeepsOwnPoint = false,
+  lastPlayers = null,
 }) {
   const points = new Array(n).fill(0);
   const moved = { double: 0, frame: 0, swap: 0, disguise: 0 };
@@ -703,7 +706,12 @@ export function scoreRound({
     const dbl = doubles ? doubles.has(v) : false;
     if (ans === AI) {
       found++;
-      if (disguiseNoOwnVotePoint && disguised && disguised.has(v)) {
+      const disguisedNoPoint =
+        disguiseNoOwnVotePoint &&
+        disguised &&
+        disguised.has(v) &&
+        !(disguiseLastKeepsOwnPoint && lastPlayers && lastPlayers.has(v));
+      if (disguisedNoPoint) {
         continue;
       }
       points[v] += 1;

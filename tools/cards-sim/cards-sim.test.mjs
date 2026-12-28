@@ -35,6 +35,7 @@ test('CLI flags combine with --override-file, exclude cards, and record games', 
         '--cards-in-one=false',
         '--last-third-bonus=true',
         '--disguise-no-own-point=true',
+        '--disguise-last-keeps-point=true',
         `--override-file=${overrideFile}`,
         '--exclude-cards=disguise',
         '--record-games=true',
@@ -53,6 +54,7 @@ test('CLI flags combine with --override-file, exclude cards, and record games', 
     assert.equal(report.meta.rules.cardsInOne, false);
     assert.equal(report.meta.rules.lastThirdBonus, true);
     assert.equal(report.meta.rules.disguiseNoOwnVotePoint, true);
+    assert.equal(report.meta.rules.disguiseLastKeepsOwnPoint, true);
     assert.deepEqual(report.meta.rules.excludeCards, ['disguise']);
     const combo = report.combos.find((c) => c.condition === 'sensible');
     assert.ok(combo);

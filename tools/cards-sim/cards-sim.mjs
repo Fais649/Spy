@@ -677,6 +677,8 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       lastThirdVoters,
       lastThirdBonusExtra: rules.lastThirdBonusExtra,
       disguiseNoOwnVotePoint: rules.disguiseNoOwnVotePoint,
+      disguiseLastKeepsOwnPoint: rules.disguiseLastKeepsOwnPoint,
+      lastPlayers,
     });
     if (cardsOn) {
       for (const key of ['double', 'frame', 'swap', 'disguise']) {
@@ -723,6 +725,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       uByVoter,
       actualWinners: winners.slice(),
       lastThirdVoters,
+      lastPlayers: new Set(lastPlayers),
       n,
       mode,
       answerersList: answerers,
@@ -791,6 +794,8 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       lastThirdVoters: finalTrace.lastThirdVoters,
       lastThirdBonusExtra: rules.lastThirdBonusExtra,
       disguiseNoOwnVotePoint: rules.disguiseNoOwnVotePoint,
+      disguiseLastKeepsOwnPoint: rules.disguiseLastKeepsOwnPoint,
+      lastPlayers: finalTrace.lastPlayers,
     });
     const cfTotals = finalTrace.preTotals.slice();
     for (let p = 0; p < n; p++) cfTotals[p] += cfScore.points[p];
@@ -947,6 +952,8 @@ function parseArgs(argv) {
     else if (key === 'disguise-once') ruleBool('disguiseOncePerRound', val);
     else if (key === 'disguise-no-own-point')
       ruleBool('disguiseNoOwnVotePoint', val);
+    else if (key === 'disguise-last-keeps-point')
+      ruleBool('disguiseLastKeepsOwnPoint', val);
     else if (key === 'cards-in-one') ruleBool('cardsInOne', val);
     else if (key === 'exclude-cards')
       opts.ruleOverrides.excludeCards = parseList(val, []);
