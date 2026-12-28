@@ -81,7 +81,8 @@ class AppServiceProvider extends ServiceProvider
             // Only a server-signed id (App\Game\Guest) counts; anything else gets a throwaway one.
             $guestId = Guest::id($request) ?? 'guest_'.bin2hex(random_bytes(4));
 
-            $displayName = $request->header('X-Display-Name') ?? $request->cookie('displayName', 'Guest');
+            // Percent-encoded by the page: a header cannot carry Arabic, and an ü arrives as broken text.
+            $displayName = mb_scrub(rawurldecode((string) ($request->header('X-Display-Name') ?? $request->cookie('displayName', 'Guest'))));
 
             return new GenericUser([
                 'id' => $guestId,

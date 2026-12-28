@@ -25,7 +25,7 @@ export class WebRTCService {
         const name = gameStore.localPlayer.name;
         const headers = window.Echo?.options?.auth?.headers;
         if (headers) {
-            if (name) headers['X-Display-Name'] = name;
+            if (name) headers['X-Display-Name'] = encodeURIComponent(name);
             const guest = getGuest();
             headers['X-Guest-ID'] = guest.id;
             headers['X-Guest-Sig'] = guest.sig;

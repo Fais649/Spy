@@ -61,6 +61,15 @@ test('the websocket channel refuses the ninth player and lets the eighth back in
     $this->withHeaders(seat_headers('p8'))->postJson('/broadcasting/auth', ['channel_name' => 'presence-room.999'] + $body)->assertForbidden();
 });
 
+test('names in any script join: the header is percent-encoded', function (string $sent, string $name) {
+    config(['broadcasting.default' => 'reverb', 'broadcasting.connections.reverb.key' => 'k', 'broadcasting.connections.reverb.secret' => 's', 'broadcasting.connections.reverb.app_id' => 'a']);
+    require base_path('routes/channels.php');
+    $room = full_room();
+    $data = $this->withHeaders(seat_headers('p1') + ['X-Display-Name' => $sent])
+        ->postJson('/broadcasting/auth', ['channel_name' => 'presence-room.'.$room->id, 'socket_id' => '1.1'])->assertOk()->json('channel_data');
+    expect(json_decode($data, true)['user_info']['name'])->toBe($name);
+})->with([[rawurlencode('Christina Müller'), 'Christina Müller'], [rawurlencode('عبد الرحمن'), 'عبد الرحمن'], ['Bob', 'Bob'], ["M\xFCller", 'M?ller']]);
+
 test('the limit is one value in the config, and the page gets it', function () {
     config(['spy.max_players' => 3]);
     full_room(3);
