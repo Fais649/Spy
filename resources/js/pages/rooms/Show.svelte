@@ -208,7 +208,7 @@
             const total = gather + Math.max(0, n - 1) * step + flight + 250;
             // While they fly, the orbs stay above every answer box (each .votes is its own layer); at rest nothing changes.
             node.classList.add('flying');
-            setTimeout(() => node.classList.remove('flying'), total + 50);
+            const flights: Animation[] = [];
             orbs.forEach((el, i) => {
                 const r = el.getBoundingClientRect();
                 const spread = Math.min(26, (box.width - 40) / Math.max(n, 1));
@@ -219,7 +219,7 @@
                     dy = cy - (r.top + r.height / 2);
                 const start = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(1.6)`;
                 const leave = (gather + 250 + i * step) / total;
-                el.animate(
+                const a = el.animate(
                     [
                         { transform: start, opacity: 0, offset: 0 },
                         {
@@ -237,7 +237,12 @@
                     ],
                     { duration: total, easing: 'linear', fill: 'both' },
                 );
+                flights.push(a);
             });
+            // Back to the resting layers once every orb has landed (or the animations were cancelled).
+            Promise.allSettled(flights.map((a) => a.finished)).then(() =>
+                node.classList.remove('flying'),
+            );
         });
     }
     // The AI's device dropped out and nobody could take over: the round was played without an AI answer.
