@@ -110,12 +110,24 @@ export interface RoundResult {
     winners?: string[];
 }
 
+/** One line for the server's log: how loading the AI goes on this device. No names (see AiLoadController). */
+export interface AiLoadReport {
+    event: 'started' | 'ready' | 'failed' | 'start_waiting';
+    device: 'computer' | 'phone';
+    webgpu: boolean;
+    model: string;
+    seconds: number | null;
+    reason?: string;
+}
+
 export const api = {
     /** Keeps my seat in the room, or asks for one (409 when the room is full). */
     seat: (code: string) => call<{ ok: true }>('POST', `/rooms/${code}/seat`),
     /** Gives my seat back; still sent while the page is closing. */
     leaveSeat: (code: string) =>
         call<{ ok: true }>('DELETE', `/rooms/${code}/seat`, undefined, true),
+    aiLoad: (code: string, report: AiLoadReport) =>
+        call('POST', `/rooms/${code}/ai-load`, report),
     newGame: (code: string, target: number) =>
         call<{ game: number; target: number }>('POST', `/rooms/${code}/games`, {
             target,
