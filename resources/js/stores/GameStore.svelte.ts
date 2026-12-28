@@ -261,7 +261,6 @@ export class GameEngine {
             this.players.push(this.localPlayer);
         this.catchingUp = true; // until the presence channel says who is here
         setTimeout(() => (this.catchingUp = false), 8000);
-        this.startAiJob();
         if (!this.syncInterval) {
             let tick = 0;
             this.syncInterval = setInterval(() => {
@@ -942,6 +941,7 @@ export class GameEngine {
 
     /** Joined a room with others in it: ask the server at once, and stop waiting for the host after 4 s. */
     arrived(alone: boolean) {
+        this.startAiJob(); // the server listens only to pages with a seat in the room
         if (alone) return void (this.catchingUp = false);
         if (!rtc.stateHeard) this.catchingUp = true;
         this.lastSync = 0;

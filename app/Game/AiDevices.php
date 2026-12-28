@@ -211,6 +211,9 @@ class AiDevices
      */
     private function fromBefore(Room $room): ?string
     {
+        if ($room->ai_before !== null) {
+            return null;   // the job has been given and lost since the update
+        }
         $round = Round::where('room_id', $room->id)->latest('id')->first();
         if ($round?->ai_device === null || $round->created_at?->lessThan(now()->subHour())) {
             return null;

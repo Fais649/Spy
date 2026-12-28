@@ -225,6 +225,12 @@ test('when every device has failed the room hears it, and "Try again" lets them 
     ai_report($this, 'ann', ['state' => 'failed', 'try' => 1])->assertJsonPath('state', 'failed');
 });
 
+test('a device that wrote answers before and then fails is not taken for ready', function () {
+    send_ai($this, ai_round($this), 'ann')->assertCreated();
+    ai_report($this, 'ann', ['state' => 'failed'])->assertJsonPath('state', 'failed')->assertJsonPath('device', null);
+    expect(Round::find(ai_round($this, null))->ai_device)->toBeNull();
+});
+
 test('"Try again" changes nothing while a device has the job', function () {
     ai_report($this, 'ann', ['state' => 'loading']);
     ai_report($this, 'bob', ['state' => 'idle', 'retry' => true])->assertJsonPath('device', 'ann')->assertJsonPath('try', 0);
