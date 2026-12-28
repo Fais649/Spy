@@ -35,7 +35,7 @@ round, or I am not in it.
 | `gag` | null, or `words`, `exact`, `text` ("exactly 5 words") |
 | `disguised` | my answer will be the AI's |
 | `boost` | player ids whose right guess gives more this round, the same list for everybody; empty = nobody |
-| `boost_from` | as in CardRules, for the goal of this game |
+| `boost_from` | two thirds of the goal, rounded up; as in CardRules, for the goal of this game |
 | `news[]` | Pickpocket last round: `kind` (`took`, `lost`), `player`, `card` |
 | `second` | null, or `yours`, `seconds_left`, `counts` (votes per answer slot) and `pick` (both null unless `yours`) |
 

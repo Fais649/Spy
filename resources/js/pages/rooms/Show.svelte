@@ -1037,6 +1037,9 @@
                     ? game.voters
                     : others.map((p) => p.id)}
             <p class="q">{game.currentQuestion}</p>
+            {#if game.cards?.boost?.length && cardRules?.boost_text}
+                <p class="line" role="status">{cardRules.boost_text}</p>
+            {/if}
             {#if drawing && game.cards && cardRules}
                 <CardDraw
                     cards={game.cards}

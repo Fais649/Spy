@@ -4,6 +4,7 @@ use App\Events\GuessMade;
 use App\Events\RoundClosed;
 use App\Game\Cards\CardTable;
 use App\Game\Cards\Deck;
+use App\Game\Scoring;
 use App\Models\CardPlay;
 use App\Models\HandCard;
 use App\Models\Room;
@@ -127,11 +128,16 @@ test('from 7 of 10 points on, a right guess of the last places gives one point m
     expect($res['cards']['boost'])->toBe($boost)->and(array_column($res['cards']['reasons']['bob'], 'points', 'kind'))->toBe($on ? ['double_right' => 2, 'last_right' => 1] : ['double_right' => 2]);
 })->with(['on' => true, 'off' => false]);
 
-test('who gets the bonus: shared last places all, level nobody, other goals the same share', function () {
+test('who gets the bonus: shared last places all, level nobody, all five goals begin at two thirds', function () {
     expect(Deck::boosted(['a' => 7, 'b' => 1, 'c' => 1, 'd' => 4], 10))->toBe(['b', 'c'])
         ->and(Deck::boosted(['a' => 8, 'b' => 8], 10))->toBe([])
         ->and(Deck::boosted(['a' => 6, 'b' => 1], 10))->toBe([])
-        ->and(array_map(Deck::boostFrom(...), [3, 5, 7, 10, 15]))->toBe([3, 4, 5, 7, 11]);
+        ->and(array_map(Deck::boostFrom(...), [3, 5, 7, 10, 15]))->toBe([2, 4, 5, 7, 10]);
+    foreach (Scoring::TARGETS as $target) {
+        $from = Deck::boostFrom($target);
+        expect(Deck::boosted(['a' => $from - 1, 'b' => 0], $target))->toBe([])
+            ->and(Deck::boosted(['a' => $from, 'b' => 0], $target))->toBe(['b'])->and($from)->toBeLessThan($target);
+    }
     config(['cards.last_third_bonus' => false]);
     expect(Deck::boosted(['a' => 9, 'b' => 1], 10))->toBe([])->and(CardTable::pageRules()['boost_from'])->toBeNull();
 });
