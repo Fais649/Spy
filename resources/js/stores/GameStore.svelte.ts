@@ -183,6 +183,8 @@ export class GameEngine {
     modelLoadMessage = $state<string>('');
     modelError = $state<string | null>(null);
 
+    /** I hosted before my page was loaded again (see comeBack). */
+    private hostedBefore = false;
     /** The number of the newest page, as the server says. */
     private newestPage = $state(0);
     private timerInterval: ReturnType<typeof setInterval> | null = null;
@@ -338,6 +340,12 @@ export class GameEngine {
                 // The server's round, every 2.5 s while a game runs: fills in whatever a lost message missed.
                 if (this.gameRunning && tick % 2 === 0) this.syncFromServer();
                 if (tick === 10 && !rtc.stateHeard) this.claimHostIfNone();
+                // Everybody loaded the page again at once: all answer each other, but nobody hosts. Who hosted before goes on.
+                if (
+                    tick >= (this.hostedBefore ? 3 : 10) &&
+                    !this.players.some((p) => p.isHost)
+                )
+                    this.claimHostIfNone(this.hostedBefore);
             }, 1250);
         }
     }
@@ -382,6 +390,9 @@ export class GameEngine {
         )
             return;
         const d = kept.game;
+        this.hostedBefore = (d.players as Player[]).some(
+            (p) => p.id === this.localPlayer.id && p.isHost,
+        );
         this.settings = d.settings;
         this.palettes = d.palettes;
         for (const p of d.players as Player[]) {
@@ -418,12 +429,14 @@ export class GameEngine {
     }
 
     /** Nobody hosts (the host's page is old or gone): the lowest id with this page version takes over, the same on every device. */
-    private claimHostIfNone() {
+    private claimHostIfNone(me = false) {
         const current = this.players.filter(
             (p) => p.ver !== undefined && !p.away,
         );
         if (current.some((p) => p.isHost)) return;
-        const next = [...current].sort((a, b) => a.id.localeCompare(b.id))[0];
+        const next = me
+            ? this.players.find((p) => p.id === this.localPlayer.id)
+            : [...current].sort((a, b) => a.id.localeCompare(b.id))[0];
         if (!next) return;
         next.isHost = true;
         if (next.id === this.localPlayer.id) {
