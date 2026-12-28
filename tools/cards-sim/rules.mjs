@@ -100,18 +100,38 @@ export const GIVEN_CARDS = {
   frame: { cost: 4, rare: true },
 };
 
-// Rule switches (all values overridable from JSON/CLI; defaults are given rules).
+// Rule switches (all values overridable from JSON/CLI). Defaults = DECIDED.md.
 export const DEFAULT_RULE_OPTIONS = {
-  energyStart: NUMBERS.ENERGY_START,
-  energyStep: NUMBERS.ENERGY_STEP,
+  energyStart: 2,
+  energyStep: 1,
   energyMax: NUMBERS.MAX_ENERGY,
-  targetCards: NUMBERS.TARGET, // points to win with cards on
-  targetNoCards: NUMBERS.TARGET,
+  targetCards: 10, // points to win with cards on
+  targetNoCards: 5, // points to win with cards off
   maxCardCost: null, // e.g. 3 for "no card costs more than 3"
-  passiveDefense: false, // Shield/Mirror stay in hand and trigger automatically
-  disguiseMinPlayers: 3, // Disguise allowed from this table size
-  disguiseOncePerRound: false, // only first Disguise in seat order acts per round
-  cardsInOne: true, // cards allowed in ruleset 'one'
+  passiveDefense: true, // Shield/Mirror stay in hand and trigger automatically
+  disguiseMinPlayers: 4, // Disguise allowed from this table size
+  disguiseOncePerRound: true, // only first Disguise in seat order acts per round
+  cardsInOne: false, // cards are off in ruleset 'one'
+  gagWordsLimitOn: 5, // Gag words with word limit on (metadata; looks-human model fixed)
+  gagWordsLimitOff: 3, // Gag words with word limit off
+  swapPreview: true, // Swap preview yes/no (metadata; votes see no names in this model)
+  // Comeback switches (part A; default off except the planned last-place draw):
+  lastPlaceDraw2: true, // last place (alone/shared, not all level) draws 2 keeps 1
+  lastEnergyBonus: false, // last place gets +1 energy each round
+  lastThirdBonus: false, // last place right guess counts 2 once leader has >= 2/3 target
+};
+
+// Pre-DECIDED rules, kept for reproducing the older RESULTS sections.
+export const LEGACY_RULE_OPTIONS = {
+  ...DEFAULT_RULE_OPTIONS,
+  energyStart: 1,
+  targetCards: 5,
+  targetNoCards: 5,
+  passiveDefense: false,
+  disguiseMinPlayers: 3,
+  disguiseOncePerRound: false,
+  cardsInOne: true,
+  swapPreview: false,
 };
 
 export const ALL_CARDS = [
@@ -598,7 +618,7 @@ export function applySecondGuesses(votes, seconds, voters, slots, n) {
 
 // ---------- scoring (real Scoring.php + mockup card rules) ----------
 // effects may be the resolveRound output; votes is array length n (-2 = no vote).
-export function scoreRound({ n, players, votes, effects }) {
+export function scoreRound({ n, players, votes, effects, lastThirdVoters = null }) {
   const points = new Array(n).fill(0);
   const moved = { double: 0, frame: 0, swap: 0, disguise: 0 };
   let found = 0;
@@ -616,6 +636,9 @@ export function scoreRound({ n, players, votes, effects }) {
       if (dbl) {
         points[v] += 1;
         moved.double += 1;
+      }
+      if (lastThirdVoters && lastThirdVoters.has(v)) {
+        points[v] += 1; // last-third right guess counts 2 (extra +1)
       }
       continue;
     }

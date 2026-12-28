@@ -22,9 +22,10 @@ import {
   winnersOf,
 } from './rules.mjs';
 
-test('energy is round number capped at 5', () => {
-  assert.equal(energyOf(1), 1);
-  assert.equal(energyOf(3), 3);
+test('energy follows decided default 2,3,4,5,5 and caps at 5', () => {
+  assert.equal(energyOf(1), 2);
+  assert.equal(energyOf(3), 4);
+  assert.equal(energyOf(4), 5);
   assert.equal(energyOf(5), 5);
   assert.equal(energyOf(9), 5);
 });
@@ -35,6 +36,40 @@ test('energy switch: starts at 2 gives 2,3,4,5,5', () => {
     [1, 2, 3, 4, 5, 6].map((r) => energyOf(r, rules)),
     [2, 3, 4, 5, 5, 5],
   );
+});
+
+test('all ruleset: asker and answerers have different pickable counts', () => {
+  const n = 4;
+  const roster = rosterFor(n);
+  const ctx = {
+    n,
+    roster,
+    answerers: [1, 2, 3], // player 0 is the asker
+    disguised: new Set(),
+    gagged: new Set(),
+    peekByVoter: new Map(),
+  };
+  const askerDist = distributionFor(ctx, 0); // M = 4 (AI + 3 humans)
+  const answererDist = distributionFor(ctx, 1); // M = 3 (AI + 2 other humans)
+  assert.ok(Math.abs(askerDist.get(AI) - spotProbability(roster[0].g, 4)) < 1e-12);
+  assert.ok(
+    Math.abs(answererDist.get(AI) - spotProbability(roster[1].g, 3)) < 1e-12,
+  );
+  assert.equal(answererDist.has(1), false); // own answer excluded
+});
+
+test('last-third right guess adds an extra point', () => {
+  const n = 3;
+  const effects = emptyEffects(n);
+  const votes = [AI, 2, -2];
+  const res = scoreRound({
+    n,
+    players: [0, 1, 2],
+    votes,
+    effects,
+    lastThirdVoters: new Set([0]),
+  });
+  assert.deepEqual(res.points, [2, 0, 1]);
 });
 
 test('rule switches: passive Shield/Mirror cannot be played; Disguise min players', () => {

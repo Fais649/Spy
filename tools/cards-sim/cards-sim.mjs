@@ -47,6 +47,7 @@ import {
   DEFAULT_CARDS,
   DEFAULT_RULE_OPTIONS,
   GIVEN_CARDS,
+  LEGACY_RULE_OPTIONS,
   NUMBERS,
   answerWeight,
   applySecondGuesses,
@@ -71,29 +72,35 @@ import {
 
 const CARD_INDEX = Object.fromEntries(ALL_CARDS.map((c, i) => [c, i]));
 const CONDITION_ORDER = { none: 0, sensible: 1, random: 2 };
+const MODE_ORDER = { one: 0, auto: 1, all: 2 };
 const NCARDS = ALL_CARDS.length;
 
 // ---------- strategy helpers ----------
 function expectedIncomingTable(roundCtx) {
-  const { n, mode, askerId, answerers, roster, weights, spots } = roundCtx;
+  const { n, mode, askerId, answerers, roster, weights } = roundCtx;
   const E = new Array(n).fill(0);
   if (mode === 'one') {
     let sumW = 0;
     for (const a of answerers) sumW += weights[a];
-    const pAsk = spots[askerId];
+    const pAsk = spotProbability(roster[askerId].g, n);
     for (const a of answerers) {
       E[a] = ((1 - pAsk) * weights[a]) / sumW;
     }
     return E;
   }
-  let sumAll = 0;
-  for (let i = 0; i < n; i++) sumAll += weights[i];
-  for (let a = 0; a < n; a++) {
+  // 'auto' and 'all': all players vote; asker (when present) has no answer.
+  const answererSet = new Set(answerers);
+  let sumAnswerW = 0;
+  for (const a of answerers) sumAnswerW += weights[a];
+  for (const a of answerers) {
     let e = 0;
     for (let u = 0; u < n; u++) {
-      if (u === a) continue;
-      const denom = sumAll - weights[u];
-      e += ((1 - spots[u]) * weights[a]) / denom;
+      if (u === a) continue; // cannot pick own answer
+      const isAns = answererSet.has(u);
+      const M = answerers.length + 1 - (isAns ? 1 : 0);
+      const denom = sumAnswerW - (isAns ? weights[u] : 0);
+      const pU = spotProbability(roster[u].g, M);
+      e += ((1 - pU) * weights[a]) / denom;
     }
     E[a] = e;
   }
@@ -204,9 +211,12 @@ function chooseRandomPlays(playerId, hand, energy, ctx, lastHit) {
 function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
   const { n, mode, askerId, roster, round, E, weights, cards, rng } = ctx;
   const rules = ctx.rules || DEFAULT_RULE_OPTIONS;
-  const isVoter = mode === 'auto' || playerId === askerId;
-  const isAsker = mode === 'one' && playerId === askerId;
+  const isVoter = mode !== 'one' || playerId === askerId;
+  const isAsker = playerId === askerId;
   const g = roster[playerId].g;
+  const answerersSet = new Set(ctx.answerers);
+  const basePickableCount = (u) =>
+    answerersSet.size + 1 - (answerersSet.has(u) ? 1 : 0);
   const playedTargets = new Set();
   const playedSelf = new Set();
   const plays = [];
@@ -246,20 +256,20 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
 
   const projectedOwnSpot = () => {
     if (!isVoter) return null;
-    if (mode === 'auto' && playedSelf.has('disguise')) return 1;
-    let M = n;
-    if (mode === 'auto' && playedSelf.has('peek')) M = Math.max(1, n - 1);
+    if (mode !== 'one' && playedSelf.has('disguise')) return 1;
+    let M = basePickableCount(playerId);
+    if (mode !== 'one' && playedSelf.has('peek')) M = Math.max(1, M - 1);
     return spotProbability(g, M);
   };
 
   const disguiseGain = () => {
     // own vote certainty gain + extra picks of the AI-text copy by other voters
     let ownGain = 0;
-    if (mode === 'auto') ownGain = 1 - projectedOwnSpot();
     let afterCopyPicks = 0;
     if (mode === 'one') {
       afterCopyPicks = 0.5 * (1 - roster[askerId].g);
     } else {
+      ownGain = isVoter ? 1 - projectedOwnSpot() : 0;
       for (let u = 0; u < n; u++) {
         if (u === playerId) continue;
         afterCopyPicks += 0.5 * (1 - roster[u].g);
@@ -269,20 +279,21 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
   };
 
   const peekGain = () => {
-    if (!isVoter || mode !== 'auto') return 0;
+    if (!isVoter || mode === 'one') return 0;
     if (playedSelf.has('disguise')) return 0;
-    return spotProbability(g, Math.max(1, n - 1)) - spotProbability(g, n);
+    const M = basePickableCount(playerId);
+    return spotProbability(g, Math.max(1, M - 1)) - spotProbability(g, M);
   };
 
   const secondGain = () => {
-    if (!isVoter || mode !== 'auto' || n < 3) return 0;
+    if (!isVoter || mode === 'one' || n < 3) return 0;
     if (playedSelf.has('disguise')) return 0;
     const pOwn = projectedOwnSpot();
     let sum = 0;
     let cnt = 0;
     for (let u = 0; u < n; u++) {
       if (u === playerId) continue;
-      sum += ctx.spots[u];
+      sum += spotProbability(roster[u].g, basePickableCount(u));
       cnt++;
     }
     const avg = sum / cnt;
@@ -436,7 +447,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
   const target = cardsOn ? rules.targetCards : rules.targetNoCards;
   const players = Array.from({ length: n }, (_, i) => i);
   const seatOrder = shuffle([...Array(n).keys()], rng);
-  const askerOffset = mode === 'one' ? Math.floor(rng() * n) : 0;
+  const askerOffset = mode === 'auto' ? 0 : Math.floor(rng() * n);
 
   let hands = Array.from({ length: n }, () => []);
   if (cardsOn) {
@@ -461,12 +472,40 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
 
   for (let r = 1; r <= NUMBERS.MAX_ROUNDS; r++) {
     rounds = r;
-    const energy = energyOf(r, rules);
-    maxEnergySeen = Math.max(maxEnergySeen, energy);
-    const askerId = mode === 'one' ? (r - 1 + askerOffset) % n : null;
+    const baseEnergy = energyOf(r, rules);
+    const askerId = mode === 'auto' ? null : (r - 1 + askerOffset) % n;
     const answerers =
       mode === 'auto' ? players.slice() : players.filter((p) => p !== askerId);
     const voters = mode === 'one' ? [askerId] : players.slice();
+    // Last place(s) at round start, for draw/energy/comeback rules.
+    let minTotal = Infinity;
+    for (let p = 0; p < n; p++) minTotal = Math.min(minTotal, totals[p]);
+    let allLevel = true;
+    for (let p = 0; p < n; p++) {
+      if (totals[p] !== minTotal) {
+        allLevel = false;
+        break;
+      }
+    }
+    const lastPlayers = new Set();
+    if (!allLevel) {
+      for (let p = 0; p < n; p++) {
+        if (totals[p] === minTotal) lastPlayers.add(p);
+      }
+    }
+    const energies = new Array(n).fill(baseEnergy);
+    if (rules.lastEnergyBonus) {
+      for (const p of lastPlayers) energies[p] += 1;
+    }
+    for (let p = 0; p < n; p++) {
+      if (energies[p] > maxEnergySeen) maxEnergySeen = energies[p];
+    }
+    let lastThirdVoters = null;
+    if (rules.lastThirdBonus && lastPlayers.size > 0) {
+      let leader = 0;
+      for (let p = 0; p < n; p++) leader = Math.max(leader, totals[p]);
+      if (leader * 3 >= target * 2) lastThirdVoters = lastPlayers;
+    }
     const roundCtx = roundCtxFor(
       n,
       mode,
@@ -483,19 +522,10 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     roundCtx.rules = rules;
 
     if (cardsOn) {
-      let minTotal = Infinity;
-      for (let p = 0; p < n; p++) minTotal = Math.min(minTotal, totals[p]);
-      let allLevel = true;
-      for (let p = 0; p < n; p++) {
-        if (totals[p] !== minTotal) {
-          allLevel = false;
-          break;
-        }
-      }
       for (let p = 0; p < n; p++) {
         const c1 = drawCard(rng, pool);
         let keep = c1;
-        if (r > 1 && !allLevel && totals[p] === minTotal) {
+        if (rules.lastPlaceDraw2 && r > 1 && lastPlayers.has(p)) {
           const c2 = drawCard(rng, pool);
           keep = chooseCardForLast(hands[p], c1, c2, strategy, cards, rng);
         }
@@ -512,7 +542,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
           mode,
           askerId,
           answerers,
-          energyLeft: energy,
+          energyLeft: energies[p],
           playedTargets: new Set(),
           playedSelf: new Set(),
           lastHit: lastHit[p],
@@ -528,14 +558,14 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     }
 
     let plays = [];
-    const energyRemaining = new Array(n).fill(energy);
+    const energyRemaining = energies.slice();
     if (cardsOn) {
       const playsByPlayer = Array.from({ length: n }, () => []);
       for (let p = 0; p < n; p++) {
         const chosen =
           strategy === 'random'
-            ? chooseRandomPlays(p, hands[p], energy, roundCtx, lastHit[p])
-            : chooseSensiblePlays(p, hands[p], energy, roundCtx, lastHit[p]);
+            ? chooseRandomPlays(p, hands[p], energies[p], roundCtx, lastHit[p])
+            : chooseSensiblePlays(p, hands[p], energies[p], roundCtx, lastHit[p]);
         playsByPlayer[p] = chosen;
       }
       if (rules.disguiseOncePerRound) {
@@ -623,6 +653,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       players,
       votes: finalVotes,
       effects,
+      lastThirdVoters,
     });
     if (cardsOn) {
       for (const key of ['double', 'frame', 'swap', 'disguise']) {
@@ -668,6 +699,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       voters,
       uByVoter,
       actualWinners: winners.slice(),
+      lastThirdVoters,
       n,
       mode,
       answerersList: answerers,
@@ -733,6 +765,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       players,
       votes: cfVotes,
       effects: emptyEffects(n),
+      lastThirdVoters: finalTrace.lastThirdVoters,
     });
     const cfTotals = finalTrace.preTotals.slice();
     for (let p = 0; p < n; p++) cfTotals[p] += cfScore.points[p];
@@ -821,12 +854,13 @@ function parseArgs(argv) {
   const opts = {
     games: 2000,
     seed: 12345,
-    workers: Math.min(4, Math.max(1, os.cpus().length)),
-    modes: ['one', 'auto'],
+    workers: Math.min(3, Math.max(1, os.cpus().length)),
+    modes: ['auto', 'all'],
     players: [3, 4, 5, 6, 7, 8],
     conditions: ['none', 'sensible', 'random'],
     overrideFile: null,
     setup: 'balanced',
+    preset: 'decided',
     ruleOverrides: {},
   };
   const ruleInt = (key, val) => {
@@ -843,7 +877,7 @@ function parseArgs(argv) {
     if (key === 'games') opts.games = Math.max(1, parseInt(val, 10));
     else if (key === 'seed') opts.seed = parseInt(val, 10) >>> 0;
     else if (key === 'workers')
-      opts.workers = Math.min(4, Math.max(1, parseInt(val, 10)));
+      opts.workers = Math.min(3, Math.max(1, parseInt(val, 10)));
     else if (key === 'modes') opts.modes = parseList(val, opts.modes);
     else if (key === 'players')
       opts.players = parseList(val, opts.players).map((x) => parseInt(x, 10));
@@ -851,6 +885,7 @@ function parseArgs(argv) {
       opts.conditions = parseList(val, opts.conditions);
     else if (key === 'override-file') opts.overrideFile = val;
     else if (key === 'setup') opts.setup = val;
+    else if (key === 'preset') opts.preset = val;
     else if (key === 'energy-start') ruleInt('energyStart', val);
     else if (key === 'energy-step') ruleInt('energyStep', val);
     else if (key === 'energy-max') ruleInt('energyMax', val);
@@ -864,6 +899,9 @@ function parseArgs(argv) {
     else if (key === 'disguise-min') ruleInt('disguiseMinPlayers', val);
     else if (key === 'disguise-once') ruleBool('disguiseOncePerRound', val);
     else if (key === 'cards-in-one') ruleBool('cardsInOne', val);
+    else if (key === 'last-place-draw2') ruleBool('lastPlaceDraw2', val);
+    else if (key === 'last-energy-bonus') ruleBool('lastEnergyBonus', val);
+    else if (key === 'last-third-bonus') ruleBool('lastThirdBonus', val);
   }
   return opts;
 }
@@ -882,7 +920,11 @@ function resolveConfig(opts) {
   const base = opts.setup === 'given' ? GIVEN_CARDS : DEFAULT_CARDS;
   const cards = {};
   for (const c of ALL_CARDS) cards[c] = { ...base[c] };
-  const rules = { ...DEFAULT_RULE_OPTIONS };
+  const rules = {
+    ...(opts.preset === 'legacy'
+      ? LEGACY_RULE_OPTIONS
+      : DEFAULT_RULE_OPTIONS),
+  };
   if (opts.overrideFile) {
     const raw = JSON.parse(fs.readFileSync(opts.overrideFile, 'utf8'));
     if (raw.cards || raw.rules) {
@@ -919,7 +961,7 @@ function buildCombos(opts) {
     }
   }
   combos.sort((a, b) => {
-    const mo = (a.mode === 'one' ? 0 : 1) - (b.mode === 'one' ? 0 : 1);
+    const mo = MODE_ORDER[a.mode] - MODE_ORDER[b.mode];
     if (mo) return mo;
     if (a.n !== b.n) return a.n - b.n;
     return CONDITION_ORDER[a.condition] - CONDITION_ORDER[b.condition];
@@ -1108,7 +1150,7 @@ async function main() {
   const combos = buildCombos(opts);
   const results = await runPool(combos, opts, resolved);
   results.sort((a, b) => {
-    const mo = (a.mode === 'one' ? 0 : 1) - (b.mode === 'one' ? 0 : 1);
+    const mo = MODE_ORDER[a.mode] - MODE_ORDER[b.mode];
     if (mo) return mo;
     if (a.n !== b.n) return a.n - b.n;
     return CONDITION_ORDER[a.condition] - CONDITION_ORDER[b.condition];
