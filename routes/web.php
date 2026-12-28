@@ -6,6 +6,7 @@ use App\Http\Controllers\SeatController;
 use App\Http\Controllers\StatsController;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RefuseBrokenText;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Session\Middleware\StartSession;
@@ -24,7 +25,7 @@ Route::post('/stats/logout', [StatsController::class, 'logout'])->name('stats.lo
 // The game's calls identify the player by signed headers (X-Guest-ID/Sig, see App\Game\Guest), not by the
 // session: no session row is written per call (every device polls every few seconds, SQLite has one writer),
 // and no CSRF token is needed (custom headers cannot be sent cross-site without CORS, which is off).
-Route::middleware('throttle:rounds')->withoutMiddleware([
+Route::middleware(['throttle:rounds', RefuseBrokenText::class])->withoutMiddleware([
     StartSession::class,
     ShareErrorsFromSession::class,
     ValidateCsrfToken::class,

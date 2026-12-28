@@ -66,6 +66,20 @@ class Seats
         return count($holders) >= self::max() && ! in_array($playerId, $holders, true);
     }
 
+    /**
+     * Whether the player is in the room: has a seat, or is connected. A page from before the seats is connected
+     * without one until its socket comes back once. When the websocket server cannot say, the player is believed.
+     */
+    public function isInRoom(int $roomId, string $playerId): bool
+    {
+        if (DB::table('room_seats')->where('room_id', $roomId)->where('player_id', $playerId)->exists()) {
+            return true;
+        }
+        $connected = $this->presence->ids($roomId);
+
+        return $connected === null || in_array($playerId, $connected, true);
+    }
+
     private function touch(int $roomId, string $playerId): bool
     {
         return DB::table('room_seats')->where('room_id', $roomId)->where('player_id', $playerId)
