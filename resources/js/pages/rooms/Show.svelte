@@ -238,6 +238,9 @@
                 step = 170,
                 flight = 750;
             const total = gather + Math.max(0, n - 1) * step + flight + 250;
+            // While they fly, the orbs stay above every answer box (each .votes is its own layer); at rest nothing changes.
+            node.classList.add('flying');
+            const flights: Animation[] = [];
             orbs.forEach((el, i) => {
                 const r = el.getBoundingClientRect();
                 const spread = Math.min(26, (box.width - 40) / Math.max(n, 1));
@@ -248,7 +251,7 @@
                     dy = cy - (r.top + r.height / 2);
                 const start = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(1.6)`;
                 const leave = (gather + 250 + i * step) / total;
-                el.animate(
+                const a = el.animate(
                     [
                         { transform: start, opacity: 0, offset: 0 },
                         {
@@ -266,7 +269,12 @@
                     ],
                     { duration: total, easing: 'linear', fill: 'both' },
                 );
+                flights.push(a);
             });
+            // Back to the resting layers once every orb has landed (or the animations were cancelled).
+            Promise.allSettled(flights.map((a) => a.finished)).then(() =>
+                node.classList.remove('flying'),
+            );
         });
     }
     /** What the cards did to this answer, in one line above it. */
@@ -285,6 +293,10 @@
             parts.push(`framed by ${nameOf(c.framed[named], 'you')}`);
         return parts.join(', ');
     }
+    // The AI's device dropped out and nobody could take over: the round was played without an AI answer.
+    const noAi = $derived(
+        !!result && !result.answers.some((a) => a.author_id === 'AI'),
+    );
     const scorerOne = $derived.by(() => {
         // One guesses only: who scores from the asker's pick.
         if (!result || result.ruleset !== 'one' || askerGuess === null)
@@ -642,7 +654,11 @@
                       : `${asker?.name ?? 'The asker'} is choosing.`;
             case 'ROUND_RESULT':
                 if (showCards) return 'All played cards turn over.';
-                return found ? 'Found.' : 'Got away.';
+                return noAi
+                    ? 'No AI this round.'
+                    : found
+                      ? 'Found.'
+                      : 'Got away.';
             case 'GAME_OVER':
                 return winnersLine;
         }
@@ -1253,9 +1269,18 @@
             />
         {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
             <div class="grp">
-                <h2>{found ? 'Found.' : 'Got away.'}</h2>
+                <h2>
+                    {noAi
+                        ? 'No AI this round.'
+                        : found
+                          ? 'Found.'
+                          : 'Got away.'}
+                </h2>
                 <p class="line">
-                    {#if result.ruleset !== 'one'}
+                    {#if noAi}
+                        The device writing its answer dropped out. Points only
+                        for answers taken for the AI.
+                    {:else if result.ruleset !== 'one'}
                         {result.found} of {result.voters.length} found the AI.
                     {:else if askerGuess === null}
                         No guess this round.

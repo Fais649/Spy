@@ -34,6 +34,7 @@
         cards,
         kinds,
         playedCards,
+        viaProxy = false,
     }: {
         total: Totals;
         modes: (Totals & { mode: string })[];
@@ -44,6 +45,7 @@
         cards: boolean;
         kinds: { without: Totals; with: Totals };
         playedCards: (Totals & { card: string; name: string; times: number })[];
+        viaProxy?: boolean;
     } = $props();
 
     const MODE: Record<string, string> = {
@@ -72,14 +74,14 @@
 <main class="col stats">
     <div class="row" style="width:100%;justify-content:space-between">
         <h2>Spy stats</h2>
-        <button
-            class="circ s"
-            type="button"
-            aria-label="Log out"
-            title="Log out"
-            onclick={() => router.post('/stats/logout')}
-            ><Icon name="leave" /></button
-        >
+        {#if !viaProxy}<button
+                class="circ s"
+                type="button"
+                aria-label="Log out"
+                title="Log out"
+                onclick={() => router.post('/stats/logout')}
+                ><Icon name="leave" /></button
+            >{/if}
     </div>
     <p class="note">
         Caught = guesses that picked the AI's answer, out of all guesses. Test

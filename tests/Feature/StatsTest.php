@@ -172,3 +172,18 @@ test('without a password set the page stays closed', function () {
     $this->post('/stats/login', ['password' => ''])->assertSessionHasErrors('password');
     $this->post('/stats/login', ['password' => 'anything'])->assertSessionHasErrors('password');
 });
+
+test('the proxy key opens the page for that request only; wrong, missing or unset keys get the login', function () {
+    config(['spy.stats_proxy_key_sha256' => hash('sha256', 'proxy-secret')]);
+    $this->withHeaders(['X-Spy-Stats-Key' => 'proxy-secret'])->get('/stats')
+        ->assertInertia(fn ($p) => $p->component('stats/Index')->where('viaProxy', true));
+    $this->get('/stats?cards=1')->assertInertia(fn ($p) => $p->where('viaProxy', true)->where('cards', true));
+    expect(session('spy_stats'))->toBeNull();   // nothing kept: without the key it is the login again
+    $this->flushHeaders();
+    $this->get('/stats')->assertInertia(fn ($p) => $p->component('stats/Login'));
+    $this->withHeaders(['X-Spy-Stats-Key' => 'not-it'])->get('/stats')->assertInertia(fn ($p) => $p->component('stats/Login'));
+    $this->withHeaders(['X-Spy-Stats-Key' => ''])->get('/stats')->assertInertia(fn ($p) => $p->component('stats/Login'));
+    config(['spy.stats_proxy_key_sha256' => '']);
+    $this->withHeaders(['X-Spy-Stats-Key' => ''])->get('/stats')->assertInertia(fn ($p) => $p->component('stats/Login'));
+    $this->withHeaders(['X-Spy-Stats-Key' => 'proxy-secret'])->get('/stats')->assertInertia(fn ($p) => $p->component('stats/Login'));
+});
