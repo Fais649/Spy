@@ -75,8 +75,6 @@ button { cursor: pointer; }
 .seat.up:has(.orb[data-state=chosen]) .nm { top: auto; bottom: calc(100% + 13px); }
 .seat.out .nm { color: var(--quiet); text-decoration: line-through; }
 
-/* Up to nine answers are longer than the screen: the button to confirm a pick stays in view. */
-.circ.stay { position: sticky; bottom: calc(var(--s3) + env(safe-area-inset-bottom, 0px)); z-index: 5; box-shadow: 0 0 0 5px var(--ground); }
 
 /* Orb, after haus8's: a few soft colour blobs drifting inside a circle. */
 .orb { position: relative; display: block; width: var(--orb); height: var(--orb); transition: width .5s var(--ease), height .5s var(--ease), scale .4s var(--ease); }

@@ -18,7 +18,7 @@
     import type { Matrix } from '@/spy/matrix';
     import Orb from '@/spy/Orb.svelte';
     import type { OrbState } from '@/spy/Orb.svelte';
-    import { angleAt, MAX_PLAYERS } from '@/spy/seats';
+    import { angleAt, assignSeats, MAX_PLAYERS } from '@/spy/seats';
     import type { SeatView } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
     import type { Choice, Table } from '@/spy/table.svelte';
@@ -378,33 +378,19 @@
 
     // Seats stay with a player for the whole game: you at the bottom, the others where they first sat.
     $effect(() => {
-        const ids = [...game.players, ...game.departed].map((p) => p.id);
-        const map = { ...seatMap };
-        let changed = false;
+        const map = assignSeats(
+            seatMap,
+            me.id,
+            game.players,
+            game.departed.map((p) => p.id),
+            maxPlayers,
+        );
+        const ids = Object.keys(map);
 
-        for (const id of ids) {
-            if (map[id] !== undefined) {
-                continue;
-            }
-
-            const used = Object.values(map);
-            const free = Array.from({ length: maxPlayers + 8 }, (_, i) => i);
-            // The first ones across from you, then the places in between.
-            const order = [4, 2, 6, 1, 7, 3, 5]
-                .filter((s) => s < maxPlayers)
-                .concat(free.slice(1));
-            map[id] = id === me.id ? 0 : order.find((s) => !used.includes(s))!;
-            changed = true;
-        }
-
-        for (const id of Object.keys(map)) {
-            if (!ids.includes(id)) {
-                delete map[id];
-                changed = true;
-            }
-        }
-
-        if (changed) {
+        if (
+            ids.length !== Object.keys(seatMap).length ||
+            ids.some((id) => map[id] !== seatMap[id])
+        ) {
             seatMap = map;
         }
     });
@@ -989,7 +975,7 @@
     <ul class="answers">
         {#each ordered as a, i (a.id)}
             {@const own = a.mine}
-            <li class:pickrow={onTable && interactive}>
+            <li class:pickrow={interactive}>
                 {#if interactive}
                     <button
                         class="ans"
@@ -1004,7 +990,7 @@
                             matrix?.set({ pupil: 0.16 });
                         }}>{a.text}</button
                     >
-                    {#if onTable && selected === a.id && game.myGuess === null}<button
+                    {#if interactive && selected === a.id && game.myGuess === null}<button
                             class="circ s"
                             type="button"
                             aria-label="This one is the AI"
@@ -1595,28 +1581,11 @@
                 <p class="line">
                     {game.myGuess !== null
                         ? 'Waiting for the others.'
-                        : onTable && selected !== null
+                        : selected !== null
                           ? 'Sure? Press the eye.'
                           : 'Which one is the AI?'}
                 </p>
                 {@render answerPills(true)}
-                {#if game.myGuess === null && !onTable}
-                    <button
-                        class="circ l solid"
-                        class:stay={ring.length > 6 && selected !== null}
-                        class:wait={selected === null}
-                        type="button"
-                        aria-label="This one is the AI"
-                        title="This one is the AI"
-                        aria-disabled={selected === null}
-                        onclick={() =>
-                            selected !== null
-                                ? game.guess(selected)
-                                : flashHint(
-                                      'Tap the answer you think is the AI first.',
-                                  )}><Icon name="eye" /></button
-                    >
-                {/if}
                 {#if game.cardError}<p class="hint" role="alert">
                         {game.cardError}
                     </p>{/if}

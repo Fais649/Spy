@@ -49,7 +49,8 @@ export type Look = {
 
 export function lookFor(id: string, palette: number | undefined): Look {
     const seed = seedOf(id);
-    const n = (palette ?? seed) % PALETTES.length;
+    // Before the host gives one: one of the first six, as it always was.
+    const n = (palette ?? seed % 6) % PALETTES.length;
     const colors = PALETTES[n];
 
     return {
