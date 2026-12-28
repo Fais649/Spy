@@ -1,0 +1,6 @@
+{
+  "cards": {
+    "disguise": { "cost": 5 },
+    "double": { "cost": 3 }
+  }
+}

@@ -425,6 +425,38 @@ test('drawFirstVotes keeps votes out of own answer and records u', () => {
   }
 });
 
+test('rule switch: excluded cards are not drawn and cannot be played', () => {
+  const rules = { ...DEFAULT_RULE_OPTIONS, excludeCards: ['disguise'] };
+  const pool = makeDrawPool(GIVEN_CARDS, rules.excludeCards);
+  assert.equal(pool.includes('disguise'), false);
+  assert.equal(pool.includes('double'), true);
+  assert.equal(
+    makeDrawPool(GIVEN_CARDS, new Set(['disguise'])).includes('disguise'),
+    false,
+  );
+  const base = {
+    n: 4,
+    mode: 'auto',
+    askerId: null,
+    answerers: [0, 1, 2, 3],
+    energyLeft: 5,
+    playedTargets: new Set(),
+    playedSelf: new Set(),
+    lastHit: new Set(),
+    cards: GIVEN_CARDS,
+    rules,
+  };
+  assert.equal(legalPlays('disguise', 1, base).ok, false);
+  assert.equal(legalPlays('double', 1, base).ok, true);
+  assert.equal(
+    legalPlays('disguise', 1, {
+      ...base,
+      rules: { ...rules, excludeCards: new Set(['disguise']) },
+    }).ok,
+    false,
+  );
+});
+
 test('all ten cards present in defaults and numbers block', () => {
   assert.equal(ALL_CARDS.length, 10);
   for (const c of ALL_CARDS) assert.ok(DEFAULT_CARDS[c]);

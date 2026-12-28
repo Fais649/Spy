@@ -112,6 +112,7 @@ export const DEFAULT_RULE_OPTIONS = {
   disguiseMinPlayers: 3, // Disguise allowed from this table size
   disguiseOncePerRound: false, // only first Disguise in seat order acts per round
   cardsInOne: true, // cards allowed in ruleset 'one'
+  excludeCards: [],
 };
 
 export const ALL_CARDS = [
@@ -240,9 +241,12 @@ export function cardDrawWeight(card, cards) {
   return cards[card].rare ? NUMBERS.RARE_WEIGHT : NUMBERS.COMMON_WEIGHT;
 }
 
-export function makeDrawPool(cards) {
+export function makeDrawPool(cards, excludeCards = []) {
+  const excluded =
+    excludeCards instanceof Set ? excludeCards : new Set(excludeCards || []);
   const pool = [];
   for (const c of ALL_CARDS) {
+    if (excluded.has(c)) continue;
     const w = cardDrawWeight(c, cards);
     for (let i = 0; i < w; i++) pool.push(c);
   }
@@ -265,6 +269,12 @@ export function legalPlays(card, playerId, state) {
   const rules = state.rules || DEFAULT_RULE_OPTIONS;
   const c = state.cards[card];
   if (!c || c.cost > state.energyLeft) return { ok: false, targets: [] };
+  if (rules.excludeCards) {
+    const excluded = rules.excludeCards;
+    if (excluded instanceof Set ? excluded.has(card) : excluded.includes(card)) {
+      return { ok: false, targets: [] };
+    }
+  }
   if (
     rules.passiveDefense &&
     (card === 'shield' || card === 'mirror')

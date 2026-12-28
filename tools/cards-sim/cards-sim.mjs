@@ -450,6 +450,7 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
   const usedMatrix = cardsOn
     ? Array.from({ length: n }, () => new Array(NCARDS).fill(false))
     : null;
+  const triggeredMatrix = cardsOn ? new Array(n).fill(0) : null;
   const totalsHistory = [];
   let rounds = 0;
   let maxEnergySeen = 0;
@@ -581,6 +582,9 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
     if (cardsOn && effects.passiveTriggers) {
       for (const tr of effects.passiveTriggers) {
         acc.cardPassiveTriggers[CARD_INDEX[tr.card]]++;
+        if (triggeredMatrix) {
+          triggeredMatrix[tr.by] |= 1 << CARD_INDEX[tr.card];
+        }
       }
     }
 
@@ -750,7 +754,30 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
         acc.cardUsedGames[ci][p]++;
         if (winners.includes(p)) acc.cardUsedWins[ci][p]++;
       }
+      for (let ci = 0; ci < NCARDS; ci++) {
+        if (!(triggeredMatrix[p] & (1 << ci))) continue;
+        acc.cardTriggerUsedGames[ci][p]++;
+        if (winners.includes(p)) acc.cardTriggerUsedWins[ci][p]++;
+      }
     }
+  }
+
+  if (acc.recordGames) {
+    const used = new Array(n).fill(0);
+    if (cardsOn) {
+      for (let p = 0; p < n; p++) {
+        for (let ci = 0; ci < NCARDS; ci++) {
+          if (usedMatrix[p][ci]) used[p] |= 1 << ci;
+        }
+      }
+    }
+    let winMask = 0;
+    for (const p of winners) winMask |= 1 << p;
+    acc.gameRecords.push({
+      used,
+      triggered: triggeredMatrix ? triggeredMatrix.slice() : new Array(n).fill(0),
+      win: winMask,
+    });
   }
 }
 
@@ -762,7 +789,9 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
   const bestGuestId = bestGuesserOf(roster);
   const cardsOn =
     condition !== 'none' && !(mode === 'one' && !rules.cardsInOne);
-  const pool = cardsOn ? makeDrawPool(resolved.cards) : null;
+  const pool = cardsOn
+    ? makeDrawPool(resolved.cards, rules.excludeCards)
+    : null;
   const acc = {
     key: combo.key,
     n,
@@ -789,6 +818,16 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
     cardPassiveTriggers: new Array(NCARDS).fill(0),
     cardUsedGames: Array.from({ length: NCARDS }, () => new Array(n).fill(0)),
     cardUsedWins: Array.from({ length: NCARDS }, () => new Array(n).fill(0)),
+    cardTriggerUsedGames: Array.from(
+      { length: NCARDS },
+      () => new Array(n).fill(0),
+    ),
+    cardTriggerUsedWins: Array.from(
+      { length: NCARDS },
+      () => new Array(n).fill(0),
+    ),
+    recordGames: !!combo.recordGames,
+    gameRecords: combo.recordGames ? [] : undefined,
   };
   const modeIdx = mode === 'one' ? 0 : 1;
   const condIdx = CONDITION_ORDER[condition];
@@ -828,6 +867,7 @@ function parseArgs(argv) {
     overrideFile: null,
     setup: 'balanced',
     ruleOverrides: {},
+    recordGames: false,
   };
   const ruleInt = (key, val) => {
     opts.ruleOverrides[key] = parseInt(val, 10);
@@ -864,6 +904,9 @@ function parseArgs(argv) {
     else if (key === 'disguise-min') ruleInt('disguiseMinPlayers', val);
     else if (key === 'disguise-once') ruleBool('disguiseOncePerRound', val);
     else if (key === 'cards-in-one') ruleBool('cardsInOne', val);
+    else if (key === 'exclude-cards')
+      opts.ruleOverrides.excludeCards = parseList(val, []);
+    else if (key === 'record-games') opts.recordGames = parseBool(val);
   }
   return opts;
 }
@@ -875,6 +918,9 @@ function applyRuleOverrides(rules, overrides) {
       rules[key] = overrides[key];
     }
   }
+  if (!Array.isArray(rules.excludeCards)) {
+    rules.excludeCards = parseList(String(rules.excludeCards || ''), []);
+  }
   return rules;
 }
 
@@ -882,7 +928,10 @@ function resolveConfig(opts) {
   const base = opts.setup === 'given' ? GIVEN_CARDS : DEFAULT_CARDS;
   const cards = {};
   for (const c of ALL_CARDS) cards[c] = { ...base[c] };
-  const rules = { ...DEFAULT_RULE_OPTIONS };
+  const rules = {
+    ...DEFAULT_RULE_OPTIONS,
+    excludeCards: [...(DEFAULT_RULE_OPTIONS.excludeCards || [])],
+  };
   if (opts.overrideFile) {
     const raw = JSON.parse(fs.readFileSync(opts.overrideFile, 'utf8'));
     if (raw.cards || raw.rules) {
@@ -914,7 +963,13 @@ function buildCombos(opts) {
     for (const n of opts.players) {
       for (const condition of opts.conditions) {
         if (!['none', 'sensible', 'random'].includes(condition)) continue;
-        combos.push({ n, mode, condition, key: `${mode}|${n}|${condition}` });
+        combos.push({
+          n,
+          mode,
+          condition,
+          key: `${mode}|${n}|${condition}`,
+          recordGames: !!opts.recordGames,
+        });
       }
     }
   }
@@ -936,6 +991,7 @@ function aggregate(results, opts, resolved) {
     mode: r.mode,
     condition: r.condition,
     games: r.games,
+    ...(r.gameRecords ? { gameRecords: r.gameRecords } : {}),
     roundsMean: r.roundsSum / r.games,
     roundsMedian: r.roundsMedian ?? r.roundsSum / r.games,
     energy4Rate: r.energy4 / r.games,
@@ -988,19 +1044,36 @@ function aggregate(results, opts, resolved) {
         let usedGames = 0;
         let usedWins = 0;
         let baselineWeighted = 0;
+        let trigUsedGames = 0;
+        let trigUsedWins = 0;
+        let trigBaselineWeighted = 0;
         for (const r of combos) {
           const base = byKey.get(`${r.mode}|${r.n}|none`);
           if (!base) continue;
           for (let p = 0; p < r.n; p++) {
             const g = r.cardUsedGames[ci][p];
-            if (!g) continue;
-            usedGames += g;
-            usedWins += r.cardUsedWins[ci][p];
-            baselineWeighted += g * (base.playerWins[p] / base.games);
+            if (g) {
+              usedGames += g;
+              usedWins += r.cardUsedWins[ci][p];
+              baselineWeighted += g * (base.playerWins[p] / base.games);
+            }
+            const tg = r.cardTriggerUsedGames[ci][p];
+            if (tg) {
+              trigUsedGames += tg;
+              trigUsedWins += r.cardTriggerUsedWins[ci][p];
+              trigBaselineWeighted +=
+                tg * (base.playerWins[p] / base.games);
+            }
           }
         }
         const winUsed = usedGames ? usedWins / usedGames : null;
         const winBase = usedGames ? baselineWeighted / usedGames : null;
+        const trigWinUsed = trigUsedGames
+          ? trigUsedWins / trigUsedGames
+          : null;
+        const trigWinBase = trigUsedGames
+          ? trigBaselineWeighted / trigUsedGames
+          : null;
         return {
           card,
           heldRate: totalPlayerRounds ? sum.held[ci] / totalPlayerRounds : 0,
@@ -1014,6 +1087,12 @@ function aggregate(results, opts, resolved) {
           winUsed,
           winBaseSameSkill: winBase,
           winDelta: usedGames ? winUsed - winBase : null,
+          triggerInclusiveUsedGames: trigUsedGames,
+          triggerInclusiveWinUsed: trigWinUsed,
+          triggerInclusiveWinBaseSameSkill: trigWinBase,
+          triggerInclusiveWinDelta: trigUsedGames
+            ? trigWinUsed - trigWinBase
+            : null,
           pointsMovedPerPlay: sum.plays[ci]
             ? sum.moved[ci] / sum.plays[ci]
             : null,
