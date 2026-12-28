@@ -971,6 +971,16 @@
     });
 </script>
 
+{#snippet outOfDate()}
+    {#if game.askReload}<div class="row" role="status">
+            <span class="note">This page is out of date.</span>
+            <button
+                class="pill"
+                type="button"
+                onclick={() => game.reloadPage()}>Reload</button
+            >
+        </div>{/if}
+{/snippet}
 {#snippet answerPills(interactive: boolean)}
     <ul class="answers">
         {#each ordered as a, i (a.id)}
@@ -1336,6 +1346,7 @@
                         <span style="width:44px" aria-hidden="true"></span>
                     {/if}
                 </div>
+                {@render outOfDate()}
                 {#if game.reloadPlayers.length}<p class="err" role="status">
                         Ask {names(game.reloadPlayers)} to reload the page: {game
                             .reloadPlayers.length === 1
@@ -1822,14 +1833,7 @@
         {#if leftName && game.phase !== 'LOBBY'}<p class="note" role="status">
                 {leftName} left. The game goes on.
             </p>{/if}
-        {#if game.askReload}<div class="row" role="status">
-                <span class="note">This page is out of date.</span>
-                <button
-                    class="pill"
-                    type="button"
-                    onclick={() => game.reloadPage()}>Reload</button
-                >
-            </div>{/if}
+        {#if game.phase !== 'LOBBY'}{@render outOfDate()}{/if}
         {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
         {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
     </div>
