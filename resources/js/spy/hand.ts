@@ -395,6 +395,8 @@ export class Hand {
                     {
                         duration: RM.matches ? 1 : 260,
                         easing: 'cubic-bezier(.4,0,.4,1)',
+                        // Without it Safari shows the cell for a moment in the corner of the page.
+                        fill: 'both',
                     },
                 ).onfinish = () => {
                     s.remove();
