@@ -1401,6 +1401,18 @@
                 </p>
                 <p class="line">Keep one.</p>
                 <div class="two" data-two></div>
+            {:else if game.timeUp && !game.isAsker && !game.sittingOut && !game.hasAnswered(me.id)}
+                <!-- Only the last place still writes: its clock stood while it chose a card. -->
+                {@const last = Math.min(...game.players.map((p) => p.score))}
+                {@const slow = missing.filter(
+                    (p) => p.id !== me.id && p.score === last,
+                )}
+                <p class="q">{game.currentQuestion}</p>
+                <p class="line" role="status">
+                    Time is up. Waiting for {slow.length
+                        ? names(slow)
+                        : 'the others'}.
+                </p>
             {:else if asking && cardRules}
                 <p class="q">Change names with {nameOf(asking.target)}?</p>
                 {@render wrote(asking.target, asking.text)}
