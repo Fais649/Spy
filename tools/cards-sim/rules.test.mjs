@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   AI,
   ALL_CARDS,
@@ -8,10 +10,13 @@ import {
   GIVEN_CARDS,
   NUMBERS,
   applySecondGuesses,
+  cardsOnFor,
   distributionFor,
   drawFirstVotes,
+  effectiveRuleset,
   emptyEffects,
   energyOf,
+  gameSeedFor,
   legalPlays,
   makeDrawPool,
   makeRng,
@@ -486,4 +491,110 @@ test('all ten cards present in defaults and numbers block', () => {
   assert.equal(NUMBERS.TARGET, 5);
   assert.equal(NUMBERS.MAX_ENERGY, 5);
   assert.equal(NUMBERS.HAND_LIMIT, 4);
+});
+
+test('Peek on a disguised player keeps two anonymous copies (not certainty)', () => {
+  const n = 4;
+  const roster = rosterFor(n);
+  const voter = 0;
+  const baseCtx = {
+    n,
+    roster,
+    answerers: [0, 1, 2, 3],
+    disguised: new Set([2]),
+    gagged: new Set(),
+    peekByVoter: new Map(),
+  };
+  const expected = spotProbability(roster[voter].g, 2);
+  const withPeek = distributionFor(
+    { ...baseCtx, peekByVoter: new Map([[voter, 2]]) },
+    voter,
+  );
+  assert.ok(Math.abs(withPeek.get(AI) - expected) < 1e-12);
+  assert.ok(Math.abs(withPeek.get(2) - (1 - expected)) < 1e-12);
+  assert.ok(withPeek.get(AI) < 1);
+});
+
+test('auto and all use different per-game seeds', () => {
+  assert.notEqual(
+    gameSeedFor(12345, 4, 'auto', 1, 0),
+    gameSeedFor(12345, 4, 'all', 1, 0),
+  );
+  assert.notEqual(
+    gameSeedFor(12345, 4, 'one', 1, 0),
+    gameSeedFor(12345, 4, 'auto', 1, 0),
+  );
+  assert.notEqual(
+    gameSeedFor(12345, 4, 'one', 1, 0),
+    gameSeedFor(12345, 4, 'all', 1, 0),
+  );
+});
+
+test('all with 2 players falls back to one without cards', () => {
+  assert.equal(effectiveRuleset('all', 2), 'one');
+  assert.equal(effectiveRuleset('all', 3), 'all');
+  assert.equal(effectiveRuleset('auto', 2), 'auto');
+  assert.equal(effectiveRuleset('one', 5), 'one');
+  assert.equal(cardsOnFor('all', 2, 'sensible', DEFAULT_RULE_OPTIONS), false);
+  assert.equal(cardsOnFor('all', 3, 'sensible', DEFAULT_RULE_OPTIONS), true);
+  assert.equal(cardsOnFor('one', 5, 'sensible', DEFAULT_RULE_OPTIONS), false);
+  assert.equal(
+    cardsOnFor('one', 5, 'sensible', {
+      ...DEFAULT_RULE_OPTIONS,
+      cardsInOne: true,
+    }),
+    true,
+  );
+  assert.equal(cardsOnFor('auto', 2, 'none', DEFAULT_RULE_OPTIONS), false);
+
+  const sim = fileURLToPath(new URL('./cards-sim.mjs', import.meta.url));
+  const report = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        sim,
+        '--games=12',
+        '--players=2',
+        '--modes=one,all',
+        '--conditions=sensible',
+        '--workers=1',
+      ],
+      { encoding: 'utf8' },
+    ),
+  );
+  assert.equal(report.cards['all|sensible'].avgPlaysPerCardPerGame, 0);
+  assert.equal(report.cards['one|sensible'].avgPlaysPerCardPerGame, 0);
+});
+
+test('per-card winDelta compares cards-on play with cards-off at the same target', () => {
+  const sim = fileURLToPath(new URL('./cards-sim.mjs', import.meta.url));
+  const args = [
+    sim,
+    '--games=30',
+    '--players=3,4',
+    '--modes=auto,all',
+    '--conditions=none,sensible',
+    '--workers=1',
+  ];
+  const def = JSON.parse(
+    execFileSync(process.execPath, args, { encoding: 'utf8' }),
+  );
+  const sameTarget = JSON.parse(
+    execFileSync(process.execPath, [...args, '--target-no-cards=10'], {
+      encoding: 'utf8',
+    }),
+  );
+  for (const mode of ['auto', 'all']) {
+    const a = def.cards[`${mode}|sensible`].cards;
+    const b = sameTarget.cards[`${mode}|sensible`].cards;
+    for (let i = 0; i < a.length; i++) {
+      assert.ok(
+        Math.abs(a[i].winDelta - b[i].winDelta) < 1e-12,
+        `${mode} ${a[i].card} winDelta`,
+      );
+    }
+  }
+  const defNone = def.combos.find((c) => c.key === 'auto|4|none');
+  const sameNone = sameTarget.combos.find((c) => c.key === 'auto|4|none');
+  assert.notEqual(defNone.roundsMean, sameNone.roundsMean);
 });

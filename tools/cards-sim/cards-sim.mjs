@@ -11,7 +11,9 @@
 // Base chance to spot the AI:        P_AI(g, M) = 1/M + g * (1 - 1/M)
 // Human answer weight:               weight(i) = 1 + WRITE_WEIGHT_K * w_i
 // Human pick when not spotting AI:   P(i) = (1 - P_AI) * weight(i) / sum(weight)
-// Peek:                              remove peeked human answer from voter's candidate set -> M (or K) - 1.
+// Peek:                              remove peeked human answer from voter's candidate set -> M - 1;
+//                                    peeking a disguised player reveals no human answer/slot, so the
+//                                    identical AI-text copies are unchanged.
 // Disguise:                          C = 1 + #disguised identical AI-text copies; voter restricts to the K
 //                                    pickable copies and uses P_AI(g, K); other copies split (1 - P_AI) equally.
 //                                    A disguised voter's own copy is excluded (they know it is AI's; K = C-1).
@@ -24,9 +26,12 @@
 // Swap / Frame:                      exchange writer names / redirect target's votes to framer; no point if
 //                                    final scorer is the voter (mockup + real self rule). Totals clamp >= 0.
 // End:                               max total >= target; all tied at best win (Scoring::winners).
-//                                    Defaults: target 5, or targetCards=10 when cards on via flags.
-// Energy:                            start + (round-1)*step capped at max, refilled; default 1,2,3,4,5
-//                                    (option: start 2 -> 2,3,4,5,5). Hand limit 4; start with START_HAND cards;
+//                                    Defaults: target 10 with cards on, target 5 with cards off.
+// Effective ruleset:                 'all' needs 3+ players; with 2 it behaves as 'one' (cards off).
+// Seeds:                             each mode has its own per-game seed (one/auto/all distinct).
+// Win-rate delta:                    card-used games minus cards-off games at the same target (10).
+// Energy:                            start + (round-1)*step capped at max, refilled; default 2,3,4,5,5
+//                                    (option: start 1 -> 1,2,3,4,5). Hand limit 4; start with START_HAND cards;
 //                                    each round draw 1, lowest total (not all level, round>=2) draws 2 keep 1;
 //                                    draw weights common 3 : rare 1.
 // Rule switches:                     --setup=given uses GIVEN_CARDS (original costs/rarities); flags
@@ -47,17 +52,21 @@ import {
   DEFAULT_CARDS,
   DEFAULT_RULE_OPTIONS,
   GIVEN_CARDS,
+  GIVEN_PEEK_RARE_CARDS,
   LEGACY_RULE_OPTIONS,
+  MODE_ORDER,
   PRE_DECIDED_CARDS,
   NUMBERS,
   answerWeight,
   applySecondGuesses,
   bestGuesserOf,
+  cardsOnFor,
   drawCard,
   drawFirstVotes,
+  effectiveRuleset,
   emptyEffects,
   energyOf,
-  hashSeed,
+  gameSeedFor,
   legalPlays,
   makeDrawPool,
   makeRng,
@@ -73,7 +82,6 @@ import {
 
 const CARD_INDEX = Object.fromEntries(ALL_CARDS.map((c, i) => [c, i]));
 const CONDITION_ORDER = { none: 0, sensible: 1, random: 2 };
-const MODE_ORDER = { one: 0, auto: 1, all: 2 };
 const NCARDS = ALL_CARDS.length;
 
 // ---------- strategy helpers ----------
@@ -439,10 +447,10 @@ function chooseSensiblePlays(playerId, hand, energy, ctx, lastHit) {
 
 // ---------- one game ----------
 function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
-  const { n, mode, condition } = acc;
+  const { n, condition } = acc;
+  const mode = effectiveRuleset(acc.mode, n);
   const rules = resolved.rules || DEFAULT_RULE_OPTIONS;
-  const cardsOn =
-    condition !== 'none' && !(mode === 'one' && !rules.cardsInOne);
+  const cardsOn = cardsOnFor(acc.mode, n, condition, rules);
   const strategy = condition === 'random' ? 'random' : 'sensible';
   const cards = resolved.cards;
   const target = cardsOn ? rules.targetCards : rules.targetNoCards;
@@ -809,8 +817,7 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
   const roster = rosterCache.get(rosterKey) || rosterFor(n, rules);
   rosterCache.set(rosterKey, roster);
   const bestGuestId = bestGuesserOf(roster);
-  const cardsOn =
-    condition !== 'none' && !(mode === 'one' && !rules.cardsInOne);
+  const cardsOn = cardsOnFor(mode, n, condition, rules);
   const pool = cardsOn ? makeDrawPool(resolved.cards) : null;
   const acc = {
     key: combo.key,
@@ -839,10 +846,9 @@ function runCombo(combo, games, seed, resolved, rosterCache) {
     cardUsedGames: Array.from({ length: NCARDS }, () => new Array(n).fill(0)),
     cardUsedWins: Array.from({ length: NCARDS }, () => new Array(n).fill(0)),
   };
-  const modeIdx = mode === 'one' ? 0 : 1;
   const condIdx = CONDITION_ORDER[condition];
   for (let g = 0; g < games; g++) {
-    const gameSeed = hashSeed(seed, n, modeIdx, condIdx, g);
+    const gameSeed = gameSeedFor(seed, n, mode, condIdx, g);
     const rng = makeRng(gameSeed);
     simulateGame(acc, { games }, resolved, roster, bestGuestId, pool, rng);
   }
@@ -954,9 +960,11 @@ function resolveConfig(opts) {
   const base =
     opts.setup === 'given'
       ? GIVEN_CARDS
-      : opts.setup === 'predecided'
-        ? PRE_DECIDED_CARDS
-        : DEFAULT_CARDS;
+      : opts.setup === 'given-peek-rare'
+        ? GIVEN_PEEK_RARE_CARDS
+        : opts.setup === 'predecided'
+          ? PRE_DECIDED_CARDS
+          : DEFAULT_CARDS;
   const cards = {};
   for (const c of ALL_CARDS) cards[c] = { ...base[c] };
   const rules = {
@@ -1009,8 +1017,11 @@ function buildCombos(opts) {
 }
 
 // ---------- aggregation ----------
-function aggregate(results, opts, resolved) {
+function aggregate(results, opts, resolved, winBaselines = []) {
   const byKey = new Map(results.map((r) => [r.key, r]));
+  const winBaseByKey = new Map(
+    winBaselines.map((r) => [`${r.mode}|${r.n}|none`, r]),
+  );
   const comboSummaries = results.map((r) => ({
     key: r.key,
     n: r.n,
@@ -1067,12 +1078,15 @@ function aggregate(results, opts, resolved) {
       const totalUses = sum.plays.map((p, i) => p + sum.triggers[i]);
       const avgUses = totalUses.reduce((a, b) => a + b, 0) / NCARDS;
       const rows = ALL_CARDS.map((card, ci) => {
-        // win rate delta vs same player/skill with cards off
+        // win rate delta vs same player/skill with cards off at the same
+        // target as cards-on games (targetCards, 10 by default)
         let usedGames = 0;
         let usedWins = 0;
         let baselineWeighted = 0;
         for (const r of combos) {
-          const base = byKey.get(`${r.mode}|${r.n}|none`);
+          const base =
+            winBaseByKey.get(`${r.mode}|${r.n}|none`) ||
+            byKey.get(`${r.mode}|${r.n}|none`);
           if (!base) continue;
           for (let p = 0; p < r.n; p++) {
             const g = r.cardUsedGames[ci][p];
@@ -1131,6 +1145,25 @@ function aggregate(results, opts, resolved) {
     combos: comboSummaries,
     cards: cardReports,
   };
+}
+
+function buildWinBaselineCombos(opts, resolved) {
+  const seen = new Set();
+  const combos = [];
+  for (const mode of opts.modes) {
+    for (const n of opts.players) {
+      for (const condition of opts.conditions) {
+        if (condition === 'none') continue;
+        if (!['sensible', 'random'].includes(condition)) continue;
+        if (!cardsOnFor(mode, n, condition, resolved.rules)) continue;
+        const key = `${mode}|${n}|none`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        combos.push({ n, mode, condition: 'none', key });
+      }
+    }
+  }
+  return combos;
 }
 
 // ---------- worker pool ----------
@@ -1192,13 +1225,23 @@ async function main() {
   const resolved = resolveConfig(opts);
   const combos = buildCombos(opts);
   const results = await runPool(combos, opts, resolved);
+  const baselineCombos = buildWinBaselineCombos(opts, resolved);
+  const winBaselines = baselineCombos.length
+    ? await runPool(baselineCombos, opts, {
+        cards: resolved.cards,
+        rules: {
+          ...resolved.rules,
+          targetNoCards: resolved.rules.targetCards,
+        },
+      })
+    : [];
   results.sort((a, b) => {
     const mo = MODE_ORDER[a.mode] - MODE_ORDER[b.mode];
     if (mo) return mo;
     if (a.n !== b.n) return a.n - b.n;
     return CONDITION_ORDER[a.condition] - CONDITION_ORDER[b.condition];
   });
-  const report = aggregate(results, opts, resolved);
+  const report = aggregate(results, opts, resolved, winBaselines);
   process.stdout.write(JSON.stringify(report, null, 2) + '\n');
 }
 
