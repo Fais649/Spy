@@ -524,7 +524,9 @@ export class GameEngine {
         if (!this.localPlayer.isHost || this.gameRunning) return;
         keepModel(id);
         this.applySettings({ ...this.settings, model: id });
-        rtc.broadcast('SETTINGS', this.settings);
+        aiJob.pickedByHand(id);
+        // Picked by hand, maybe the same one again: the device with the job may try it once more.
+        rtc.broadcast('SETTINGS', { ...this.settings, picked: true });
     }
     setRuleset(r: Ruleset) {
         if (!this.localPlayer.isHost || this.gameRunning) return;
@@ -1564,6 +1566,7 @@ export class GameEngine {
                 break;
             case 'SETTINGS':
                 this.applySettings(d);
+                if (d.picked) aiJob.pickedByHand(d.model);
                 break;
             case 'PALETTES':
                 this.palettes = d;

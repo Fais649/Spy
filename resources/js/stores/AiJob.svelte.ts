@@ -1,6 +1,7 @@
 import { LARGE_MODEL, modelFor, SmallerModel } from '@/services/aiChoice';
 import { ai, aiCapability } from '@/services/AiEngine';
 import type { AiCapability, ModelLoadProgress } from '@/services/AiEngine';
+import { AiTries } from '@/services/aiTries';
 import { api } from '@/services/api';
 import { CalmTime } from '@/spy/aiText';
 import type { AiStatus } from '@/spy/aiText';
@@ -36,6 +37,8 @@ export class AiJob {
     private hooks: AiJobHooks | null = null;
     /** Tells this page from another open page of the same player (a duplicated tab has the same player id). */
     private page = Math.random().toString(36).slice(2, 14);
+    private tries = new AiTries(this.page);
+    private looked: Promise<void> | null = null;
     private percent: number | null = null;
     private secondsLeft: number | null = null;
     private bytes = 0;
@@ -63,9 +66,13 @@ export class AiJob {
         // The AI's own thread keeps time also while this page is in the background, where timers nearly stop.
         ai.onTick = () => this.tick();
         window.addEventListener('pagehide', () => {
+            this.tries.end();
             void api.aiClosing(this.room, this.page).catch(() => {});
         });
-        window.addEventListener('pageshow', () => void this.report());
+        window.addEventListener('pageshow', () => {
+            this.noteTry();
+            void this.report();
+        });
         void this.report();
     }
 
@@ -79,7 +86,7 @@ export class AiJob {
             this.hooks?.model().id ?? '',
             this.can,
             (navigator as { deviceMemory?: number }).deviceMemory,
-            this.broken,
+            this.broken ?? this.tries.crashed,
         );
     }
 
@@ -140,6 +147,7 @@ export class AiJob {
 
         try {
             this.can ??= await aiCapability();
+            await (this.looked ??= this.tries.look());
             const said = this.state;
             const status = await api.ai(this.room, {
                 page: this.page,
@@ -167,6 +175,14 @@ export class AiJob {
     /** Somebody pressed "Try again". */
     async retry(): Promise<void> {
         await this.report(true);
+    }
+
+    /** The host picked this model by hand: a device where it crashed or did not start may try it once more. */
+    pickedByHand(model: string) {
+        if (model === LARGE_MODEL) {
+            this.tries.pickedAgain();
+            this.modelChanged();
+        }
     }
 
     /** The host picked another model: the device with the job loads that one. */
@@ -201,8 +217,19 @@ export class AiJob {
         }
     }
 
+    /** The large model can crash the whole page: noted from here until it is ready or has failed. */
+    private noteTry() {
+        if (
+            this.model === LARGE_MODEL &&
+            (this.state === 'loading' || this.state === 'starting')
+        ) {
+            this.tries.begin(this.model);
+        }
+    }
+
     private stop() {
         this.run++;
+        this.tries.end();
         ai.cancel();
         this.state = 'idle';
         this.percent = this.secondsLeft = null;
@@ -218,6 +245,7 @@ export class AiJob {
         this.percent = this.secondsLeft = null;
         this.bytes = 0;
         this.movedAt = this.startedAt = Date.now();
+        this.noteTry();
         this.hooks!.log('started');
         ai.setProgressCallback((p: ModelLoadProgress) => {
             if (run !== this.run || p.status !== 'loading') {
@@ -256,6 +284,7 @@ export class AiJob {
             }
 
             this.state = 'ready';
+            this.tries.end();
             this.hooks!.log('ready');
         } catch (e) {
             if (run !== this.run) {
@@ -286,6 +315,7 @@ export class AiJob {
         }
 
         this.run++;
+        this.tries.end();
         ai.cancel();
         this.state = 'failed';
         this.percent = this.secondsLeft = null;
