@@ -56,7 +56,6 @@ test('CLI flags combine with --override-file, exclude cards, and record games', 
     const disguiseBit = 1 << ALL_CARDS.indexOf('disguise');
     for (const rec of combo.gameRecords) {
       assert.equal(rec.used.length, 4);
-      assert.equal(rec.triggered.length, 4);
       for (const mask of rec.used) assert.equal(mask & disguiseBit, 0);
     }
     const disguiseRow = report.cards['auto|sensible'].cards.find(
@@ -64,7 +63,6 @@ test('CLI flags combine with --override-file, exclude cards, and record games', 
     );
     assert.equal(disguiseRow.heldRate, 0);
     assert.equal(disguiseRow.playsPerGame, 0);
-    assert.ok('triggerInclusiveWinDelta' in disguiseRow);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

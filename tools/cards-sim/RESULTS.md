@@ -1,6 +1,199 @@
 # Spy cards — balance simulation results
 
-Run: `node tools/cards-sim/cards-sim.mjs` (2000 games per combination, 3–8 players, modes `one` and `auto`, conditions `none` (cards off), `sensible` (cards on, sensible strategy), `random` (cards on, random strategy), seed 12345, 4 worker threads, ~3.6 s). `node --test tools/cards-sim/` runs the pure-rule tests. Two consecutive default runs produce byte-identical output.
+## Decided rules
+
+Follow-up run after `DECIDED.md` (simulator commit `f326666`, then Peek rarity retuned below). Default run is now **decided rules + final costs**, 2000 games per combination, N=3..8, modes `auto` and `all`, conditions `none`/`sensible`/`random`, seed 12345, 3 worker threads, ~9 s. `node --test tools/cards-sim/` (20 tests) passes. Older sections further down were run before DECIDED.md; they use `--preset=legacy --setup=predecided` (see §7).
+
+Rules now modelled by default:
+- Cards on: target **10**; cards off: target 5. Energy starts at **2** (2,3,4,5,5), refilled each round.
+- Cards are off in `one`; the two card modes are:
+  - `auto` (Nobody asks): N players answer plus AI, everyone votes, own answer excluded (N pickable options).
+  - `all` (normal asker, everyone guesses): asker asks, N-1 players answer plus AI (N answers), **everyone votes** including the asker; asker has N pickable answers, every other voter has N-1 (own answer excluded). Scoring is the same as `Scoring::score()`; `all` needs 3+ players (`Scoring::effectiveRuleset`). Asker rotates round-robin.
+- Disguise: only from **4 players**, at most **one per round for the whole table** (first in seat order acts; later ones return to hand, no energy charged in this model). Disguise beats Gag.
+- Gag: 5 words with the word limit on, at most 3 when off (values kept in rule metadata; the abstract voter model still uses the same human-looking weight `GAG_WEIGHT_MULT` for any Gag). Swap preview kept in metadata; voters see no names in this model, so Swap target choice uses expected incoming writer weight and the preview does not change the vote model.
+- Shield and Mirror stay in hand and trigger automatically when an attack lands: Mirror before Shield, cost paid then from remaining energy, used up when it works; bounced attacks can be stopped by the attacker's Shield and never bounce again. Sensible bots reserve the cheapest held defensive card's cost; random bots do not reserve. Passive triggers count as card uses in the `ratioUses` column and in the win-delta used-game check.
+- Last-place draw 2 keep 1 is on by default; the three comeback additions in Part A below are off by default.
+
+### Rounds per game and energy 4/5 (sensible cards on)
+
+Final costs vs starting costs. Energy 4 and energy 5 are reached in **100 %** of games in both modes with both starting and final costs (N=7,8: energy 5 in 99 %), because target 10 with energy starting at 2 hits 4 in round 3 and 5 in round 4.
+
+| Mode | N | rounds final mean/median | energy≥4 | energy≥5 | rounds starting mean/median | BG final | luck | LH final | half luck | LH/luck |
+|---|---:|---|---:|---:|---|---:|---:|---:|---:|---:|
+| auto | 3 | 6.56/7.00 | 100% | 100% | 6.82/7.00 | 0.771 | 0.333 | 0.075 | 0.167 | 0.225 |
+| auto | 4 | 6.76/7.00 | 100% | 100% | 7.00/7.00 | 0.616 | 0.250 | 0.069 | 0.125 | 0.276 |
+| auto | 5 | 6.45/6.00 | 100% | 100% | 6.67/7.00 | 0.587 | 0.200 | 0.050 | 0.100 | 0.252 |
+| auto | 6 | 6.38/6.00 | 100% | 100% | 6.38/6.00 | 0.485 | 0.167 | 0.040 | 0.083 | 0.243 |
+| auto | 7 | 6.13/6.00 | 100% | 99% | 6.13/6.00 | 0.428 | 0.143 | 0.025 | 0.071 | 0.177 |
+| auto | 8 | 6.03/6.00 | 100% | 99% | 5.95/6.00 | 0.411 | 0.125 | 0.027 | 0.063 | 0.213 |
+| all | 3 | 6.70/7.00 | 100% | 100% | 7.02/7.00 | 0.760 | 0.333 | 0.105 | 0.167 | 0.315 |
+| all | 4 | 6.71/7.00 | 100% | 100% | 6.99/7.00 | 0.575 | 0.250 | 0.086 | 0.125 | 0.346 |
+| all | 5 | 6.42/6.00 | 100% | 100% | 6.61/7.00 | 0.571 | 0.200 | 0.045 | 0.100 | 0.223 |
+| all | 6 | 6.38/6.00 | 100% | 100% | 6.45/6.00 | 0.462 | 0.167 | 0.043 | 0.083 | 0.255 |
+| all | 7 | 6.13/6.00 | 100% | 100% | 6.17/6.00 | 0.402 | 0.143 | 0.030 | 0.071 | 0.211 |
+| all | 8 | 6.07/6.00 | 100% | 100% | 5.98/6.00 | 0.409 | 0.125 | 0.026 | 0.063 | 0.207 |
+
+Averages over N=3..8: `auto` final rounds 6.39/6.33, BG 0.550, last-half 0.048, decided last card 44 %; `all` final rounds 6.40/6.33, BG 0.530, last-half 0.056, decided 45 %. Random strategy: `auto` 6.27/6.33, BG 0.473, LH 0.048; `all` 6.31/6.33, BG 0.471, LH 0.049. Cards-off (target 5): `auto` rounds 3.18/3.17, BG 0.499, LH 0.028; `all` 3.22/3.17, BG 0.485, LH 0.030.
+
+### Final costs vs starting costs under decided rules
+
+Starting costs are the original table; the final set changes **8 of the 10 cards** against starting (cost/rarity changed for Peek, Second guess, Shield, Double, Swap, Mirror, Disguise and Frame; only Gag and Pickpocket stay at 2/rare). The one change made during this decided-rules pass was **Peek common → rare**, the only card over the 2× use threshold on both modes (starting vs final was checked for every card below). **Double or Nothing and Disguise costs/rarities are left to the other worker** as instructed; the simulation used cost 3/common and cost 3/rare for them and reports their numbers below.
+
+| Card | starting cost/rare | final cost/rare | auto start ratio / uses / delta | auto final ratio / uses / delta | all start ratio / uses / delta | all final ratio / uses / delta | final plays/g + trig/g (auto / all) |
+|---|---|---:|---:|---:|---:|---:|---|
+| peek | 1/C | 2/R | 2.37 / 2.09 / −0.015 | 1.02 / 0.94 / −0.028 | 2.16 / 1.90 / −0.013 | 0.94 / 0.86 / −0.030 | 2.79+0 / 2.61+0 |
+| second | 1/C | 2/C | 1.11 / 0.98 / 0.017 | 1.47 / 1.35 / −0.016 | 1.21 / 1.06 / 0.002 | 1.58 / 1.44 / −0.028 | 4.02+0 / 4.36+0 |
+| shield | 1/C | 1/R | 0.00 / 0.86 / −0.008 | 0.00 / 0.41 / −0.013 | 0.00 / 0.89 / −0.006 | 0.00 / 0.42 / −0.019 | 0+1.24 / 0+1.29 |
+| double | 2/C | 3/C (other worker) | 1.86 / 1.64 / 0.015 | 2.27 / 2.07 / 0.013 | 1.98 / 1.74 / 0.022 | 2.37 / 2.16 / 0.014 | 6.18+0 / 6.57+0 |
+| gag | 2/R | 2/R | 0.94 / 0.82 / −0.027 | 1.11 / 1.02 / −0.030 | 0.96 / 0.84 / −0.028 | 1.10 / 1.00 / −0.029 | 3.04+0 / 3.04+0 |
+| pickpocket | 2/R | 2/R | 0.93 / 0.82 / −0.020 | 1.09 / 1.00 / −0.020 | 0.93 / 0.82 / −0.024 | 1.09 / 0.99 / −0.015 | 2.98+0 / 3.00+0 |
+| swap | 3/R | 2/R | 0.60 / 0.53 / 0.016 | 0.86 / 0.79 / 0.004 | 0.51 / 0.45 / 0.019 | 0.81 / 0.74 / 0.000 | 2.36+0 / 2.24+0 |
+| mirror | 3/R | 2/R | 0.00 / 0.32 / −0.038 | 0.00 / 0.45 / −0.012 | 0.00 / 0.34 / −0.038 | 0.00 / 0.47 / −0.015 | 0+1.29 / 0+1.43 |
+| disguise | 4/C | 3/R (other worker) | 1.55 / 1.37 / 0.104 | 1.06 / 0.96 / 0.042 | 1.45 / 1.27 / 0.093 | 1.00 / 0.91 / 0.037 | 2.88+0 / 2.77+0 |
+| frame | 4/R | 2/R | 0.65 / 0.57 / −0.013 | 1.11 / 1.02 / −0.015 | 0.79 / 0.69 / −0.019 | 1.11 / 1.01 / −0.011 | 3.03+0 / 3.08+0 |
+
+Threshold check (using the instruction: above 2× average use, or above +0.08 win rate):
+- **Starting costs failed two thresholds**: Peek use 2.37× auto / 2.16× all (trigger-incl 2.09 / 1.90), and Disguise win delta +0.104 auto / +0.093 all (> +0.08).
+- **Final costs**: Peek is fixed (1.02×/0.94× active; 0.94/0.86 uses). No card adds above +0.08 win rate (highest is Disguise +0.042 auto / +0.037 all). **Double or Nothing is the only card above 2× average use** (2.27×/2.37× active; 2.07×/2.16× including passive triggers; delta only +0.013/+0.014) — its cost is left to the other worker; raising it from 3 (e.g. to 4/common or rare) is the expected fix and it will drop below 2×. Every other card is ≤1.58× (active) / ≤1.44× (uses). Shield and Mirror have 0 active plays but 1.24–1.29 auto / 1.29–1.43 all triggers per game (use ratios 0.41–0.47).
+
+Final costs/rarities used in tables (recommendation list in Part A/C): Peek 2 rare; Second guess 2 common; Shield 1 rare; Gag 2 rare; Pickpocket 2 rare; Swap 2 rare; Mirror 2 rare; Frame 2 rare; **Double or Nothing and Disguise excluded from this recommendation (other worker; simulated as 3/common and 3/rare)**.
+
+### A. Ways to come back from last place (decided rules, final costs)
+
+Definitions used:
+- "Last" = all players tied at the lowest total at the start of a round, when not everyone is level. If several are tied for last, **all of them** get the benefit (same as the planned draw-2 rule); when everyone is level (including round 1) nobody is last and nobody gets it.
+- E: last player gets **+1 energy** each round, added after the normal ramp/cap (so a last player can reach 6 energy on rounds when normal energy is 5). Sensible bots still reserve defense costs etc.
+- T: last-third double. Active for a round when the leader's total at round start is at least two thirds of the target; target 10 → `leader * 3 >= 20`, i.e. leader has **7 or more points** before the round. In those rounds, a last-place player's right guess (picking the AI answer) gives **2 points** instead of 1 (extra +1; if they also played Double, the extras stack to 3).
+- D: last player draws 2 cards and keeps 1 (planned baseline D=1); also run without it (D=0). Yes/no in table below.
+
+Grid: all 8 combinations of D/E/T, auto and all, sensible cards-on, 2000 games/combo; averages over N=3..8. All 16 runs had energy≥4 and ≥5 in 100% of games and rounds ~6.33–6.41, so rounds/energy do not move.
+
+| D | E | T | Mode | rounds | BG | LH | avg luck | LH / luck | per-N LH/luck range |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| 0 | 0 | 0 | auto | 6.39 | 0.560 | 0.040 | 0.203 | 0.199 | 0.144..0.287 |
+| 0 | 0 | 0 | all | 6.41 | 0.540 | 0.048 | 0.203 | 0.234 | 0.169..0.286 |
+| 0 | 0 | 1 | auto | 6.36 | 0.551 | 0.061 | 0.203 | 0.302 | 0.221..0.431 |
+| 0 | 0 | 1 | all | 6.38 | 0.530 | 0.076 | 0.203 | 0.375 | 0.226..0.498 |
+| 0 | 1 | 0 | auto | 6.39 | 0.553 | 0.042 | 0.203 | 0.206 | 0.166..0.288 |
+| 0 | 1 | 0 | all | 6.41 | 0.533 | 0.050 | 0.203 | 0.246 | 0.190..0.320 |
+| 0 | 1 | 1 | auto | 6.37 | 0.544 | 0.064 | 0.203 | 0.317 | 0.253..0.448 |
+| 0 | 1 | 1 | all | 6.37 | 0.523 | 0.079 | 0.203 | 0.388 | 0.262..0.503 |
+| 1 | 0 | 0 | auto | 6.39 | 0.550 | 0.048 | 0.203 | 0.236 | 0.177..0.276 |
+| 1 | 0 | 0 | all | 6.40 | 0.530 | 0.056 | 0.203 | 0.275 | 0.207..0.346 |
+| 1 | 0 | 1 | auto | 6.35 | 0.536 | 0.070 | 0.203 | 0.345 | 0.276..0.441 |
+| 1 | 0 | 1 | all | 6.37 | 0.519 | 0.080 | 0.203 | 0.395 | 0.277..0.497 |
+| 1 | 1 | 0 | auto | 6.37 | 0.543 | 0.051 | 0.203 | 0.253 | 0.208..0.311 |
+| 1 | 1 | 0 | all | 6.39 | 0.526 | 0.060 | 0.203 | 0.296 | 0.233..0.338 |
+| 1 | 1 | 1 | auto | 6.33 | 0.533 | 0.076 | 0.203 | 0.372 | 0.309..0.506 |
+| 1 | 1 | 1 | all | 6.35 | 0.513 | 0.088 | 0.203 | 0.434 | 0.350..0.516 |
+
+All three together (D1E1T1) per N:
+
+| Mode | N | LH | luck | LH/luck | BG |
+|---|---:|---:|---:|---:|---:|
+| auto | 3 | 0.103 | 0.333 | 0.309 | 0.757 |
+| auto | 4 | 0.126 | 0.250 | 0.506 | 0.582 |
+| auto | 5 | 0.073 | 0.200 | 0.367 | 0.561 |
+| auto | 6 | 0.059 | 0.167 | 0.356 | 0.482 |
+| auto | 7 | 0.048 | 0.143 | 0.338 | 0.410 |
+| auto | 8 | 0.043 | 0.125 | 0.340 | 0.405 |
+| all | 3 | 0.162 | 0.333 | 0.487 | 0.738 |
+| all | 4 | 0.129 | 0.250 | 0.516 | 0.566 |
+| all | 5 | 0.070 | 0.200 | 0.350 | 0.549 |
+| all | 6 | 0.066 | 0.167 | 0.398 | 0.454 |
+| all | 7 | 0.050 | 0.143 | 0.353 | 0.379 |
+| all | 8 | 0.050 | 0.125 | 0.400 | 0.396 |
+
+Reading Part A:
+- Planned baseline D1E0T0: LH/luck 0.236 auto / 0.275 all. Removing planned draw2 (D0E0T0) drops to 0.199 / 0.234, so draw2 adds ~0.04 of luck ratio.
+- E alone (D1E1T0): 0.253 / 0.296 (+0.017 / +0.021 over baseline) — extra energy is very weak.
+- T alone (D1E0T1): 0.345 / 0.395 (+0.109 / +0.120) — by far the strongest single addition.
+- All three D1E1T1: 0.372 / 0.434; per-N ranges 0.309–0.506 auto and 0.350–0.516 all. That is still **below the goal of about 0.5–0.667 of luck on average** in both modes; only all-mode N=3/4 (0.487/0.516) and auto N=4 (0.506) reach about half of luck. Larger tables stay around 0.31–0.40 of luck.
+- Best guesser still wins clearly most often in every combination: BG 0.513–0.533 with all three together (vs average luck 0.203) and above luck at every N (see per-N: e.g. auto N=8 BG 0.405 vs luck 0.125; all N=8 0.396 vs 0.125).
+- **Recommendation: none of the three makes last-at-half reach about half to two thirds of luck.** The strongest single change is T (last-third double) alone (0.345/0.395), and the best overall is all three together (0.372/0.434), still short; so there is no smallest change that reaches the goal. If a smaller rule footprint is preferred despite missing the goal, T alone is the best single; if adopting all three, the target is still not met, especially for 5–8 players. (Adding stronger/larger comeback help would need a new rule not in this list.)
+
+### C. Values recommended for config/cards.php (name and number)
+
+Decided rules:
+- `energy.start = 2`, `energy.step = 1`, `energy.max = 5`
+- `default_target = 10` (cards on); cards-off target 5
+- `disguise_once_per_round = true` (first in seat order; others return to hand)
+- `disguise.min_players = 4`
+- `gag_words_limit_on = 5`, `gag_words_limit_off = 3`
+- `shield_mirror.automatic = true` (from hand; Mirror before Shield; energy paid then; used up)
+- `swap.preview = true`
+- cards rulesets: `all` and `auto` only (`one` off)
+- `last_place.draw = 2`, `last_place.keep = 1`
+- comeback additions: `last_energy_bonus = false`, `last_third_bonus = false` (none reaches the last-half goal as shown above; keep only planned draw2)
+
+Final card costs / weights (common weight 3, rare weight 1; from the threshold check above):
+- `peek`: cost 2, weight 1
+- `second`: cost 2, weight 3
+- `shield`: cost 1, weight 1
+- `gag`: cost 2, weight 1
+- `pickpocket`: cost 2, weight 1
+- `swap`: cost 2, weight 1
+- `mirror`: cost 2, weight 1
+- `frame`: cost 2, weight 1
+- Double or Nothing and Disguise: left out of this recommendation (other worker). For reference, this simulation used `double` cost 3 weight 3 and `disguise` cost 3 weight 1; Double is the only remaining card over 2× average use (2.1× with triggers), so the other worker's cost change should land on that.
+
+### Skill range, stronger T, and capped E (decided rules follow-up)
+
+All runs here use decided rules, sensible cards-on, modes `auto`/`all`, N=3..8, 2000 games/combo, 3 workers, both **final costs** (`F`) and **starting costs** (`S`). Skill sets: `full` = 0.1..0.9 (as before), `narrow` = 0.3..0.7, `mid` = 0.4..0.6, `equal` = all players at 0.5 for both skills (best guesser not applicable there). `D` = planned last-place draw 2 keep 1 (on below except ET1 includes E; all runs here have D=1). `E` = last player +1 energy each round, now **capped at 5** as the rule says (the earlier grid had let E reach 6). `T1` = original T: last player right guess counts 2 (+1 extra) once leader has two thirds of target (7 of 10). `T_half1` = T active once leader has half target (5 of 10), +1 extra. `T_half2` = T from half target onward, +2 extra (right guess counts 3).
+
+| Cost | Skills | Scenario | auto LH/luck (per-N) | all LH/luck (per-N) | auto BG | all BG |
+|---|---|---|---:|---:|---:|---:|
+| F | narrow | D1E0T0 (base) | 0.409 (0.291..0.467) | 0.411 (0.307..0.491) | 0.368 | 0.366 |
+| F | narrow | D1E0T1 (T1) | **0.555 (0.377..0.643)** | **0.609 (0.413..0.754)** | 0.369 | 0.365 |
+| F | narrow | D1E1T1 (E capped5 + T1) | 0.547 (0.370..0.636) | 0.619 (0.416..0.756) | 0.365 | 0.363 |
+| S | narrow | D1E0T0 (base) | 0.356 (0.336..0.391) | 0.363 (0.331..0.398) | 0.331 | 0.339 |
+| S | narrow | D1E0T1 (T1) | **0.568 (0.489..0.677)** | **0.569 (0.479..0.640)** | 0.335 | 0.338 |
+| S | narrow | D1E1T1 (E capped5 + T1) | 0.556 (0.441..0.662) | 0.594 (0.494..0.677) | 0.329 | 0.327 |
+| F | mid | D1E0T0 (base) | 0.439 (0.301..0.515) | 0.427 (0.345..0.526) | 0.294 | 0.283 |
+| F | mid | D1E0T1 (T1) | **0.603 (0.399..0.728)** | **0.654 (0.441..0.861)** | 0.297 | 0.287 |
+| F | mid | D1E1T1 (E capped5 + T1) | 0.602 (0.436..0.694) | 0.657 (0.489..0.832) | 0.297 | 0.286 |
+| S | mid | D1E0T0 (base) | 0.383 (0.318..0.453) | 0.369 (0.335..0.417) | 0.265 | 0.274 |
+| S | mid | D1E0T1 (T1) | **0.611 (0.490..0.735)** | **0.598 (0.487..0.705)** | 0.276 | 0.281 |
+| S | mid | D1E1T1 (E capped5 + T1) | 0.617 (0.520..0.706) | 0.635 (0.516..0.712) | 0.269 | 0.280 |
+| F | equal | D1E0T0 (base) | 0.453 (0.361..0.526) | 0.439 (0.333..0.491) | n/a | n/a |
+| F | equal | D1E0T1 (T1) | 0.592 (0.453..0.686) | 0.601 (0.436..0.710) | n/a | n/a |
+| F | equal | D1E1T1 (E capped5 + T1) | 0.586 (0.441..0.679) | 0.607 (0.417..0.711) | n/a | n/a |
+| S | equal | D1E0T0 (base) | 0.384 (0.356..0.402) | 0.360 (0.290..0.421) | n/a | n/a |
+| S | equal | D1E0T1 (T1) | 0.595 (0.477..0.701) | 0.597 (0.488..0.709) | n/a | n/a |
+| S | equal | D1E1T1 (E capped5 + T1) | 0.602 (0.497..0.710) | 0.580 (0.431..0.700) | n/a | n/a |
+
+Full-range reference (same runs): base F 0.236 auto / 0.275 all, S 0.251 / 0.255; T1 F 0.345 / 0.395, S 0.400 / 0.425; ET1 (E capped 5) F 0.335 / 0.391, S 0.401 / 0.440. (Earlier Part A grid with E able to reach 6 had F ET1 0.372 / 0.434; capped E is lower and, if anything, slightly lowers the result, so the earlier “none reaches the goal” conclusion is unchanged.)
+
+**Stronger T versions** (D=1, E=0):
+
+| Cost | Skills | Scenario | Mode | LH/luck (per-N) | BG |
+|---|---|---|---:|---:|---:|
+| F | full | T_half1 (half target, +1) | auto | 0.499 (0.371..0.697) | 0.527 |
+| F | full | T_half1 | all | 0.554 (0.426..0.633) | 0.508 |
+| F | full | T_half2 (half target, +2) | auto | 0.756 (0.612..0.946) | 0.485 |
+| F | full | T_half2 | all | 0.814 (0.627..0.951) | 0.462 |
+| S | full | T_half1 | auto | 0.587 (0.424..0.811) | 0.465 |
+| S | full | T_half1 | all | 0.624 (0.526..0.722) | 0.444 |
+| S | full | T_half2 | auto | 0.813 (0.624..1.075) | 0.426 |
+| S | full | T_half2 | all | 0.886 (0.728..1.030) | 0.412 |
+| F | narrow | T_half1 (half target, +1) | auto | 0.734 (0.663..0.796) | 0.366 |
+| F | narrow | T_half1 | all | 0.792 (0.621..0.921) | 0.359 |
+| F | narrow | T_half2 (half target, +2) | auto | 0.997 (0.921..1.035) | 0.350 |
+| F | narrow | T_half2 | all | 1.021 (0.825..1.138) | 0.341 |
+| S | narrow | T_half1 | auto | 0.769 (0.672..0.953) | 0.322 |
+| S | narrow | T_half1 | all | 0.767 (0.632..0.856) | 0.329 |
+| S | narrow | T_half2 | auto | 1.001 (0.844..1.174) | 0.315 |
+| S | narrow | T_half2 | all | 1.038 (0.874..1.204) | 0.320 |
+
+**E alone with energy capped at 5** (D=1, no T): full range F 0.226 auto / 0.271 all (BG 0.543/0.531), S 0.254 / 0.275 (BG 0.482/0.472); narrow range F 0.403 / 0.413 (BG 0.365/0.367), S 0.348 / 0.381 (BG 0.329/0.327). E alone adds essentially nothing (and ET1 adds nothing over T1); every E run here is capped at 5.
+
+**Answer — smallest change reaching half to two thirds of luck at the 0.3–0.7 range:** **T1 alone with the planned draw2 (D1E0T1)**, i.e. keep the original last-third double (right guess counts 2 once the leader has two thirds of the target, 7 of 10), with **no extra last-place energy**. At narrow range it lands in the band for **both cost sets and both modes**: final 0.555 auto / 0.609 all, starting 0.568 auto / 0.569 all; the added `mid` 0.4–0.6 range gives the same answer (final 0.603 / 0.654, starting 0.611 / 0.598; base is only 0.439 / 0.427 final and 0.383 / 0.369 starting, ET1 0.602 / 0.657 final and 0.617 / 0.635 starting), with the all-mode final 0.654 close to the 2/3 upper edge. Both stronger T versions overshoot at 0.3–0.7 (T_half1 0.734–0.792 final / 0.767–0.769 starting; T_half2 ~1.0× luck), so they are too much. The skill range is clearly part of the earlier failure: at equal skills even the base is 0.44–0.45 final (0.36–0.38 starting) and T1 reaches 0.59–0.60; at 0.3–0.7 base is 0.41 final / 0.36 starting and T1 reaches the band; at 0.4–0.6 base is 0.43–0.44 final / 0.37–0.38 starting and T1 reaches the band; at full 0.1–0.9 T1 still only reaches 0.35–0.40 final (0.40–0.43 starting). Best guesser with narrow T1 stays above luck in every N (auto/all avg 0.369/0.365 final vs luck 0.203; 0.335/0.338 starting vs 0.203; per-N all above 1/N), and at mid T1 it is 0.297/0.287 final and 0.276/0.281 starting vs 0.203. Caveat: per-N spread at narrow T1 is still wide (auto 0.377–0.643 final, all 0.413–0.754 final), and mid T1 ranges 0.399–0.728 auto / 0.441–0.861 all final, so individual table sizes can sit just outside the band even when the average is inside; no best-guesser number exists for equal players.
+
+---
+
+Older pre-DECIDED report follows (see §7 for its legacy flags):
+
+Pre-DECIDED run settings: modes `one` and `auto`, 2000 games per combination, 3–8 players, conditions `none` (cards off), `sensible` (cards on, sensible strategy), `random` (cards on, random strategy), seed 12345, worker threads (old run used 4). `node --test tools/cards-sim/` runs the pure-rule tests. Two consecutive default runs produce byte-identical output.
 
 All tables below are from the **balanced (final) costs/rarities** unless labelled "before". Only numbers shown in the tables are claimed.
 
@@ -319,7 +512,7 @@ Seed spread is small (best-guesser ranges ≤0.04 everywhere; largest is `auto` 
 
 ## 6. Rule option comparison (follow-up, given costs/rarities)
 
-This section compares the five rule options requested after the balance report, using the **original given costs/rarities** (`--setup=given`: peek 1, second 1, shield 1, double 2, gag 2, pickpocket 2, swap 3, mirror 3, disguise 4, frame 4; rare = gag, pickpocket, swap, mirror, frame). Same skills, formulas, 2000 games per combination, seed 12345, 4 workers; sensible cards-on unless noted; averages are unweighted over N=3..8. The earlier §1–5 tables remain the balanced-costs report and are still reproduced by the default command.
+This section compares the five rule options requested after the balance report, using the **original given costs/rarities** (`--setup=given`: peek 1, second 1, shield 1, double 2, gag 2, pickpocket 2, swap 3, mirror 3, disguise 4, frame 4; rare = gag, pickpocket, swap, mirror, frame) and the pre-DECIDED rules (`--preset=legacy --modes=one,auto`). Same skills, formulas, 2000 games per combination, seed 12345; sensible cards-on unless noted; averages are unweighted over N=3..8. The earlier §1–5 tables remain the pre-DECIDED balanced-costs report and are reproduced by the legacy commands in §7.
 
 Rule-switch model details:
 - Option 1 energy: `energyStart=2` gives 2,3,4,5,5.
@@ -419,19 +612,29 @@ N≥4 is unchanged (aggregate all-N shift only reflects N=3).
 
 ```sh
 node --test tools/cards-sim/
-node tools/cards-sim/cards-sim.mjs                      # §1-5 balanced costs, given rules, 2000 games/combo, seed 12345
+# Decided rules + final costs (default: modes auto,all; target 10; energy 2; passive; etc.):
+node tools/cards-sim/cards-sim.mjs                      # 2000 games/combo, seed 12345, 3 workers
 node tools/cards-sim/cards-sim.mjs --seed=23456
 node tools/cards-sim/cards-sim.mjs --seed=34567
+node tools/cards-sim/cards-sim.mjs --setup=given         # decided rules with starting costs
+# Part A comeback grid (all 8 D/E/T combinations, sensible only):
+# e.g. D0 E0 T0:
+node tools/cards-sim/cards-sim.mjs --games=2000 --conditions=sensible --modes=auto,all --last-place-draw2=false --last-energy-bonus=false --last-third-bonus=false
+# e.g. D1 E1 T1:
+node tools/cards-sim/cards-sim.mjs --games=2000 --conditions=sensible --modes=auto,all --last-place-draw2=true --last-energy-bonus=true --last-third-bonus=true
 
-# §6 rule option comparison (given original costs/rarities):
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --energy-start=2
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --target-cards=10
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --max-card-cost=3
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --passive-defense=true
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --disguise-min=4
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --energy-start=2 --target-cards=10 --max-card-cost=3 --passive-defense=true --disguise-min=4
-node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given --energy-start=2 --target-cards=10 --passive-defense=true --disguise-min=4 --disguise-once=true --cards-in-one=false
+# Pre-DECIDED §1-5 (one + auto, old rules, pre-decided balanced costs):
+node tools/cards-sim/cards-sim.mjs --preset=legacy --setup=predecided --modes=one,auto
+
+# Pre-DECIDED §6 rule option comparison (given original costs/rarities):
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --energy-start=2
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --target-cards=10
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --max-card-cost=3
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --passive-defense=true
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --disguise-min=4
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --energy-start=2 --target-cards=10 --max-card-cost=3 --passive-defense=true --disguise-min=4
+node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --energy-start=2 --target-cards=10 --passive-defense=true --disguise-min=4 --disguise-once=true --cards-in-one=false
 ```
 
-Two consecutive default runs were diffed byte-for-byte identical. Optional `--override-file=path` (JSON `{ "cards": { ... }, "rules": { ... } }`) was used for tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers`, `--setup=given|balanced`, and the rule flags above are available. `DEFAULT_CARDS` remains the balanced set from §4; `GIVEN_CARDS` in `rules.mjs` is the original starting cost/rarity table used for §6.
+Two consecutive default runs were diffed byte-for-byte identical. `--setup` accepts `given` (starting costs), `balanced` (final decided costs, default), or `predecided` (the §1-5 pre-DECIDED balanced set). `--preset=legacy` restores the pre-DECIDED rules. Optional `--override-file=path` (JSON `{ "cards": { ... }, "rules": { ... } }`) was used for tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers`, and the rule flags above are available (workers are capped at 3). Skill/comeback follow-up flags: `--skill-min=0.3 --skill-max=0.7`, `--equal-skills=true`, `--last-energy-cap=true`, `--last-threshold=half|twothirds`, `--last-third-extra=1|2` (e.g. narrow T1: `--games=2000 --conditions=sensible --modes=auto,all --skill-min=0.3 --skill-max=0.7 --last-third-bonus=true`).

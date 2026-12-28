@@ -22,9 +22,10 @@ import {
   winnersOf,
 } from './rules.mjs';
 
-test('energy is round number capped at 5', () => {
-  assert.equal(energyOf(1), 1);
-  assert.equal(energyOf(3), 3);
+test('energy follows decided default 2,3,4,5,5 and caps at 5', () => {
+  assert.equal(energyOf(1), 2);
+  assert.equal(energyOf(3), 4);
+  assert.equal(energyOf(4), 5);
   assert.equal(energyOf(5), 5);
   assert.equal(energyOf(9), 5);
 });
@@ -35,6 +36,62 @@ test('energy switch: starts at 2 gives 2,3,4,5,5', () => {
     [1, 2, 3, 4, 5, 6].map((r) => energyOf(r, rules)),
     [2, 3, 4, 5, 5, 5],
   );
+});
+
+test('all ruleset: asker and answerers have different pickable counts', () => {
+  const n = 4;
+  const roster = rosterFor(n);
+  const ctx = {
+    n,
+    roster,
+    answerers: [1, 2, 3], // player 0 is the asker
+    disguised: new Set(),
+    gagged: new Set(),
+    peekByVoter: new Map(),
+  };
+  const askerDist = distributionFor(ctx, 0); // M = 4 (AI + 3 humans)
+  const answererDist = distributionFor(ctx, 1); // M = 3 (AI + 2 other humans)
+  assert.ok(Math.abs(askerDist.get(AI) - spotProbability(roster[0].g, 4)) < 1e-12);
+  assert.ok(
+    Math.abs(answererDist.get(AI) - spotProbability(roster[1].g, 3)) < 1e-12,
+  );
+  assert.equal(answererDist.has(1), false); // own answer excluded
+});
+
+test('last-third right guess adds an extra point', () => {
+  const n = 3;
+  const effects = emptyEffects(n);
+  const votes = [AI, 2, -2];
+  const res = scoreRound({
+    n,
+    players: [0, 1, 2],
+    votes,
+    effects,
+    lastThirdVoters: new Set([0]),
+  });
+  assert.deepEqual(res.points, [2, 0, 1]);
+  const res2 = scoreRound({
+    n,
+    players: [0, 1, 2],
+    votes,
+    effects,
+    lastThirdVoters: new Set([0]),
+    lastThirdBonusExtra: 2,
+  });
+  assert.deepEqual(res2.points, [3, 0, 1]);
+});
+
+test('skill ranges: narrow 0.3-0.7 and equal players', () => {
+  const narrow = rosterFor(5, { skillMin: 0.3, skillMax: 0.7 });
+  for (const p of narrow) {
+    assert.ok(p.g >= 0.3 - 1e-12 && p.g <= 0.7 + 1e-12);
+    assert.ok(p.w >= 0.3 - 1e-12 && p.w <= 0.7 + 1e-12);
+  }
+  const equal = rosterFor(5, { equalSkills: true, skillMin: 0.1, skillMax: 0.9 });
+  for (const p of equal) {
+    assert.equal(p.g, 0.5);
+    assert.equal(p.w, 0.5);
+  }
 });
 
 test('rule switches: passive Shield/Mirror cannot be played; Disguise min players', () => {
@@ -380,29 +437,27 @@ test('legalPlays respects asker restrictions, lastHit and one-per-target', () =>
 });
 
 test('draw pool honours common 3 : rare 1 weights', () => {
-  const pool = makeDrawPool(DEFAULT_CARDS);
+  const pool = makeDrawPool(GIVEN_CARDS);
   const counts = {};
   for (const c of pool) counts[c] = (counts[c] || 0) + 1;
   for (const c of ALL_CARDS) {
     assert.equal(
       counts[c],
+      GIVEN_CARDS[c].rare ? NUMBERS.RARE_WEIGHT : NUMBERS.COMMON_WEIGHT,
+    );
+  }
+  assert.equal(counts.peek, 3); // peek is common in the given set
+  assert.equal(counts.gag, 1); // gag is rare
+  assert.equal(counts.disguise, 3); // disguise is common in the given set
+  const decPool = makeDrawPool(DEFAULT_CARDS);
+  const decCounts = {};
+  for (const c of decPool) decCounts[c] = (decCounts[c] || 0) + 1;
+  for (const c of ALL_CARDS) {
+    assert.equal(
+      decCounts[c],
       DEFAULT_CARDS[c].rare ? NUMBERS.RARE_WEIGHT : NUMBERS.COMMON_WEIGHT,
     );
   }
-  assert.equal(counts.peek, 3); // peek is common
-  assert.equal(counts.gag, 1); // gag is rare
-  assert.equal(counts.disguise, 1); // disguise is rare in the balanced set
-  assert.equal(
-    pool.length,
-    ALL_CARDS.reduce(
-      (sum, c) =>
-        sum +
-        (DEFAULT_CARDS[c].rare
-          ? NUMBERS.RARE_WEIGHT
-          : NUMBERS.COMMON_WEIGHT),
-      0,
-    ),
-  );
 });
 
 test('drawFirstVotes keeps votes out of own answer and records u', () => {

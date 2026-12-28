@@ -100,19 +100,46 @@ export const GIVEN_CARDS = {
   frame: { cost: 4, rare: true },
 };
 
-// Rule switches (all values overridable from JSON/CLI; defaults are given rules).
+// Rule switches (all values overridable from JSON/CLI). Defaults = DECIDED.md.
 export const DEFAULT_RULE_OPTIONS = {
-  energyStart: NUMBERS.ENERGY_START,
-  energyStep: NUMBERS.ENERGY_STEP,
+  energyStart: 2,
+  energyStep: 1,
   energyMax: NUMBERS.MAX_ENERGY,
-  targetCards: NUMBERS.TARGET, // points to win with cards on
-  targetNoCards: NUMBERS.TARGET,
+  targetCards: 10, // points to win with cards on
+  targetNoCards: 5, // points to win with cards off
   maxCardCost: null, // e.g. 3 for "no card costs more than 3"
-  passiveDefense: false, // Shield/Mirror stay in hand and trigger automatically
-  disguiseMinPlayers: 3, // Disguise allowed from this table size
-  disguiseOncePerRound: false, // only first Disguise in seat order acts per round
-  cardsInOne: true, // cards allowed in ruleset 'one'
+  passiveDefense: true, // Shield/Mirror stay in hand and trigger automatically
+  disguiseMinPlayers: 4, // Disguise allowed from this table size
+  disguiseOncePerRound: true, // only first Disguise in seat order acts per round
+  cardsInOne: false, // cards are off in ruleset 'one'
   excludeCards: [],
+  gagWordsLimitOn: 5, // Gag words with word limit on (metadata; looks-human model fixed)
+  gagWordsLimitOff: 3, // Gag words with word limit off
+  swapPreview: true, // Swap preview yes/no (metadata; votes see no names in this model)
+  // Comeback switches (part A; default off except the planned last-place draw):
+  lastPlaceDraw2: true, // last place (alone/shared, not all level) draws 2 keeps 1
+  lastEnergyBonus: false, // last place gets +1 energy each round
+  lastEnergyBonusCap: true, // +1 energy stops at energyMax ("at most 5")
+  lastThirdBonus: false, // last place right guess counts extra once leader threshold reached
+  lastThirdThresholdNum: 2, // active when leader * den >= target * num
+  lastThirdThresholdDen: 3,
+  lastThirdBonusExtra: 1, // extra points for a last-place right guess (0=1pt, 1=2pts, 2=3pts)
+  skillMin: NUMBERS.SKILL_MIN,
+  skillMax: NUMBERS.SKILL_MAX,
+  equalSkills: false, // all players set to the midpoint of skillMin/skillMax
+};
+
+// Pre-DECIDED rules, kept for reproducing the older RESULTS sections.
+export const LEGACY_RULE_OPTIONS = {
+  ...DEFAULT_RULE_OPTIONS,
+  energyStart: 1,
+  targetCards: 5,
+  targetNoCards: 5,
+  passiveDefense: false,
+  disguiseMinPlayers: 3,
+  disguiseOncePerRound: false,
+  cardsInOne: true,
+  swapPreview: false,
 };
 
 export const ALL_CARDS = [
@@ -128,12 +155,12 @@ export const ALL_CARDS = [
   'frame',
 ];
 
-// Balanced costs and rarities (see tools/cards-sim/RESULTS.md for the tuning steps).
+// Balanced costs and rarities for the decided rules (see RESULTS.md §0 "Decided rules").
 // Common draw weight 3, rare 1. Starting values (before tuning) were:
 //   peek 1, second 1, shield 1, double 2, gag 2, pickpocket 2, swap 3, mirror 3,
 //   disguise 4, frame 4; rare: gag, pickpocket, swap, mirror, frame.
 export const DEFAULT_CARDS = {
-  peek: { cost: 2, rare: false },
+  peek: { cost: 2, rare: true },
   second: { cost: 2, rare: false },
   shield: { cost: 1, rare: true },
   double: { cost: 3, rare: false },
@@ -143,6 +170,12 @@ export const DEFAULT_CARDS = {
   mirror: { cost: 2, rare: true },
   disguise: { cost: 3, rare: true },
   frame: { cost: 2, rare: true },
+};
+
+// The pre-DECIDED balanced set from the first report (§1-5).
+export const PRE_DECIDED_CARDS = {
+  ...DEFAULT_CARDS,
+  peek: { cost: 2, rare: false },
 };
 
 // Fixed order in which cards act (mockup ORDER).
@@ -204,20 +237,27 @@ export function shuffle(arr, rng) {
 }
 
 // ---------- fixed skill rosters ----------
-export function rosterFor(n) {
+export function rosterFor(n, rules = {}) {
+  const min = rules.skillMin ?? NUMBERS.SKILL_MIN;
+  const max = rules.skillMax ?? NUMBERS.SKILL_MAX;
+  const equal = !!rules.equalSkills;
+  const mid = (min + max) / 2;
   const gs = [];
   for (let i = 0; i < n; i++) {
-    gs.push(
-      NUMBERS.SKILL_MIN +
-        ((NUMBERS.SKILL_MAX - NUMBERS.SKILL_MIN) * i) / (n - 1),
-    );
+    gs.push(equal ? mid : min + ((max - min) * i) / (n - 1));
   }
-  const rng = makeRng(hashSeed(0x51ee7, n));
+  const fullRange =
+    Math.abs(min - NUMBERS.SKILL_MIN) < 1e-9 &&
+    Math.abs(max - NUMBERS.SKILL_MAX) < 1e-9;
+  const seed = equal
+    ? hashSeed(0x51ee7, n, 1)
+    : fullRange
+      ? hashSeed(0x51ee7, n)
+      : hashSeed(0x51ee7, n, Math.round(min * 1000), Math.round(max * 1000));
+  const rng = makeRng(seed);
   const perm = shuffle([...Array(n).keys()], rng);
-  const ws = perm.map(
-    (idx) =>
-      NUMBERS.SKILL_MIN +
-      ((NUMBERS.SKILL_MAX - NUMBERS.SKILL_MIN) * idx) / (n - 1),
+  const ws = perm.map((idx) =>
+    equal ? mid : min + ((max - min) * idx) / (n - 1),
   );
   return gs.map((g, i) => ({ id: i, g, w: ws[i] }));
 }
@@ -608,7 +648,14 @@ export function applySecondGuesses(votes, seconds, voters, slots, n) {
 
 // ---------- scoring (real Scoring.php + mockup card rules) ----------
 // effects may be the resolveRound output; votes is array length n (-2 = no vote).
-export function scoreRound({ n, players, votes, effects }) {
+export function scoreRound({
+  n,
+  players,
+  votes,
+  effects,
+  lastThirdVoters = null,
+  lastThirdBonusExtra = 1,
+}) {
   const points = new Array(n).fill(0);
   const moved = { double: 0, frame: 0, swap: 0, disguise: 0 };
   let found = 0;
@@ -626,6 +673,9 @@ export function scoreRound({ n, players, votes, effects }) {
       if (dbl) {
         points[v] += 1;
         moved.double += 1;
+      }
+      if (lastThirdVoters && lastThirdVoters.has(v)) {
+        points[v] += lastThirdBonusExtra; // last-place right guess bonus (default +1 => 2 pts)
       }
       continue;
     }
