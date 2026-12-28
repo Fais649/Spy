@@ -81,7 +81,7 @@ test('S4 Peek and the look of Swap on a player in Disguise answer exactly as on 
         rv_write($id, 'cat');
         $r = rv_play($id, 'ann', $card, 'bob', $look);
         $s = rv_state($id, 'ann');
-        unset($s['round_id'], $s['question'], $s['answer_seconds_left'], $s['cards']['hand'][0]['id'], $s['game']);
+        unset($s['round_id'], $s['question'], $s['answer_seconds_left'], $s['reveal_seconds_left'], $s['cards']['hand'][0]['id'], $s['game']);
 
         return [$r->status(), $r->json(), $s];
     };
