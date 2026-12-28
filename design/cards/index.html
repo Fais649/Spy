@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" class="table">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spy · the cards</title>
+<link rel="stylesheet" href="look.css"><link rel="stylesheet" href="cards.css">
+</head>
+<body class="scores-off">
+<div class="top">
+  <button class="circ s" id="open" type="button" aria-label="All ten cards" title="All ten cards"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 4h11v16H8zM4.500 6v12"/></svg></button>
+  <span id="round"></span>
+  <button class="circ s flip" type="button" aria-label="Light or dark" title="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</div>
+<main id="stage" aria-label="The table"></main>
+<div class="panel" id="panel"></div>
+<section class="all" id="all" aria-label="All ten cards" inert>
+  <header><button class="circ s" id="close" type="button" aria-label="Back to the table" title="Back to the table"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg></button><div class="who" role="group" aria-label="Whose colours"></div>
+  <button class="circ s flip" type="button" aria-label="Light or dark" title="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button></header>
+  <div class="grid"></div>
+</section>
+<script src="dots.js"></script><script src="orb.js"></script><script src="card.js"></script><script src="table.js"></script><script src="hand.js"></script><script src="reveal.js"></script><script src="demo.js"></script>
+</body>
+</html>

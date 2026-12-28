@@ -63,6 +63,11 @@
     const PICTURES = {
         // The eye of the stage itself.
         stage: (x, y, t, p) => eye(x, y, { px: p.px ?? glance(t) * 0.24, py: p.py ?? 0, open: (p.open ?? 1) * blinkOf(t) }),
+        // The machine: the AI's orb (Orb.svelte, `ai`).
+        noise(x, y, t) {
+            const s = Math.sin(x * 5.1 + t * 1.3) + Math.sin(y * 4.3 - t * 1.1) + Math.sin((x + y) * 3.7 + t * 0.7);
+            return s > 0.9 ? 1 : s > 0.3 ? 0.45 : 0;
+        },
         // An eye behind a mask: a face in small dots, the mask over it in large ones, somebody looking out.
         disguise(x, y, t) {
             const ax = Math.abs(x);
@@ -163,10 +168,12 @@
             if (r > 0.66 && q < C * 1.7) return 0;
             const ring = line(r - 0.86 - pull, 1.6) * (0.78 + 0.22 * Math.cos(a * 2 - t * 1.2));
             if (ring > 0.02) return ring;
-            const head = Math.hypot(x / 0.88, y + 0.2) - 0.31, body = Math.max(Math.hypot(x / 0.56, (y - 0.74) / 0.46) - 1, r - 0.7);
-            if (head < C * 0.4) return Math.hypot(Math.abs(x) - C * 1.5, (y + 0.17) * 0.8) < C * 0.62 ? 0 : 1;
-            if (body < 0 && head > C * 1.3) return 0.66 - 0.4 * clamp((y - 0.3) / 0.4);
-            return 0;
+            // The face: calm, it has no idea.
+            const d = r - 0.5, look = 0.05 * glance(t);
+            if (d > C * 0.6) return 0;
+            if (d > -C * 1.1) return 1;
+            if (Math.hypot(Math.abs(x - look) - C * 2.4, (y + 0.11) * 0.75) < C * 0.85) return 1;
+            return Math.abs(y - C * 2.6) < C * 0.5 && Math.abs(x - look) < C * 2.3 ? 0.9 : 0.1;
         },
         // The eye twice as big: the card is too small for it.
         double(x, y, t) {
@@ -227,7 +234,7 @@
 
     /** The dots of one card side. It draws only while something moves; `alive` lets the picture move. */
     class Dots {
-        constructor(canvas, { cols = 25, ratio = 1.4, mid = 0.345, picture = 'back', round = false, fade = 1.0 } = {}) {
+        constructor(canvas, { cols = 25, ratio = 1.4, mid = 0.32, picture = 'back', round = false, fade = 0.93 } = {}) {
             Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), cols, ratio, mid, picture, round, fade });
             this.t = Math.random() * 9 + 3; this.p = {}; this.rip = []; this.alive = false; this.power = 1; this.powerT = 1; this.wave = 9; this.dirty = true;
             const h = (cols - 1) / 2, rows = round ? cols : Math.round(cols * ratio), top = round ? h : Math.round(rows * mid);
@@ -283,11 +290,12 @@
             this.rip = this.rip.filter((r) => r.age < 1.3);
             C = this.cell;
             const f = PICTURES[this.picture], ease = still || this.first !== false ? 1 : 1 - Math.exp(-dt / 0.07);
+            const full = this.round || this.picture !== 'peek'; // only the door of Peek runs down into the text
             this.first = false;
             let moving = Math.abs(this.powerT - this.power) > 0.01 || this.wave < 2.6 || this.rip.length > 0 || this.lidTo != null;
             for (let k = 0; k < this.cur.length; k++) {
                 const x = this.xs[k], y = this.ys[k];
-                let v = this.fade && y > this.fade + 0.12 && this.picture !== 'back' ? 0 : f(x, y, this.t, this.p) * this.power;
+                let v = this.fade && y > this.fade && this.picture !== 'back' ? 0 : f(x, y, this.t, this.p) * (full || y < 0.62 ? 1 : mix(1, 0.3, (y - 0.62) / 0.3)) * this.power;
                 if (this.wave < 2.6) {
                     const d = Math.hypot(x, y) - this.wave;
                     v = d > 0 ? 0 : Math.min(1, v + 0.8 * Math.exp(-(d * d) / 0.03));

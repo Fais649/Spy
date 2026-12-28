@@ -16,7 +16,7 @@
             el.innerHTML = '<span class="turn"><span class="side front"><span class="rim"></span><span class="flood"></span><canvas></canvas>'
                 + `<span class="words"><span class="cost">${'<i></i>'.repeat(info.cost)}</span><b class="nm"></b><span class="tx"></span></span></span>`
                 + '<span class="side back"><span class="flood"></span><canvas></canvas></span></span>';
-            el.querySelector('.nm').textContent = info.name; el.querySelector('.tx').textContent = info.text;
+            el.querySelector('.nm').textContent = info.name; el.querySelector('.nm').classList.toggle('long', info.name.length > 11); el.querySelector('.tx').classList.toggle('long', info.text.length > 54); el.querySelector('.tx').textContent = info.text;
             this.turnEl = el.firstChild; [this.f, this.b] = el.querySelectorAll('canvas');
             this.label();
             this.front = new Dots(this.f, { picture: key }); this.back = new Dots(this.b, { picture: 'back' });
@@ -42,6 +42,8 @@
             if (this.k !== k) s.setProperty('--k', (this.k = k));
             return this;
         }
+        /** In the hand or in the show. On the table it rests, and costs nothing. */
+        hot(on) { clearTimeout(this.ht); if (on) this.el.classList.add('hot'); else this.ht = setTimeout(() => this.el.classList.remove('hot'), 600); return this; }
         z(n) { this.el.style.zIndex = n; return this; }
         /** Turns the card over. Up: the eye on the back opens first, then the picture grows out of the middle. */
         turn(up, ms = 460) {

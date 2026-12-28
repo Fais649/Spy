@@ -19,7 +19,6 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 16px; display: grid; gap: 3
 .paper .side { background: var(--ground); color: var(--ink); border: calc(1px / var(--k)) solid var(--ink); }
 .paper .side canvas { left: 50%; top: 2.2em; width: 17em; height: 17em; translate: -50% 0; }
 .paper .side.back canvas { top: 50%; translate: -50% -50%; }
-.paper .rim::after { background: var(--ground); }
 .paper .side::after { content: ''; position: absolute; left: 50%; top: 1.4em; width: 18.6em; height: 18.6em; translate: -50% 0; border: calc(1px / var(--k)) solid var(--ink); border-radius: 50%; }
 .paper .side.back::after { top: 50%; translate: -50% -50%; }
 .paper .words { top: 21em; text-align: center; left: 1.4em; right: 1.4em; } .paper .cost { justify-content: center; }
