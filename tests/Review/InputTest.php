@@ -50,17 +50,17 @@ test('I2 an answer that is not valid UTF-8 does not break the round for everybod
     expect(rv_as('ann', 'POST', "/rounds/$id/reveal")->status())->toBe(200);
 });
 
-test('I3 every number of the rules is in the config: the points of Double, and how many drawn cards the last place keeps', function () {
-    config(['cards.last_place_draw' => 3, 'cards.last_place_keep' => 2]);
+test('I3 the points of Double come from the config', function () {
+    config(['cards.double' => ['right' => 5, 'wrong' => 3]]);
     rv_game();
-    $id = rv_round([]);
-    $cards = [];
-    foreach (['peek', 'gag', 'swap'] as $c) {
-        $cards[] = rv_card(Round::find($id), 'bob', $c, 'offered');
-    }
-    rv_as('bob', 'POST', "/rounds/$id/cards/choose", ['card' => $cards[0]->id])->assertOk();
-    rv_as('ann', 'POST', "/rounds/$id/reveal")->assertOk();
-    expect(HandCard::where(['player_id' => 'bob', 'state' => 'hand'])->count())->toBe(2);
+    $id = rv_round(['ann' => ['double'], 'bob' => ['double']]);
+    rv_play($id, 'ann', 'double')->assertOk();
+    rv_play($id, 'bob', 'double')->assertOk();
+    rv_write($id, ...RV_FOUR);
+    rv_ai($id);
+    rv_vote($id, ['ann' => 'AI', 'bob' => 'cat', 'cat' => 'dan', 'dan' => 'AI']);
+    $points = rv_state($id, 'ann')['result']['points'];
+    expect($points['ann'])->toBe(5)->and($points['bob'])->toBe(-3);
 });
 
 test('I4 the message that the round is closed fits into what Reverb takes (10,000 bytes), with 8 players', function (bool $cards, string $text) {

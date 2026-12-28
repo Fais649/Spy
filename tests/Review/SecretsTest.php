@@ -67,22 +67,27 @@ test('S3 the gagged player cannot tell who played the Gag', function () {
     expect(array_keys(array_diff_assoc($after['counts'], $before['counts'])))->not->toBe(['cat']);
 });
 
-test('S4 the look of Swap does not tell who has Disguise (and costs nothing)', function () {
-    rv_game();
-    $id = rv_round(['ann' => ['swap'], 'bob' => ['disguise']]);
-    rv_play($id, 'bob', 'disguise')->assertOk();
-    rv_write($id, 'bob', 'cat');
-    $look = rv_play($id, 'ann', 'swap', 'bob', true)->assertOk();
-    expect($look->json('cards.energy.left'))->toBe(5)->and($look->json('cards.hand.0.look.text'))->not->toBeNull();
-});
+// Decided after the review: a player in Disguise looks exactly like one who has not written yet, also in the reply and the cost.
+test('S4 Peek and the look of Swap on a player in Disguise answer exactly as on a player who is still writing', function (string $card, bool $look) {
+    $try = function (bool $disguised) use ($card, $look) {
+        rv_game();   // a new game each time: the same hands and energy
+        $id = rv_round(['ann' => [$card], 'bob' => ['disguise']]);
+        if ($disguised) {
+            rv_play($id, 'bob', 'disguise')->assertOk();
+            rv_as('bob', 'POST', "/rounds/$id/answers", ['text' => 'my draft'])->assertCreated();
+        } else {
+            rv_play($id, 'bob', 'disguise')->assertOk();   // a card is face down in both cases
+        }
+        rv_write($id, 'cat');
+        $r = rv_play($id, 'ann', $card, 'bob', $look);
+        $s = rv_state($id, 'ann');
+        unset($s['round_id'], $s['question'], $s['answer_seconds_left'], $s['cards']['hand'][0]['id'], $s['game']);
 
-test('S4b Peek does not tell who has Disguise', function () {
-    rv_game();
-    $id = rv_round(['ann' => ['peek'], 'bob' => ['disguise']]);
-    rv_play($id, 'bob', 'disguise')->assertOk();
-    rv_write($id, 'bob');
-    expect(rv_play($id, 'ann', 'peek', 'bob')->assertOk()->json('cards.played.0.peek.text'))->not->toBeNull();
-});
+        return [$r->status(), $r->json(), $s];
+    };
+    $hidden = $try(true);
+    expect($hidden)->toBe($try(false))->and($hidden[0])->toBe(409)->and($hidden[2]['cards']['energy']['left'])->toBe(5);
+})->with([['peek', false], ['swap', true]]);
 
 test('S5 my own Shield that stops my card coming back does not tell me before the reveal that the other had a Mirror', function () {
     rv_game();

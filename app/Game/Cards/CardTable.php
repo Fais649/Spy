@@ -95,6 +95,17 @@ final class CardTable
         });
     }
 
+    /** The round before was given up (opened twice, or its host left): its cards go back, and its draw counts for this one. */
+    public function takeOver(Round $old): void
+    {
+        $table = new self($old);
+        foreach ($table->plays() as $play) {
+            $table->giveBack($play);
+        }
+        DB::table('card_draws')->where('round_id', $old->id)->update(['round_id' => $this->round->id]);
+        HandCard::where('drawn_round_id', $old->id)->update(['drawn_round_id' => $this->round->id]);
+    }
+
     /** The player's choice: which drawn card stays (last place), or which card leaves a full hand. */
     public function choose(string $player, int $cardId): void
     {
@@ -168,7 +179,7 @@ final class CardTable
     public function takeBack(string $player, int $playId): void
     {
         $this->change(function () use ($player, $playId) {
-            $play = CardPlay::where('round_id', $this->round->id)->where('player_id', $player)->whereKey($playId)->first() ?? throw new Refused(Play::NOT_IN_HAND);
+            $play = CardPlay::where('round_id', $this->round->id)->where('player_id', $player)->where('hand_card_id', $playId)->first() ?? throw new Refused(Play::NOT_IN_HAND);
             if (! $this->canTakeBack($play, $this->stage($player))) {
                 throw new Refused('stays_played');
             }
@@ -181,7 +192,11 @@ final class CardTable
     {
         $target = (string) $attack->target_id;
         if ($this->answerWith('mirror', $target, $attack)) {
-            $this->answerWith('shield', $attack->player_id, $attack);
+            // Their own Shield working now would tell them that a Mirror is there. Only Gag shows that anyway (it cuts
+            // their answer), so for the other cards the Shield works when the round closes.
+            if ($attack->card === 'gag') {
+                $this->answerWith('shield', $attack->player_id, $attack);
+            }
 
             return;
         }
@@ -193,6 +208,21 @@ final class CardTable
     {
         if ($gag->card === 'gag' && $this->round->answers()->where('author_id', $gag->player_id)->exists()) {
             $gag->update(['data' => ['late' => true]]);
+        }
+    }
+
+    /** Shields of players whose own card came back from a Mirror (see defend). */
+    private function lateShields(): void
+    {
+        if (! config('cards.defence_automatic')) {
+            return;
+        }
+        $plays = $this->plays();
+        foreach ($plays as $play) {
+            $answers = $plays->where('against_id', $play->id);
+            if ($play->card !== 'gag' && $answers->contains('card', 'mirror') && ! $answers->contains('card', 'shield')) {
+                $this->answerWith('shield', $play->player_id, $play);
+            }
         }
     }
 
@@ -265,11 +295,13 @@ final class CardTable
     /** Runs when the answers close, before their order is made: open choices are made, Disguise takes the AI's words. */
     public function settle(): void
     {
-        foreach (HandCard::where(['room_id' => $this->round->room_id, 'game' => $this->round->game, 'state' => 'offered'])->orderBy('id')->get()->groupBy('player_id') as $player => $offered) {
-            // Nobody chose: of two drawn cards the first one, and only if the hand has room for it.
+        // In a round that was given up the drawn cards belong to the newer one.
+        $open = $this->superseded() ? collect() : HandCard::where(['room_id' => $this->round->room_id, 'game' => $this->round->game, 'state' => 'offered'])->orderBy('id')->get()->groupBy('player_id');
+        foreach ($open as $player => $offered) {
+            // Nobody chose: the first drawn card, and only if the hand has room for it.
             $room = $this->hand((string) $player)->count() < (int) config('cards.hand_limit');
             foreach ($offered->values() as $i => $card) {
-                $card->update(['state' => $i === 0 && $offered->count() > 1 && $room ? 'hand' : 'gone']);
+                $card->update(['state' => $i === 0 && $room ? 'hand' : 'gone']);
             }
         }
         $ai = $this->round->answers()->where('author_id', 'AI')->value('text');
@@ -298,6 +330,7 @@ final class CardTable
      */
     public function close(): array
     {
+        $this->lateShields();
         $answers = $this->round->answers()->get(['id', 'author_id']);
         $guesses = $this->round->guesses()->orderBy('id')->get(['voter_id', 'answer_id']);
         $done = Resolver::resolve([
@@ -310,16 +343,18 @@ final class CardTable
             'random' => $this->roll(...),
         ]);
         $news = [];
+        // The same moves in the same order as in Resolver::pickpockets: a stolen card is the newest of its new hand.
+        $hands = collect($this->players())->mapWithKeys(fn (string $p) => [$p => $this->hand($p)->values()->all()])->all();
         foreach ($done['steals'] as $steal) {
             if ($steal['card'] === null) {
                 continue;
             }
-            $card = $this->hand($steal['victim'])->firstWhere('card', $steal['card']);
-            $thiefHand = $this->hand($steal['thief']);
-            if ($thiefHand->count() >= (int) config('cards.hand_limit')) {
-                $thiefHand->first()->update(['state' => 'gone']);
-            }
+            [$card] = array_splice($hands[$steal['victim']], $steal['index'], 1);
             $card->update(['player_id' => $steal['thief'], 'look' => null]);
+            $hands[$steal['thief']][] = $card;
+            if (count($hands[$steal['thief']]) > (int) config('cards.hand_limit')) {
+                array_shift($hands[$steal['thief']])->update(['state' => 'gone']);
+            }
             $news[] = ['thief' => $steal['thief'], 'victim' => $steal['victim'], 'card' => $steal['card']];
         }
         $ai = $answers->firstWhere('author_id', 'AI')?->id;
@@ -352,7 +387,7 @@ final class CardTable
         $changed = array_column(array_filter($this->playList(), fn (array $p) => $p['changed']), 'id');
         $automatic = array_column(array_filter($this->playList(), fn (array $p) => $p['against'] !== null), 'id');
         // Second guess: the slot of the first vote, also when it was kept or the time ran out.
-        $first = $this->plays()->where('card', 'second')->mapWithKeys(fn (CardPlay $p) => [$p->id => $p->data['from'] ?? $this->tally($p->player_id)['pick']])->all();
+        $first = $this->plays()->where('card', 'second')->mapWithKeys(fn (CardPlay $p) => [$p->hand_card_id => $p->data['from'] ?? $this->tally($p->player_id)['pick']])->all();
         $list = [];
         foreach ($done['plays'] as $i => $p) {
             $nothing = in_array($p['outcome'], ['fizzled', 'empty', 'too_late', 'no_human_answer'], true);
@@ -401,14 +436,16 @@ final class CardTable
                     $offered->count() > 1 => 'keep',
                     default => 'drop',
                 }],
+            // The number of the card, not of the play: gaps between plays would tell that a defence worked.
             'played' => $mine->map(fn (CardPlay $p) => [
-                'id' => $p->id, 'card' => $p->card, 'target' => $p->target_id,
+                'id' => $p->hand_card_id, 'card' => $p->card, 'target' => $p->target_id,
                 'can_take_back' => $this->canTakeBack($p, $stage),
                 'peek' => $p->card === 'peek' ? ['text' => $p->data['text'] ?? null] : null,
                 'automatic' => $p->against_id !== null,
             ])->values()->all(),
-            // Face down: only how many, and a Shield or Mirror that worked by itself is not among them.
-            'counts' => (object) $plays->whereNull('against_id')->countBy('player_id')->all(),
+            // Face down: only how many. Not among them: a Shield or Mirror that worked by itself, and cards on me (a
+            // number that goes up together with a Gag would say who played it).
+            'counts' => (object) $plays->whereNull('against_id')->reject(fn (CardPlay $p) => $p->target_id === $player)->countBy('player_id')->all(),
             'gag' => ($gag = $this->gagOn($player)) === null ? null : [...$gag, 'text' => Words::gag()],
             'disguised' => $mine->contains('card', 'disguise'),
             'boost' => $this->round->boost ?? [],
@@ -514,16 +551,28 @@ final class CardTable
 
     private function mustBeOpen(): void
     {
-        if ($this->round->isLocked() || $this->round->isClosed()) {
+        if ($this->round->isLocked() || $this->round->isClosed() || $this->superseded()) {
             throw new Refused(Play::WRONG_STAGE);
         }
+    }
+
+    /** @return array<int, string> the players who are still in the round ('one': its voters are only the asker) */
+    private function present(): array
+    {
+        return $this->round->ruleset === 'one' ? $this->players() : array_values(array_intersect($this->players(), $this->round->voters));
+    }
+
+    /** A newer round of the same game is open: this one was given up. */
+    private function superseded(): bool
+    {
+        return Round::where('room_id', $this->round->room_id)->where('game', $this->round->game)->where('id', '>', $this->round->id)->exists();
     }
 
     /** 'writing' until the answers close, then 'voting' until this player has voted, then 'closed'. */
     private function stage(string $player): string
     {
         return match (true) {
-            $this->round->isClosed() => 'closed',
+            $this->round->isClosed() || $this->superseded() => 'closed',
             ! $this->round->isLocked() => 'writing',
             in_array($player, $this->round->voters, true) && ! $this->round->timeIsUp() && ! $this->round->guesses()->where('voter_id', $player)->exists() => 'voting',
             default => 'closed',
@@ -552,19 +601,22 @@ final class CardTable
         if ($this->cardsOf($player, 'offered')->exists()) {
             return 'choosing';
         }
+        if (! in_array($player, $this->present(), true)) {
+            return 'left';
+        }
         $plays = $this->plays();
         $code = Play::check([
             'ruleset' => $this->round->ruleset,
             'players' => $this->players(),
             // Who left cannot be hit any more.
-            'present' => $this->round->voters,
+            'present' => $this->present(),
             'asker' => $this->round->asker_id === '' ? null : $this->round->asker_id,
             'stage' => $this->stage($player),
             'hand' => [$card->card],
             'energy' => Energy::forRound((int) $this->round->game_round),
             'plays' => $plays->map(fn (CardPlay $p) => ['player' => $p->player_id, 'card' => $p->card, 'target' => $p->target_id])->all(),
             'last_round_targets' => [$player => $this->targetsBefore($player)],
-            'answered' => $this->round->answers()->pluck('author_id')->all(),
+            'answered' => $this->answeredFor($player),
         ], $player, $card->card, $target);
 
         return $code === Play::OK || ($target === null && $code === Play::TARGET_REQUIRED) ? null : $code;
@@ -575,6 +627,12 @@ final class CardTable
         // The state in the condition: a card leaves the hand once.
         if (HandCard::whereKey($card->id)->where('state', 'hand')->update(['state' => 'played']) !== 1) {
             throw new Refused(Play::NOT_IN_HAND);
+        }
+
+        // A card that was waiting because the hand was full has room now.
+        $offered = $this->cardsOf($card->player_id, 'offered')->get();
+        if ($offered->count() === 1 && $this->hand($card->player_id)->count() < (int) config('cards.hand_limit')) {
+            $offered->first()->update(['state' => 'hand']);
         }
 
         return CardPlay::create(['round_id' => $this->round->id, 'hand_card_id' => $card->id, 'player_id' => $card->player_id,
@@ -593,8 +651,25 @@ final class CardTable
             return false;
         }
 
-        // Done with Disguise: the others have seen that this player has answered.
-        return $play->card !== 'disguise' || ! $this->round->answers()->where('author_id', $play->player_id)->exists();
+        // Once written: a Disguise is on that answer, and a Shield or Mirror played by hand may have freed it from a Gag.
+        return ! in_array($play->card, ['disguise', 'shield', 'mirror'], true) || ! $this->round->answers()->where('author_id', $play->player_id)->exists();
+    }
+
+    /**
+     * Who has written, as this player may know it: others in Disguise count as still writing until the answers close,
+     * else a Peek or a Swap would tell who they are.
+     *
+     * @return array<int, string>
+     */
+    public function answeredFor(string $player): array
+    {
+        $answered = $this->round->answers()->pluck('author_id')->all();
+        if ($this->round->isLocked()) {
+            return $answered;
+        }
+        $hidden = $this->plays()->where('card', 'disguise')->where('player_id', '!=', $player)->pluck('player_id')->all();
+
+        return array_values(array_diff($answered, $hidden));
     }
 
     /** What this player wrote themselves; null when their answer will be the AI's (Peek and Swap show human answers only). */
@@ -650,8 +725,11 @@ final class CardTable
     /** @return array<int, array<string, mixed>> the plays as the pure rules take them */
     private function playList(): array
     {
-        return $this->plays()->map(fn (CardPlay $p) => ['id' => $p->id, 'player' => $p->player_id, 'card' => $p->card, 'target' => $p->target_id,
-            'against' => $p->against_id, 'late' => (bool) ($p->data['late'] ?? false), 'changed' => (bool) ($p->data['changed'] ?? false)])->values()->all();
+        $plays = $this->plays();
+        $cardOf = $plays->pluck('hand_card_id', 'id');
+
+        return $plays->map(fn (CardPlay $p) => ['id' => $p->hand_card_id, 'player' => $p->player_id, 'card' => $p->card, 'target' => $p->target_id,
+            'against' => $p->against_id === null ? null : $cardOf[$p->against_id], 'late' => (bool) ($p->data['late'] ?? false), 'changed' => (bool) ($p->data['changed'] ?? false)])->values()->all();
     }
 
     /** Points to win this game. */
@@ -683,7 +761,7 @@ final class CardTable
 
     private function roundBefore(): ?Round
     {
-        return Round::where('room_id', $this->round->room_id)->where('game', $this->round->game)->where('id', '<', $this->round->id)->latest('id')->first();
+        return Round::where('room_id', $this->round->room_id)->where('game', $this->round->game)->where('id', '<', $this->round->id)->whereNotNull('closed_at')->latest('id')->first();
     }
 
     /** @return array<int, string> */

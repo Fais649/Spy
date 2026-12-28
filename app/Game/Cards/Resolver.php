@@ -430,7 +430,7 @@ final class Resolver
             }
             $double = isset($doubles[$voter]);
             if ($author === 'AI') {
-                $add($voter, $double ? 2 : 1, $double ? 'double_right' : 'found', $voter);
+                $add($voter, $double ? (int) config('cards.double.right') : 1, $double ? 'double_right' : 'found', $voter);
                 if (in_array($voter, $input['boost'] ?? [], true)) {
                     $add($voter, (int) config('cards.last_third_points'), 'last_right', $voter);
                 }
@@ -438,7 +438,7 @@ final class Resolver
                 continue;
             }
             if ($double) {
-                $add($voter, -1, 'double_wrong', $voter);
+                $add($voter, -(int) config('cards.double.wrong'), 'double_wrong', $voter);
             }
             $named = $names[$author] ?? $author;
             $scorer = $framedBy[$named] ?? $named;
@@ -493,7 +493,7 @@ final class Resolver
             array_splice($hand, $pick, 1);
             $hands[$victim] = array_values($hand);
             $hands[$thief] = Deck::addToHand($hands[$thief] ?? [], $card);
-            $steals[] = ['play' => $i, 'thief' => $thief, 'victim' => $victim, 'card' => $card];
+            $steals[] = ['play' => $i, 'thief' => $thief, 'victim' => $victim, 'card' => $card, 'index' => $pick];
             $plays[$i]['outcome'] = 'stolen';
         }
 

@@ -73,6 +73,8 @@ export interface RoundProgress {
     game: number;
     /** Who has answered (author ids, 'AI' included), sorted: never which answer is whose. */
     answered: string[];
+    /** Everybody and the AI have answered. `answered` leaves out others in Disguise until the answers close. */
+    all_answered?: boolean;
     /** The answers are closed and their order is fixed (from the reveal on). */
     locked: boolean;
     /** From the reveal on: the answers in the server's order, as slots with texts. Empty before. */
