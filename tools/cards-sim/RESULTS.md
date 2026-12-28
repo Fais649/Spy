@@ -1,0 +1,329 @@
+# Spy cards — balance simulation results
+
+Run: `node tools/cards-sim/cards-sim.mjs` (2000 games per combination, 3–8 players, modes `one` and `auto`, conditions `none` (cards off), `sensible` (cards on, sensible strategy), `random` (cards on, random strategy), seed 12345, 4 worker threads, ~3.6 s). `node --test tools/cards-sim/` runs the pure-rule tests. Two consecutive default runs produce byte-identical output.
+
+All tables below are from the **balanced (final) costs/rarities** unless labelled "before". Only numbers shown in the tables are claimed.
+
+## What was modelled
+
+### Real game rules used (app/Game/Scoring.php, app/Models/Round.php)
+
+- Points: each voter who picks the AI's answer gets 1 point; each voter who picks a human answer gives 1 point to that answer's writer. No guess / self guess, no point.
+- Modes simulated:
+  - `one` (Scoring ruleset `one`): one asker asks, the other N−1 players answer plus the AI, and **only the asker votes** (N answers pickable). Points per round = 1 (plus card effects).
+  - `auto` (Scoring ruleset `auto`): no asker, everyone answers plus the AI, and everyone votes (N+1 answers, each voter excludes own answer → N pickable). Points per round = N (plus card effects).
+- Game end: first round after which `max(total) >= 5` (`Scoring::DEFAULT_TARGET`); every player tied at the highest total wins (shared win; `Scoring::winners`). Totals are clamped at 0 after a round (mockup Double-loss rule).
+- Askers in `one` rotate round-robin (equal share per player). The real spec selects lowest score; the mockup uses a fixed order. Round-robin was used for symmetry; this is an assumption.
+
+### Mockup vs real scoring — differences written down
+
+1. **Mode set**: the mockup has no "only the asker guesses" mode; its "asker" screen lets everyone vote (close to Scoring ruleset `all`). This simulation implements the real `one` and `auto` rulesets. Consequence: in `one`, **Peek and Second guess have no effect** (the asker cannot play them; non-askers do not vote; Second guess has no other voters' votes to see). They are never played by the sensible strategy; random plays them only because they are legal. This is a rule-level issue, not a cost issue.
+2. **Vote model**: mockup `botVotes()` uses `r() < skill` to pick the AI regardless of option count, and only 85 % of the time restricts to duplicate answers. Here skills are normalized against chance level (`P_AI = 1/M + g(1 − 1/M)`), and Disguise always restricts every voter to the identical AI-text copies (task: "everybody knows the AI is one of the two"). A disguised voter also knows their own copy is the AI's text, so with one Disguise the remaining AI copy is certain.
+3. **Mockup card rules kept**: Shield/Mirror first; then Peek, Gag, Disguise, Swap, Frame, Second guess, Double, Pickpocket; Mirror bounces one attack per Mirror; Shield stops one attack (including a bounced attack on its owner); Swap swaps writers' names and fizzles if either player already swapped; Frame redirects votes on the target's answer to the framer, first frame per victim counts; Pickpocket steals a random card after points; asker cannot play Disguise/Peek/Swap; Gag/Swap/Frame cannot target the asker, Pickpocket can; one attack per target per round and no same target two rounds in a row; one Swap per player per round; Double right = 2 pts, wrong = −1 (writer still gets +1); Disguise overrides Gag.
+4. **Points moved** in mockup (Block/Frames aside) agrees with Scoring: user picked AI → voter point; picked human → writer point; self-scorer skipped. Scoring.php has no negative points; the −1 Double loss and clamp at 0 come from the mockup card rule and were kept.
+5. **Draws/hands**: mockup bots start with 2 cards, humans with 3; here every player starts with 2 (`START_HAND`). Task's "last place draws 2 and keeps 1" is implemented directly (mockup bot code added both and trimmed); sensible keeps the higher-cost card, random picks one at random. Hand overflow uniformly discards the lowest-cost card (sensible) or a random card (random); mockup draw drops cheapest and pickpocket drops oldest. Word limit switch (off by default in the repo) is not modelled; Gag is modelled as "short answer looks human".
+6. **Skills** (fixed roster per N, same for all seeds and conditions):
+   - `g_i = 0.1 + 0.8·i/(N−1)` for player i=0..N−1; `w_i` is a fixed deterministic permutation of the same 0.1..0.9 grid (independent of `g`), so "same skill without it" is exact per player.
+   - Base chance to spot AI for M pickable answers: `P_AI(g,M) = 1/M + g·(1 − 1/M)`.
+   - Human weight: `weight(i) = 1 + 2·w_i`; on a miss, `P(human i) = (1 − P_AI)·weight(i) / Σweight`.
+   - **Peek**: removes the peeked human answer from the voter's pickable set (known human) → M (or K) − 1.
+   - **Disguise**: C = 1 + #disguised identical AI-text copies; voter restricts to the K pickable copies, uses `P_AI(g,K) = 1/K + g(1 − 1/K)`, other copies split the rest equally. A disguised voter excludes own copy (K = C−1; K=1 with one disguise → certain AI).
+   - **Gag**: gagged human weight multiplied by `GAG_WEIGHT_MULT = 0.2`, then AI/human pseudo-probabilities renormalised (so Gag lowers that answer's chance of being taken for the AI and raises AI/other humans). Disguise overrides Gag.
+   - **Second guess**: after first votes, a second-guesser switches to the most-voted answer among OTHER voters' first votes (excluding own answer; ties by shuffled slot order; only if count > 0).
+   - **Double**: right (AI) +2 total; wrong (human) voter −1, writer still +1; raw effect attributed.
+   - Card draw weights: common 3, rare 1 (mockup: rare drawn about a third as often).
+   - `NUMBERS` in `rules.mjs` is the single numbers block (energy max 5, hand 4, start hand 2, target 5, skill range 0.1–0.9, `WRITE_WEIGHT_K=2`, `GAG_WEIGHT_MULT=0.2`, strategy estimates, caps). Card costs/rarities are in `DEFAULT_CARDS`.
+
+### Metric definitions
+
+- **Best guesser**: player with max `g` in the roster. Win = in `Scoring::winners` (shared wins count for every tied winner). Because auto mode has 14–26 % shared-win games, symmetric luck slightly exceeds 1/N; the literal `1/N` baseline from the task is shown and the tie rate is shown in Table 3.
+- **Last at half**: after `floor(rounds/2)` completed rounds (with the game's final round count), players at the minimum total when not everyone is level; win rate is over player-games (ties for last each count). Games all-level at half are excluded.
+- **Per-card "held %"**: share of all player-rounds where the card is in the player's hand after the round draw.
+- **"playable/held"**: share of held player-rounds where the card is rules-playable at round start (enough energy, legal target, asker/duplicate/lastHit restrictions).
+- **"played/playable"**: share of playable player-rounds where at least one copy was played.
+- **"ratio"**: card plays per game divided by the average plays per game across the 10 cards (sensible/random cards-on, summed over N=3..8).
+- **Win-rate delta**: win rate of player-games where that player used the card at least once (cards on) minus the same player's win rate in cards-off games (same mode, same N, fixed same skills). "wUsed"/"wBase" show both parts.
+- **Points moved/play**: direct scored points attributed per card play: Double = raw net change to voter (+1 extra right / −1 wrong, before 0 clamp); Frame = points redirected to framer; Swap = awarded points whose recipient changed because of names (counted once per changed step); Disguise = awarded points scored on a disguised AI-text copy. Other cards have 0 direct scoring change; their effect is in the voting probability / card theft and appears in win delta.
+- **Decided by a card in the last round**: final round re-scored with all cards removed using the same voter uniform draws and display slots; share of games where the winner set differs from the actual winner set.
+
+---
+
+## Table 1 — Best guesser and last at half
+
+Seed 12345, 2000 games per combination. `BG` = best guesser win rate; `LH` = last-at-half win rate; `half luck` = 1/(2N).
+
+### Mode `one` (only asker votes)
+
+| N | luck | half luck | BG cards off | BG cards sensible | BG cards random | LH cards off | LH cards sensible | LH cards random |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 | 0.333 | 0.167 | 0.660 | 0.690 | 0.653 | 0.064 | 0.148 | 0.116 |
+| 4 | 0.250 | 0.125 | 0.549 | 0.534 | 0.519 | 0.064 | 0.095 | 0.076 |
+| 5 | 0.200 | 0.100 | 0.295 | 0.421 | 0.351 | 0.050 | 0.055 | 0.049 |
+| 6 | 0.167 | 0.083 | 0.420 | 0.400 | 0.355 | 0.031 | 0.028 | 0.029 |
+| 7 | 0.143 | 0.071 | 0.352 | 0.369 | 0.321 | 0.020 | 0.015 | 0.017 |
+| 8 | 0.125 | 0.063 | 0.209 | 0.277 | 0.241 | 0.015 | 0.010 | 0.015 |
+
+### Mode `auto` (nobody asks, everyone answers and guesses)
+
+| N | luck | half luck | BG cards off | BG cards sensible | BG cards random | LH cards off | LH cards sensible | LH cards random |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 | 0.333 | 0.167 | 0.743 | 0.738 | 0.654 | 0.036 | 0.057 | 0.065 |
+| 4 | 0.250 | 0.125 | 0.635 | 0.602 | 0.549 | 0.037 | 0.048 | 0.054 |
+| 5 | 0.200 | 0.100 | 0.370 | 0.505 | 0.349 | 0.035 | 0.046 | 0.052 |
+| 6 | 0.167 | 0.083 | 0.504 | 0.527 | 0.444 | 0.021 | 0.032 | 0.033 |
+| 7 | 0.143 | 0.071 | 0.457 | 0.443 | 0.403 | 0.022 | 0.026 | 0.027 |
+| 8 | 0.125 | 0.063 | 0.287 | 0.403 | 0.269 | 0.014 | 0.022 | 0.024 |
+
+The best guesser wins clearly more often than luck in every combination, with or without cards. The last player at half is below half of luck everywhere in both modes (closest: `one` N=3 sensible 0.148 vs half-luck 0.167; `auto` stays much lower). See §4 for why and what was tried.
+
+---
+
+## Table 2 — Per-card numbers (sensible strategy, cards on)
+
+### Mode `one`
+
+| Card | held % | playable / held | played / playable | plays/game | ratio to avg | used player-games | wUsed | wBase same skill | win delta | moved/play |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| peek | 54.1% | 77% | 0% | 0.00 | 0.00 | 0 | — | — | — | — |
+| second | 54.1% | 93% | 0% | 0.00 | 0.00 | 0 | — | — | — | — |
+| shield | 5.3% | 100% | 64% | 2.24 | 0.74 | 21,555 | 0.214 | 0.195 | 0.019 | 0.00 |
+| double | 77.6% | 88% | 11% | 4.81 | 1.60 | 38,820 | 0.294 | 0.252 | 0.043 | 0.56 |
+| gag | 9.1% | 83% | 75% | 3.62 | 1.20 | 31,485 | 0.182 | 0.182 | −0.000 | 0.00 |
+| pickpocket | 7.9% | 81% | 90% | 3.66 | 1.22 | 32,428 | 0.183 | 0.182 | 0.001 | 0.00 |
+| swap | 12.7% | 73% | 46% | 2.79 | 0.93 | 24,629 | 0.191 | 0.174 | 0.017 | 0.12 |
+| mirror | 7.5% | 80% | 97% | 3.71 | 1.23 | 32,162 | 0.186 | 0.182 | 0.004 | 0.00 |
+| disguise | 15.3% | 63% | 92% | 5.63 | 1.87 | 42,386 | 0.173 | 0.172 | 0.001 | 0.20 |
+| frame | 8.5% | 82% | 81% | 3.63 | 1.21 | 31,629 | 0.192 | 0.182 | 0.010 | 0.06 |
+
+Peek and Second guess are structurally dead in `one` (held a lot, playable, 0 % played by sensible, no win delta possible); see §4.
+
+### Mode `auto`
+
+| Card | held % | playable / held | played / playable | plays/game | ratio to avg | used player-games | wUsed | wBase same skill | win delta | moved/play |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| peek | 53.9% | 73% | 19% | 1.26 | 1.01 | 13,652 | 0.237 | 0.256 | −0.018 | 0.00 |
+| second | 53.3% | 72% | 20% | 1.29 | 1.03 | 12,535 | 0.114 | 0.079 | 0.035 | 0.00 |
+| shield | 17.0% | 100% | 40% | 1.27 | 1.01 | 13,562 | 0.224 | 0.231 | −0.007 | 0.00 |
+| double | 57.5% | 42% | 32% | 1.30 | 1.03 | 14,321 | 0.472 | 0.383 | 0.090 | 0.67 |
+| gag | 17.9% | 68% | 66% | 1.39 | 1.10 | 15,399 | 0.189 | 0.218 | −0.029 | 0.00 |
+| pickpocket | 20.0% | 72% | 40% | 1.00 | 0.80 | 11,260 | 0.204 | 0.229 | −0.025 | 0.00 |
+| swap | 21.2% | 73% | 20% | 0.54 | 0.43 | 6,114 | 0.169 | 0.159 | 0.011 | 0.32 |
+| mirror | 16.8% | 67% | 75% | 1.44 | 1.14 | 15,809 | 0.210 | 0.227 | −0.017 | 0.00 |
+| disguise | 22.7% | 41% | 93% | 1.50 | 1.19 | 17,098 | 0.271 | 0.200 | 0.071 | 0.68 |
+| frame | 16.2% | 65% | 88% | 1.58 | 1.26 | 17,275 | 0.228 | 0.219 | 0.009 | 0.16 |
+
+### Random strategy comparison (cards on)
+
+Play frequencies under random are driven by draw weights (common ~1.87× avg, rare ~0.62× in `one`; in `auto` second is 2.03× avg because cost 2 fits almost any turn, peek 1.97×, commons ~1.1–1.2×). Win deltas are flat in both modes except Double (+0.099 auto) and Disguise (+0.152 auto).
+
+| Card | `one` plays/game | `one` ratio | `one` delta | `one` moved/play | `auto` plays/game | `auto` ratio | `auto` delta | `auto` moved/play |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| peek | 16.08 | 1.86 | −0.002 | 0.00 | 2.75 | 1.97 | −0.014 | 0.00 |
+| second | 16.27 | 1.88 | −0.002 | 0.00 | 2.83 | 2.03 | 0.004 | 0.00 |
+| shield | 5.46 | 0.63 | −0.003 | 0.00 | 1.61 | 1.16 | −0.003 | 0.00 |
+| double | 16.22 | 1.87 | 0.004 | 0.06 | 1.53 | 1.10 | 0.099 | 0.30 |
+| gag | 5.45 | 0.63 | −0.004 | 0.00 | 0.96 | 0.69 | −0.010 | 0.00 |
+| pickpocket | 5.46 | 0.63 | −0.001 | 0.00 | 0.94 | 0.67 | −0.018 | 0.00 |
+| swap | 5.35 | 0.62 | −0.005 | 0.11 | 0.94 | 0.68 | −0.020 | 0.38 |
+| mirror | 5.48 | 0.63 | −0.004 | 0.00 | 0.94 | 0.68 | −0.005 | 0.00 |
+| disguise | 5.35 | 0.62 | 0.011 | 0.21 | 0.50 | 0.36 | 0.152 | 0.82 |
+| frame | 5.44 | 0.63 | 0.001 | 0.06 | 0.94 | 0.67 | 0.019 | 0.21 |
+
+### Energy reached 4 and 5 (cards on, sensible)
+
+Energy in round r is `min(r, 5)`, so reaching energy 4/5 = game lasted ≥4/5 rounds.
+
+| N | `one` energy 4 | `one` energy 5 | `auto` energy 4 | `auto` energy 5 |
+|---:|---:|---:|---:|---:|
+| 3 | 100% | 99% | 48% | 4% |
+| 4 | 100% | 100% | 43% | 1% |
+| 5 | 100% | 100% | 32% | 0% |
+| 6 | 100% | 100% | 23% | 0% |
+| 7 | 100% | 100% | 14% | 0% |
+| 8 | 100% | 100% | 11% | 0% |
+
+In `auto`, 2–4 rounds is normal, so energy 4/5 is rare (cost-4 cards are nearly unplayable there before tuning); in `one`, energy 5 is reached in essentially every game.
+
+---
+
+## Table 3 — Rounds, last-round card decisions, ties
+
+| Mode | N | rounds cards off | rounds sensible | rounds random | decided last card sensible | decided last card random | shared wins sensible |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| one | 3 | 9.39 | 7.37 | 8.27 | 44% | 31% | 0% |
+| one | 4 | 12.12 | 8.81 | 10.48 | 53% | 31% | 0% |
+| one | 5 | 14.41 | 10.48 | 12.35 | 54% | 35% | 0% |
+| one | 6 | 15.76 | 11.46 | 14.13 | 58% | 33% | 0% |
+| one | 7 | 17.61 | 12.96 | 15.70 | 60% | 36% | 0% |
+| one | 8 | 19.00 | 14.01 | 17.23 | 63% | 36% | 0% |
+| auto | 3 | 3.48 | 3.48 | 3.51 | 44% | 40% | 14% |
+| auto | 4 | 3.41 | 3.40 | 3.41 | 54% | 51% | 20% |
+| auto | 5 | 3.29 | 3.26 | 3.24 | 60% | 56% | 21% |
+| auto | 6 | 3.10 | 3.12 | 3.10 | 58% | 56% | 23% |
+| auto | 7 | 2.98 | 2.97 | 3.00 | 60% | 59% | 22% |
+| auto | 8 | 2.82 | 2.89 | 2.90 | 65% | 61% | 26% |
+
+Ties are 0 % in `one` (only one point per round, no ties at 5 in these runs) and 14–26 % in `auto`; shared wins are counted as a win for every tied winner.
+
+---
+
+## 4. Balance tuning
+
+Starting costs/rarities from the mockup were `peek 1, second 1, shield 1, double 2, gag 2, pickpocket 2, swap 3, mirror 3, disguise 4, frame 4`; rare = `gag, pickpocket, swap, mirror, frame`.
+
+### Before / after — headline numbers (sensible, cards on)
+
+| Mode | N | BG cards off | BG before | BG after | luck | LH cards off | LH before | LH after | half luck |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| one | 3 | 0.660 | 0.698 | 0.690 | 0.333 | 0.064 | 0.100 | 0.148 | 0.167 |
+| one | 4 | 0.549 | 0.528 | 0.534 | 0.250 | 0.064 | 0.076 | 0.095 | 0.125 |
+| one | 5 | 0.295 | 0.446 | 0.421 | 0.200 | 0.050 | 0.049 | 0.055 | 0.100 |
+| one | 6 | 0.420 | 0.392 | 0.400 | 0.167 | 0.031 | 0.027 | 0.028 | 0.083 |
+| one | 7 | 0.352 | 0.350 | 0.369 | 0.143 | 0.020 | 0.017 | 0.015 | 0.071 |
+| one | 8 | 0.209 | 0.336 | 0.277 | 0.125 | 0.015 | 0.011 | 0.010 | 0.063 |
+| auto | 3 | 0.743 | 0.657 | 0.738 | 0.333 | 0.036 | 0.127 | 0.057 | 0.167 |
+| auto | 4 | 0.635 | 0.522 | 0.602 | 0.250 | 0.037 | 0.097 | 0.048 | 0.125 |
+| auto | 5 | 0.370 | 0.478 | 0.505 | 0.200 | 0.035 | 0.047 | 0.046 | 0.100 |
+| auto | 6 | 0.504 | 0.496 | 0.527 | 0.167 | 0.021 | 0.039 | 0.032 | 0.083 |
+| auto | 7 | 0.457 | 0.491 | 0.443 | 0.143 | 0.022 | 0.036 | 0.026 | 0.071 |
+| auto | 8 | 0.287 | 0.391 | 0.403 | 0.125 | 0.014 | 0.031 | 0.022 | 0.063 |
+
+### Before / after — per card, sensible (mode `one`)
+
+| Card | before cost/rare | after cost/rare | before ratio | after ratio | before delta | after delta |
+|---|---:|---:|---:|---:|---:|---:|
+| peek | 1 / C | 2 / C | 0.00 | 0.00 | — | — |
+| second | 1 / C | 2 / C | 0.00 | 0.00 | — | — |
+| shield | 1 / C | 1 / R | 1.86 | 0.74 | 0.004 | 0.019 |
+| double | 2 / C | 3 / C | 0.91 | 1.60 | 0.065 | 0.043 |
+| gag | 2 / R | 2 / R | 0.84 | 1.20 | −0.007 | −0.000 |
+| pickpocket | 2 / R | 2 / R | 0.85 | 1.22 | −0.003 | 0.001 |
+| swap | 3 / R | 2 / R | 0.69 | 0.93 | 0.009 | 0.017 |
+| mirror | 3 / R | 2 / R | 0.94 | 1.23 | −0.013 | 0.004 |
+| disguise | 4 / C | 3 / R | 2.93 | 1.87 | −0.002 | 0.001 |
+| frame | 4 / R | 2 / R | 0.99 | 1.21 | −0.016 | 0.010 |
+
+### Before / after — per card, sensible (mode `auto`)
+
+| Card | before cost/rare | after cost/rare | before ratio | after ratio | before delta | after delta |
+|---|---:|---:|---:|---:|---:|---:|
+| peek | 1 / C | 2 / C | 2.32 | 1.01 | −0.000 | −0.018 |
+| second | 1 / C | 2 / C | 1.17 | 1.03 | 0.051 | 0.035 |
+| shield | 1 / C | 1 / R | 2.47 | 1.01 | −0.003 | −0.007 |
+| double | 2 / C | 3 / C | 1.45 | 1.03 | 0.094 | 0.090 |
+| gag | 2 / R | 2 / R | 0.85 | 1.10 | −0.025 | −0.029 |
+| pickpocket | 2 / R | 2 / R | 0.64 | 0.80 | −0.023 | −0.025 |
+| swap | 3 / R | 2 / R | 0.23 | 0.43 | −0.004 | 0.011 |
+| mirror | 3 / R | 2 / R | 0.51 | 1.14 | −0.041 | −0.017 |
+| disguise | 4 / C | 3 / R | 0.32 | 1.19 | 0.086 | 0.071 |
+| frame | 4 / R | 2 / R | 0.04 | 1.26 | 0.012 | 0.009 |
+
+Final costs/rarities: **`peek 2 C, second 2 C, shield 1 R, double 3 C, gag 2 R, pickpocket 2 R, swap 2 R, mirror 2 R, disguise 3 R, frame 2 R`** (C = common weight 3, R = rare weight 1).
+
+### Every step tried
+
+All individual trials were run on the initial config; cumulative steps C1–C5/Y1–Y3 are on top of the noted predecessor. Columns show sensible-mode max ratio (card), sensible win-delta range (highest card), and mean last-at-half win rate over N=3..8 (`LHavg`). All runs use 2000 games/combo, seed 12345.
+
+| Trial | Change | `one` sensitive outcome | `auto` sensible outcome | Decision |
+|---|---|---|---|---|
+| initial | starting costs/rarities | maxRatio disguise 2.93; delta −0.016..0.065 (double); LHavg 0.047 | maxRatio shield 2.47; delta −0.041..0.094 (double); LHavg 0.063 | baseline |
+| 1 | shield cost 1→2 | maxRatio disguise 2.76; shield ratio 1.86→2.33; delta −0.018..0.067; LHavg 0.048 | maxRatio peek 2.38; shield ratio 2.47→1.81; delta −0.037..0.092; LHavg 0.062 | rejected (worse in `one`) |
+| 2 | peek cost 1→2 | maxRatio disguise 3.05; delta −0.017..0.071; LHavg 0.048 | maxRatio shield 2.77; peek ratio 2.32→1.32; delta −0.036..0.097; LHavg 0.058 | kept |
+| 3 | disguise 4/C → 2/R | maxRatio shield 2.26; disguise 2.93→1.06; delta −0.012..0.054; LHavg 0.046 | maxRatio shield 2.40; disguise 0.32→0.91; delta −0.055..0.130 (disguise); LHavg 0.071 | rejected (auto delta too high) |
+| 4 | frame 4/R → 2/R | maxRatio disguise 2.97; frame 0.99→0.85; delta −0.013..0.061; LHavg 0.047 | maxRatio shield 2.30; frame 0.04→0.85; delta −0.040..0.099; LHavg 0.062 | kept |
+| 5 | double cost 2→3 | maxRatio disguise 3.01; double ratio 0.91; delta −0.015..0.058; LHavg 0.058 | maxRatio shield 2.58; double 1.45→0.98; delta −0.046..0.097; LHavg 0.048 | later kept |
+| 6 | double common→rare | maxRatio disguise 3.06; delta −0.012..0.113 (double); LHavg 0.049 | maxRatio shield 2.64; delta −0.019..0.127 (double); LHavg 0.055 | rejected (delta rose) |
+| 7 | shield common→rare | maxRatio disguise 3.40; shield 1.86→0.70; delta −0.016..0.064; LHavg 0.048 | maxRatio peek 2.72; shield 2.47→0.98; delta −0.037..0.090; LHavg 0.064 | kept |
+| 8 | swap cost 3→2 | maxRatio disguise 2.91; delta −0.015..0.061; LHavg 0.049 | maxRatio shield 2.42; swap 0.23→0.42; delta −0.040..0.093; LHavg 0.063 | kept |
+| 9 | disguise 4/C → 3/R | maxRatio shield 2.26; disguise 2.93→1.18; delta −0.013..0.056; LHavg 0.046 | maxRatio shield 2.41; disguise 0.32→0.72; delta −0.063..0.107; LHavg 0.068 | kept (less delta than 2/R) |
+| 10 | mirror cost 3→2 (on C1) | maxRatio disguise 1.67; mirror delta −0.008; LHavg 0.047 | maxRatio double 1.65; delta −0.045..0.091; LHavg 0.063 | kept (delta improved) |
+| 11 | second cost 1→2 | (on C1) maxRatio mirror 1.74; delta −0.013..0.069; LHavg 0.045 | maxRatio double 1.87; delta −0.073..0.100; LHavg 0.045 | kept |
+| 12 | peek rare trial | (C2b) maxRatio mirror 1.59; delta −0.011..0.046; LHavg 0.045 | maxRatio double 1.84; delta −0.074..0.083; LHavg 0.063 | rejected (kept common in final) |
+| C1 | peek2, shieldR, frame2R, swap2, disguise3R | maxRatio mirror 1.61; delta −0.013..0.054; LHavg 0.047 | maxRatio double 1.73; delta −0.067..0.086; LHavg 0.062 | accepted base |
+| C2a | C1 + second cost 2 | maxRatio mirror 1.74; delta −0.013..0.069; LHavg 0.045 | maxRatio double 1.87; delta −0.073..0.100; LHavg 0.045 | merged |
+| C2c | C1 + second2 + peek2R | maxRatio mirror 1.74; delta −0.011..0.056; LHavg 0.044 | maxRatio double 2.01; delta −0.074..0.100; LHavg 0.047 | merged |
+| C3 | C2c + mirror cost 2 | maxRatio disguise 1.80; delta −0.006..0.053; LHavg 0.045 | maxRatio double 1.91; delta −0.042..0.103; LHavg 0.047 | merged |
+| C4 | C3 + double cost 3 | maxRatio disguise 1.89; delta 0.001..0.038; LHavg 0.057 | maxRatio frame 1.43; delta −0.027..0.098; LHavg 0.036 | merged |
+| C5 | C4 + peek common (final) | maxRatio disguise 1.87; delta −0.000..0.043; LHavg 0.058 | maxRatio frame 1.26; delta −0.029..0.090; LHavg 0.039 | **final** |
+| Y1 | C5 + second cost 1 | maxRatio disguise 1.73; delta −0.002..0.043; LHavg 0.060 | maxRatio second 1.45; delta −0.026..0.077; LHavg 0.051; random second ratio 2.76 | rejected (random usage >2, deltas worse) |
+| Y2 | C5 + double cost 2 | maxRatio disguise 1.82; delta −0.003..0.065; LHavg 0.045 | maxRatio double 1.79; delta −0.045..0.103; LHavg 0.044 | rejected (deltas worse) |
+| Y3 | C5 + second 1 + double 2 | maxRatio disguise 1.67; delta −0.008..0.053; LHavg 0.047 | maxRatio double 1.65; delta −0.045..0.091; LHavg 0.063; random second ratio 2.77 | rejected (random usage >2, deltas worse) |
+| X | all costs 1, all common (diagnostic) | maxRatio shield 1.39; delta −0.005..0.084; LHavg 0.043 | maxRatio frame 1.19; delta −0.030..0.102; LHavg 0.074 | diagnostic only (last-half still far) |
+
+### What was achieved and what could not be balanced
+
+**Achieved in sensible play**
+
+- Best guesser wins clearly more than luck in every mode/N with and without cards (Table 1).
+- Final usage skew under sensible play is within ~2× average: `one` ratios 0.74–1.87 (plus dead Peek/Second = 0), `auto` ratios 0.43–1.26. Random usage is 0.62–1.88× avg in `one`, 0.36–2.03× in `auto` (Second is the 2.03 outlier because its cost 2 fits almost any turn; "about twice").
+- One-mode win-rate deltas are nearly flat and non-negative: 0.001–0.043 (highest Double), with Peek/Second undefined (unused). Auto-mode deltas are −0.029..+0.090 (Double highest, then Disguise +0.071; the rest −0.029..+0.035).
+- Rounds, last-round decisions, energy reach and tie rates are reported in Table 3. In `one`, cards shorten games from ~9–19 to ~7–14 rounds and change the winner in 44–63 % of final rounds (sensible); in `auto` games stay ~3 rounds and cards decide 44–65 % of final rounds.
+
+**Could not meet — rule/structure issues, not cost/rarity tweaks**
+
+1. **Last place at half never reaches about half of luck** (Table 1 and before/after). Even the extreme all-cost-1/all-common diagnostic (trial X) leaves `one` N=8 last-half at ~0.011 and `auto` N=8 at ~0.039 vs half-luck 0.063. Causes visible in the model: (a) the fixed skill roster spans 0.1–0.9 for both guessing and writing, so the last player at half is usually a low-skill player; (b) the only catch-up rule is drawing 2 and keeping 1 (one extra candidate card); (c) in `one` there is only 1 point per round and `one`-voter mode leaves Peek/Second guess dead; (d) Double or Nothing is only played by players with spot probability > 0.5 (higher-skill players), so it amplifies the leader rather than helping comebacks. Changing costs/rarities moves this only slightly (and sometimes worsens it, e.g. auto N=3 sensible before 0.127 → after 0.057). Fixing it needs a rule/skill-distribution change (e.g. narrower skill range, stronger last-place draw/energy, or a handicap card) rather than more cost tuning.
+2. **Peek and Second guess are dead in `one` by rule** (0 % played by sensible, no effect). The asker is the only voter and cannot play Peek/Swap/Disguise, and Second guess has no other voters' votes to learn from. No cost (even 1) changes that; only a rule change (e.g. let answerers vote or give the asker info) would.
+3. **Double or Nothing's win-rate lead cannot be removed by cost/rarity.** It stays the highest delta: +0.043 `one`, +0.090 `auto` (next +0.071 Disguise in auto, +0.019 Shield in `one`). Cost 3 keeps the per-use lift (+0.058/+0.097 in trials); making it rare made it worse (+0.113/+0.127) by selecting only strong guessers; cost 4 makes it unplayable in `auto` (games average ~3 rounds, energy 4 reached only 11–48 %, energy 5 ~0 %). This is inherent to the "right 2 / wrong −1 for the guesser" rule.
+4. **Auto games are too short for cost-4 cards** (energy 4 in 11–48 % of games, energy 5 in 0–4 %). Starting disguise/frame were effectively never playable (ratio 0.32/0.04); lowering them to cost 2–3 fixed usage, but any card cost 5 would be dead in `auto`. This is an energy-target/round-length rule issue.
+5. **Some auto cards still have slightly negative win delta** (Gag −0.029, Pickpocket −0.025, Peek −0.018, Mirror −0.017, Shield −0.007) even though they are used: using energy for a denial/info card helps opponents' relative position more than the user in some spots. Costs/rarities did reduce the worst of these (Mirror −0.041 → −0.017) but could not make every card positive without making them unplayed. Full equality across cards is not reached; Double/Disguise remain ahead in `auto`.
+
+---
+
+## 5. Seed spread (seeds 12345, 23456, 34567; 2000 games/combo each)
+
+Ranges are min–max over the three seeds.
+
+### Best guesser and last at half — sensible / cards off
+
+| Mode | N | BG off range | BG cards sensible range | LH off range | LH cards sensible range |
+|---|---:|---|---|---|---|
+| one | 3 | 0.641–0.664 | 0.690–0.697 | 0.064–0.072 | 0.148–0.155 |
+| one | 4 | 0.542–0.561 | 0.534–0.538 | 0.059–0.064 | 0.084–0.098 |
+| one | 5 | 0.275–0.296 | 0.411–0.421 | 0.050–0.050 | 0.053–0.055 |
+| one | 6 | 0.406–0.424 | 0.378–0.400 | 0.029–0.031 | 0.023–0.032 |
+| one | 7 | 0.352–0.368 | 0.355–0.369 | 0.020–0.024 | 0.013–0.015 |
+| one | 8 | 0.209–0.214 | 0.275–0.291 | 0.012–0.015 | 0.008–0.011 |
+| auto | 3 | 0.730–0.743 | 0.727–0.738 | 0.034–0.036 | 0.048–0.058 |
+| auto | 4 | 0.625–0.635 | 0.595–0.605 | 0.032–0.037 | 0.048–0.050 |
+| auto | 5 | 0.331–0.370 | 0.500–0.520 | 0.035–0.037 | 0.037–0.046 |
+| auto | 6 | 0.491–0.514 | 0.491–0.527 | 0.017–0.026 | 0.027–0.032 |
+| auto | 7 | 0.454–0.467 | 0.435–0.443 | 0.016–0.022 | 0.021–0.026 |
+| auto | 8 | 0.263–0.287 | 0.399–0.417 | 0.014–0.014 | 0.017–0.022 |
+
+### Per-card ratio and win delta spread (sensible, cards on)
+
+| Mode | Card | ratio range | win delta range |
+|---|---|---:|---:|
+| one | peek | 0.00–0.00 | — |
+| one | second | 0.00–0.00 | — |
+| one | shield | 0.74–0.75 | 0.019–0.020 |
+| one | double | 1.60–1.61 | 0.041–0.044 |
+| one | gag | 1.20–1.21 | −0.001–0.000 |
+| one | pickpocket | 1.22–1.23 | 0.001–0.006 |
+| one | swap | 0.92–0.93 | 0.017–0.021 |
+| one | mirror | 1.21–1.23 | 0.002–0.004 |
+| one | disguise | 1.87–1.88 | 0.001–0.003 |
+| one | frame | 1.20–1.21 | 0.008–0.010 |
+| auto | peek | 1.01–1.03 | −0.020–−0.016 |
+| auto | second | 1.00–1.03 | 0.026–0.035 |
+| auto | shield | 1.01–1.03 | −0.007–−0.003 |
+| auto | double | 1.02–1.04 | 0.090–0.097 |
+| auto | gag | 1.08–1.10 | −0.029–−0.019 |
+| auto | pickpocket | 0.80–0.81 | −0.026–−0.022 |
+| auto | swap | 0.43–0.44 | 0.011–0.020 |
+| auto | mirror | 1.14–1.15 | −0.021–−0.017 |
+| auto | disguise | 1.18–1.20 | 0.063–0.071 |
+| auto | frame | 1.23–1.26 | 0.004–0.009 |
+
+Seed spread is small (best-guesser ranges ≤0.04 everywhere; largest is `auto` N=5 cards off 0.331–0.370; card ratio ranges ≤0.03; win-delta ranges ≤0.01), so the conclusions are stable across seeds.
+
+## 6. Reproduce
+
+```sh
+node --test tools/cards-sim/
+node tools/cards-sim/cards-sim.mjs                      # default: 2000 games/combo, seed 12345, 4 workers
+node tools/cards-sim/cards-sim.mjs --seed=23456
+node tools/cards-sim/cards-sim.mjs --seed=34567
+```
+
+Two consecutive default runs were diffed byte-for-byte identical. Optional `--override-file=path` (JSON `{ "cards": { "peek": { "cost": 2, "rare": false } } }`) was used for the tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers` are also available.
