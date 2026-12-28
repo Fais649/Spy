@@ -313,6 +313,7 @@ class Round extends Model
         $answers = $this->orderedAnswers();
         $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
         $answered = $answers->pluck('author_id')->sort()->values()->all();
+        $cards = $this->cards ? new CardTable($this) : null;
         $mine = $answers->search(fn (Answer $a) => $a->author_id === $player);
 
         return [
@@ -326,10 +327,11 @@ class Round extends Model
             'locked' => $this->isLocked(),
             'answers' => $this->isLocked() ? $answers->values()->map(fn ($a, $i) => ['slot' => $i, 'text' => $a->text])->all() : [],
             'mine' => $mine === false ? null : ($this->isLocked() ? $mine : null),
-            'mine_text' => $mine === false ? null : $answers[$mine]->text,
+            // With Disguise the text turns into the AI's at the very moment the answers close: not from a reply that began before.
+            'mine_text' => $mine === false || ($cards?->isDisguised($player) && ! $this->isLocked()) ? null : $answers[$mine]->text,
             'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
             'voting' => $this->vote_ends_at !== null,
-            'cards' => $this->cards ? (new CardTable($this))->state($player) : null,
+            'cards' => $cards?->state($player),
             // Whose device writes the AI's answer, and whether another one may take over.
             'ai_device' => $this->ai_device,
             'ai_free' => ! $this->isLocked() && ! in_array('AI', $answered, true) && $this->aiIsFree(),

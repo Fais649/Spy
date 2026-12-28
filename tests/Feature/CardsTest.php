@@ -167,6 +167,17 @@ test('Disguise: the answer becomes the text of the AI when the answers close', f
     expect($texts['ann'])->toBe('the AI wrote this')->and($res['points'])->toEqual(['ann' => 3, 'dan' => 1]);
 });
 
+test('a reply that began before the answers closed never carries the text of the AI to the disguised player', function () {
+    card_game($this);
+    $id = card_round($this, ['ann' => ['disguise']]);
+    play_card($this, $id, 'ann', 'disguise')->assertOk();
+    write_as($this, $id, FOUR);
+    write_ai($this, $id, 'bob');
+    $before = Round::find($id);
+    Round::find($id)->lockAnswers();
+    expect($before->isLocked())->toBeFalse()->and(json_encode($before->overview('ann')))->not->toContain('the AI wrote this');
+});
+
 test('Disguise without an answer of the AI: the card comes back and the typed words count', function () {
     card_game($this);
     $id = card_round($this, ['ann' => ['disguise']]);
