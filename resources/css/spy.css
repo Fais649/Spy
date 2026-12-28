@@ -75,6 +75,9 @@ button { cursor: pointer; }
 .seat.up:has(.orb[data-state=chosen]) .nm { top: auto; bottom: calc(100% + 13px); }
 .seat.out .nm { color: var(--quiet); text-decoration: line-through; }
 
+/* Up to nine answers are longer than the screen: the button to confirm a pick stays in view. */
+.circ.stay { position: sticky; bottom: calc(var(--s3) + env(safe-area-inset-bottom, 0px)); z-index: 5; box-shadow: 0 0 0 5px var(--ground); }
+
 /* Orb, after haus8's: a few soft colour blobs drifting inside a circle. */
 .orb { position: relative; display: block; width: var(--orb); height: var(--orb); transition: width .5s var(--ease), height .5s var(--ease), scale .4s var(--ease); }
 .orb .body { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; transition: opacity .5s, filter .5s; }
@@ -112,7 +115,7 @@ button { cursor: pointer; }
 @keyframes rise { from { opacity: 0; translate: 0 8px; } }
 h1, h2 { margin: 0; font-weight: 400; font-family: var(--font-heading); line-height: 1.1; }
 h1 { font-size: 72px; letter-spacing: .02em; margin-bottom: -8px; }
-h2 { font-size: 34px; }
+h2 { font-size: 34px; overflow-wrap: anywhere; }
 .line { margin: 0; font-size: 16px; color: var(--ink); max-width: 30ch; }
 .q { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; max-width: 22ch; overflow-wrap: anywhere; }
 
@@ -168,7 +171,7 @@ h2 { font-size: 34px; }
 .answers { width: 100%; display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .answers > li:not(.ans, .pickrow) { display: contents; }
 .ans { position: relative; width: 100%; min-height: 52px; padding: 8px 46px; border: var(--hair); border-radius: 28px; background: var(--ground); font-size: 16px; line-height: 1.25;
-  display: flex; align-items: center; justify-content: center; text-align: center; transition: background .2s, color .2s, opacity .3s, border-color .2s; animation: rise .45s var(--ease) both; }
+  display: flex; align-items: center; justify-content: center; text-align: center; overflow-wrap: anywhere; transition: background .2s, color .2s, opacity .3s, border-color .2s; animation: rise .45s var(--ease) both; }
 button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .ans.dim { opacity: .45; }
 .ans.look { border-width: 1px; box-shadow: 0 0 0 3px var(--ground), 0 0 0 4px var(--ink); }
@@ -179,7 +182,18 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .ans .votes { position: absolute; right: 10px; top: 50%; translate: 0 -50%; display: flex; flex-direction: row-reverse; flex-wrap: wrap; justify-content: flex-start;
   max-width: calc(5px + 4 * 13px); padding-left: 5px; row-gap: 2px; --orb: 18px; }
 .answers.flying .ans .votes { z-index: 20; }
+/* With names (7 or 8 players) .votes is not its own layer: each flying orb gets one, above every answer box. */
+.answers.flying.named .ans .vote { position: relative; z-index: 20; }
 .ans .votes .vote { display: block; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ground); will-change: transform; }
+/* Seven or more in the round: who wrote it over the answer, who picked it under it, both with names. */
+.answers.named .ans { flex-direction: column; align-items: flex-start; gap: 7px; padding: 10px 16px 11px 52px; border-radius: 24px; text-align: left; }
+.answers.named .who { top: 11px; translate: none; }
+.answers.named .by { display: block; margin-bottom: 1px; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+.answers.named .votes { position: static; translate: none; flex-direction: row; align-items: center; max-width: none; padding: 0; gap: 5px 11px; font-size: 13px; line-height: 1.15; }
+.answers.named .votes .vote { flex: none; margin: 0; }
+.answers.named .pick { display: inline-flex; align-items: center; gap: 5px; }
+.answers.named .lead { color: var(--quiet); }
+.pn { font-weight: 700; overflow-wrap: anywhere; }
 /* The AI's answer looks like the others, black on white; only its orb (the dot-matrix one) marks it. */
 .ans.picked:not(.ai) { border-style: dashed; }
 .ans.mine::before { content: ''; position: absolute; left: 50%; top: -4px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--ground); }

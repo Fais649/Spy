@@ -2,6 +2,7 @@
     // A room: the matrix in the middle, the players' orbs around it, one panel under it per phase.
     import { onDestroy, onMount } from 'svelte';
     import { availableModels } from '@/services/AiEngine';
+    import { api } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
     import CardGallery from '@/spy/CardGallery.svelte';
     import type { CardRules } from '@/spy/cards';
@@ -13,7 +14,7 @@
     import { Fx } from '@/spy/fx';
     import type { Hand } from '@/spy/hand';
     import Icon from '@/spy/Icon.svelte';
-    import { lookFor } from '@/spy/look';
+    import { lookFor, PALETTES } from '@/spy/look';
     import type { Matrix } from '@/spy/matrix';
     import Orb from '@/spy/Orb.svelte';
     import type { OrbState } from '@/spy/Orb.svelte';
@@ -42,6 +43,8 @@
     game.wordLimit = wordLimit;
     // svelte-ignore state_referenced_locally
     game.cardRules = cardRules;
+    // svelte-ignore state_referenced_locally
+    game.maxPlayers = maxPlayers;
 
     let joined = $state(false);
     let nameInput = $state((localStorage.getItem('displayName') || '').trim());
@@ -70,6 +73,9 @@
     let leftName = $state('');
     let secondPick = $state<number | null>(null);
 
+    const csrf =
+        document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
+            ?.content || '';
     const me = $derived(game.localPlayer);
     const nameOf = (id: string | null | undefined, you = 'You') =>
         id === me.id
@@ -102,6 +108,7 @@
     const onTable = $derived(
         joined &&
             !!cardRules &&
+            !game.full &&
             !game.catchingUp &&
             game.settings.cards &&
             game.cardsAllowed &&
@@ -329,6 +336,24 @@
                     { duration: total, easing: 'linear', fill: 'both' },
                 );
                 flights.push(a);
+                // The name appears when its orb has landed.
+                const name = el.parentElement?.querySelector('.pn');
+
+                if (name) {
+                    flights.push(
+                        name.animate(
+                            [
+                                { opacity: 0, offset: 0 },
+                                {
+                                    opacity: 0,
+                                    offset: Math.min(1, leave + flight / total),
+                                },
+                                { opacity: 1, offset: 1 },
+                            ],
+                            { duration: total, fill: 'both' },
+                        ),
+                    );
+                }
             });
             // Back to the resting layers once every orb has landed (or the animations were cancelled).
             Promise.allSettled(flights.map((a) => a.finished)).then(() =>
@@ -393,6 +418,17 @@
             )
             .sort((a, b) => seatMap[a.id] - seatMap[b.id])
             .map((p) => p.id),
+    );
+    // More than six people in the round: names next to the orbs, colours alone no longer tell everybody apart.
+    const named = $derived(
+        !!result &&
+            (ring.length > 6 ||
+                new Set([
+                    ...result.voters,
+                    ...result.answers
+                        .map((a) => a.author_id)
+                        .filter((id) => id !== 'AI'),
+                ]).size > 6),
     );
     const angleOf = (id?: string) => {
         const seat = (id && seatMap[id]) || 0;
@@ -464,7 +500,7 @@
     const seats = $derived.by(() => {
         const list: SeatView[] = [];
 
-        if (!joined || game.phase === 'LOBBY') {
+        if (!joined || (game.phase === 'LOBBY' && !game.full)) {
             for (let i = 0; i < maxPlayers; i++) {
                 if (!joined ? i > 0 : !Object.values(seatMap).includes(i)) {
                     list.push({
@@ -490,6 +526,18 @@
             });
 
             return list;
+        }
+
+        if (game.full) {
+            // Somebody sits everywhere; who it is stays in the room.
+            return Array.from({ length: maxPlayers }, (_, i) => ({
+                key: `taken${i}`,
+                angle: angleAt(i, maxPlayers),
+                colors: PALETTES[i % PALETTES.length],
+                seed: i,
+                state: 'idle' as const,
+                label: 'taken seat',
+            }));
         }
 
         const aimed = table?.aimed ?? null;
@@ -587,6 +635,7 @@
     const stageSize = $derived.by(() => {
         if (
             !joined ||
+            game.full ||
             game.phase === 'LOBBY' ||
             game.phase === 'GAME_OVER' ||
             (game.phase === 'ROUND_RESULT' && showScores)
@@ -605,6 +654,10 @@
     const matrixKey = $derived.by(() => {
         if (!joined) {
             return 'scan';
+        }
+
+        if (game.full) {
+            return 'full';
         }
 
         if (game.phase === 'ROUND_RESULT') {
@@ -629,6 +682,9 @@
         switch (matrixKey) {
             case 'scan':
                 m.show('scan');
+                break;
+            case 'full':
+                m.show('text', { text: 'FULL', ring: 1 });
                 break;
             case 'LOBBY':
                 m.show('text', { text: room.code, ring: 0 });
@@ -760,6 +816,12 @@
         return guest;
     }
     function leave() {
+        // Tell the room and give the seat back now, not when the others notice.
+        if (!game.full) {
+            rtc.leaveRoom(room.id);
+            void api.leaveSeat(room.code).catch(() => {});
+        }
+
         try {
             sessionStorage.removeItem(`spyGuest:${room.code}`);
         } catch {
@@ -878,6 +940,10 @@
     const status = $derived.by(() => {
         if (!joined) {
             return 'Type your name.';
+        }
+
+        if (game.full) {
+            return 'This room is full.';
         }
 
         switch (game.phase) {
@@ -1025,6 +1091,28 @@
                     ><Icon name="arrow" /></button
                 >
             </label>
+        {:else if game.full}
+            <div class="grp" role="status">
+                <h2>This room is full.</h2>
+                <p class="line">
+                    {game.full === 'lost'
+                        ? `You were away for a while and somebody else has your seat in ${room.code}.`
+                        : `${maxPlayers} people are playing in ${room.code}. There is no free seat right now.`}
+                </p>
+                <p class="note">
+                    Keep this page open: when somebody leaves, you come in by
+                    yourself.
+                </p>
+            </div>
+            <form method="post" action="/rooms">
+                <input type="hidden" name="_token" value={csrf} />
+                <button class="pill solid wide" type="submit"
+                    ><Icon name="plus" />New room</button
+                >
+            </form>
+            <button class="pill wide" type="button" onclick={leave}
+                ><Icon name="leave" />Start page</button
+            >
         {:else if game.catchingUp}
             <p class="line" role="status">Joining the room…</p>
         {:else if game.phase === 'LOBBY'}
@@ -1515,6 +1603,7 @@
                 {#if game.myGuess === null && !onTable}
                     <button
                         class="circ l solid"
+                        class:stay={ring.length > 6 && selected !== null}
                         class:wait={selected === null}
                         type="button"
                         aria-label="This one is the AI"
@@ -1593,7 +1682,11 @@
                     {/if}
                 </p>
             </div>
-            <ul class="answers reveal" use:flyVotes={game.resultLive}>
+            <ul
+                class="answers reveal"
+                class:named
+                use:flyVotes={game.resultLive}
+            >
                 {#each ordered as a (a.id)}
                     {@const isAi = a.authorId === 'AI'}
                     {@const picked =
@@ -1625,19 +1718,35 @@
                                     label={author?.name ?? 'a player who left'}
                                 />{/if}
                         </span>
-                        <span>{a.text}</span>
+                        <span class="said">
+                            {#if named}<b class="by"
+                                    >{isAi
+                                        ? 'The AI'
+                                        : author
+                                          ? nameOf(a.authorId)
+                                          : 'A player who left'}</b
+                                >{/if}
+                            {a.text}
+                        </span>
                         {#if voters.length}
                             <span class="votes">
+                                {#if named}<span class="lead">Picked by</span
+                                    >{/if}
                                 {#each voters as v (v.voter_id)}<span
-                                        class="vote"
-                                        data-n={v.n}
-                                        ><Orb
-                                            colors={look(v.voter_id).colors}
-                                            seed={look(v.voter_id).seed}
-                                            label="{nameOf(
-                                                v.voter_id,
-                                            )} picked this"
-                                        /></span
+                                        class="pick"
+                                        ><span class="vote" data-n={v.n}
+                                            ><Orb
+                                                colors={look(v.voter_id).colors}
+                                                seed={look(v.voter_id).seed}
+                                                label="{nameOf(
+                                                    v.voter_id,
+                                                )} picked this"
+                                            /></span
+                                        >{#if named}<span
+                                                class="pn"
+                                                aria-hidden="true"
+                                                >{nameOf(v.voter_id)}</span
+                                            >{/if}</span
                                     >{/each}
                             </span>
                         {/if}

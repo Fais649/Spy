@@ -9,6 +9,7 @@ use App\Game\Guest;
 use App\Game\Questions;
 use App\Game\RoundStats;
 use App\Game\Scoring;
+use App\Game\Seats;
 use App\Game\TestMark;
 use App\Models\Answer;
 use App\Models\CardPlay;
@@ -46,10 +47,16 @@ class RoundController extends Controller
         return $id;
     }
 
+    /** Somebody outside a full room (never got in, or was away so long that the seat went to another) does not play. */
+    private function mustHaveSeat(int $roomId, string $player): void
+    {
+        abort_if(app(Seats::class)->isShutOut($roomId, $player), 403, 'room_full');
+    }
+
     /** A new game in the room: its rounds count together, up to the points to win the host picked. */
     public function game(Request $request, Room $room): JsonResponse
     {
-        $this->player($request);
+        $this->mustHaveSeat($room->id, $this->player($request));
         $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS), 'cards' => 'boolean']);
         $room->increment('game');
         $room->update(['target' => $data['target'], 'cards' => $data['cards'] ?? false]);
@@ -64,10 +71,11 @@ class RoundController extends Controller
     public function store(Request $request, Room $room): JsonResponse
     {
         $caller = $this->player($request);
+        $this->mustHaveSeat($room->id, $caller);
         $data = $request->validate([
             'question' => 'required_unless:ruleset,auto|nullable|string|max:200',
             'ruleset' => 'required|in:one,all,auto',
-            'players' => 'required|array|min:1|max:8',
+            'players' => 'required|array|min:1|max:'.Seats::max(),
             // 'AI' is the author of the AI's answer, never a player.
             'players.*' => 'string|max:40|not_in:AI',
             'ai_device' => 'nullable|string|max:40',
@@ -152,6 +160,7 @@ class RoundController extends Controller
         ]);
         $author = ($data['ai'] ?? false) ? 'AI' : $player;
         $text = trim((string) ($data['text'] ?? ''));
+        $this->mustHaveSeat($round->room_id, $player);
 
         abort_if($round->isClosed() || $round->isLocked() || $round->vote_ends_at !== null, 409, 'answers are closed');
         abort_if($author === $round->asker_id, 422, 'the asker does not answer');

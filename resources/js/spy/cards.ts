@@ -110,7 +110,13 @@ export interface PlayedCard {
 
 export interface PointReason {
     points: number;
-    kind: 'found' | 'double_right' | 'double_wrong' | 'last_right' | 'taken' | 'self';
+    kind:
+        | 'found'
+        | 'double_right'
+        | 'double_wrong'
+        | 'last_right'
+        | 'taken'
+        | 'self';
     voter: string;
     author: string | null;
     named: string | null;

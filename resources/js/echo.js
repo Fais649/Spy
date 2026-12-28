@@ -23,7 +23,7 @@ export const echo = new Echo({
     auth: {
         headers: {
             'X-Guest-ID': tabGuestId,
-            'X-Display-Name': displayName,
+            'X-Display-Name': encodeURIComponent(displayName),
             'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]'))?.content || '',
         },
     },

@@ -4,6 +4,7 @@ use App\Http\Controllers\AiLoadController;
 use App\Http\Controllers\CardController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
+use App\Http\Controllers\SeatController;
 use App\Http\Controllers\StatsController;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -33,6 +34,8 @@ Route::middleware('throttle:rounds')->withoutMiddleware([
     HandleInertiaRequests::class,
     HandleAppearance::class,
 ])->group(function () {
+    Route::post('/rooms/{room:code}/seat', [SeatController::class, 'store'])->name('seats.store');
+    Route::delete('/rooms/{room:code}/seat', [SeatController::class, 'destroy'])->name('seats.destroy');
     // How loading the AI went, for the log.
     Route::post('/rooms/{room:code}/ai-load', AiLoadController::class)->middleware('throttle:ai-load')->name('rooms.ai-load');
     Route::get('/rooms/{room:code}/round', [RoundController::class, 'latest'])->name('rounds.latest');
