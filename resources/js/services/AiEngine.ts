@@ -1,22 +1,12 @@
-import {
-    env,
-    pipeline,
-    TextGenerationChatOutput,
-    TextGenerationOutput,
-    TextGenerationPipeline,
-} from '@huggingface/transformers';
-
-env.allowRemoteModels = false;
-env.allowLocalModels = true;
-env.localModelPath = '/models/';
-// Without Cache Storage (some private modes) transformers.js refuses to load at all: load without caching instead.
-env.useBrowserCache = typeof caches !== 'undefined';
+import type { TextGenerationPipeline } from '@huggingface/transformers';
+import { ENGINE_BYTES, ENGINE_FILE, LoadSum } from '@/services/aiFiles';
+import { loadPipeline } from '@/services/aiPipeline';
 
 export type ModelLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface ModelLoadProgress {
     status: ModelLoadStatus;
-    /** Bytes of the big files that are here, and how many there are in all. */
+    /** Bytes of the model and the engine that are here, and how many there are in all. */
     loaded: number;
     total: number;
     /** Everything is here: the engine starts. */
@@ -262,17 +252,15 @@ class AIEngine {
     private async initModel(): Promise<void> {
         this._status = 'loading';
         const token = ++this.loadToken; // a load that was stopped must not touch what came after it
-        const total =
+        const sum = new LoadSum(
             availableModels.find((m) => m.id === this.currentModelId)?.bytes ??
-            0;
-        const files = new Map<string, number>();
-        let starting = false;
+                0,
+        );
+        const total = sum.total;
         const progress = (loaded: number, file: string) => {
-            if (token !== this.loadToken || !file.includes('onnx/')) return;
-            files.set(file, loaded);
-            const sum = [...files.values()].reduce((a, b) => a + b, 0);
-            starting = total > 0 && sum >= total;
-            this.emitProgress('loading', Math.min(sum, total), total, starting);
+            if (token !== this.loadToken) return;
+            const now = sum.add(loaded, file);
+            this.emitProgress('loading', now.loaded, total, now.starting);
         };
         try {
             if (this.fake) await this.fakeLoad(token, total, progress);
@@ -299,6 +287,7 @@ class AIEngine {
     ): Promise<void> {
         const plan = localStorage.getItem('spyFakeLoad') ?? '1';
         const seconds = Number(plan) || 4;
+        progress(ENGINE_BYTES, ENGINE_FILE);
         for (let t = 0.25; t <= seconds; t += 0.25) {
             await new Promise((r) => setTimeout(r, 250));
             if (token !== this.loadToken) return;
@@ -343,18 +332,11 @@ class AIEngine {
             this.thread = thread;
             return;
         }
-        const generator = (await pipeline(
-            'text-generation',
+        const generator = await loadPipeline(
             this.currentModelId,
-            {
-                device,
-                dtype: 'q4',
-                progress_callback: (p: any) => {
-                    if (p.status === 'progress')
-                        progress(Number(p.loaded ?? 0), p.file ?? '');
-                },
-            },
-        )) as TextGenerationPipeline;
+            device,
+            progress,
+        );
         if (token === this.loadToken) this.generator = generator;
     }
 

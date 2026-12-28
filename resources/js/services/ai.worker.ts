@@ -1,16 +1,8 @@
 // The AI model in its own thread, so the page (timer, typing, the Send button) never freezes while the model
 // downloads, starts or writes. AiEngine talks to it with the messages below and falls back to the page's own
 // thread if a browser cannot start this worker.
-import {
-    env,
-    pipeline,
-    type TextGenerationPipeline,
-} from '@huggingface/transformers';
-
-env.allowRemoteModels = false;
-env.allowLocalModels = true;
-env.localModelPath = '/models/';
-env.useBrowserCache = typeof caches !== 'undefined';
+import type { TextGenerationPipeline } from '@huggingface/transformers';
+import { loadPipeline } from '@/services/aiPipeline';
 
 type In =
     | { type: 'load'; id: number; model: string; device: 'webgpu' | 'wasm' }
@@ -29,19 +21,9 @@ self.onmessage = async (e: MessageEvent<In>) => {
     if (m.type === 'load') {
         try {
             generator = null;
-            generator = (await pipeline('text-generation', m.model, {
-                device: m.device,
-                dtype: 'q4',
-                progress_callback: (p: any) => {
-                    if (p.status === 'progress')
-                        post({
-                            type: 'progress',
-                            id: m.id,
-                            loaded: Number(p.loaded ?? 0),
-                            file: p.file ?? '',
-                        });
-                },
-            })) as TextGenerationPipeline;
+            generator = await loadPipeline(m.model, m.device, (loaded, file) =>
+                post({ type: 'progress', id: m.id, loaded, file }),
+            );
             post({ type: 'loaded', id: m.id });
         } catch (err) {
             post({
