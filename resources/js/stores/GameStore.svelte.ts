@@ -33,7 +33,7 @@ export interface Player {
     modelReady: boolean;
     /** The model could not load on this device: plays as a human, never writes the AI's answer. */
     modelFailed?: boolean;
-    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 with the cards, 5 with the time to choose. */
+    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 with the cards, 5 with the time to choose, 6 asks for a reload itself. */
     ver?: number;
     /** What the device can do with the model (pages from version 2 on). */
     cap?: AiCapability;
@@ -43,7 +43,11 @@ export interface Player {
     away?: boolean;
 }
 
-export const PAGE_VERSION = 5;
+/** Raise it together with App\Game\PageVersion::NEWEST. */
+export const PAGE_VERSION = 6;
+/** Where a page leaves the game for itself when its player loads it again (see reloadPage). */
+const BACK_KEY = 'spyBack';
+const BACK_MS = 120_000;
 
 /** An answer as shown from the reveal on: its slot in the server's order (the same on every device), never its author. */
 export interface Answer {
@@ -179,6 +183,8 @@ export class GameEngine {
     modelLoadMessage = $state<string>('');
     modelError = $state<string | null>(null);
 
+    /** The number of the newest page, as the server says. */
+    private newestPage = $state(0);
     private timerInterval: ReturnType<typeof setInterval> | null = null;
     private timerEnd = 0;
     /** My clock stands until then: I am choosing one of two cards. */
@@ -312,6 +318,7 @@ export class GameEngine {
         setGuest(guest.id, guest.sig);
         if (!this.players.some((p) => p.id === this.localPlayer.id))
             this.players.push(this.localPlayer);
+        this.comeBack();
         this.catchingUp = true; // until the presence channel says who is here
         setTimeout(() => (this.catchingUp = false), 8000);
         this.capability();
@@ -322,7 +329,10 @@ export class GameEngine {
                 this.now = Date.now();
                 if (this.full) return;
                 // My seat, every 10 s: the server gives on only seats that are quiet and not connected.
-                if (tick % 8 === 0) api.seat(this.roomCode).catch(() => {});
+                if (tick % 8 === 0)
+                    api.seat(this.roomCode)
+                        .then((r) => (this.newestPage = r.page ?? 0))
+                        .catch(() => {});
                 if (this.localPlayer.isHost && tick % 4 === 0)
                     rtc.broadcast('SYNC_STATE', this.getSnapshot());
                 // The server's round, every 2.5 s while a game runs: fills in whatever a lost message missed.
@@ -330,6 +340,64 @@ export class GameEngine {
                 if (tick === 10 && !rtc.stateHeard) this.claimHostIfNone();
             }, 1250);
         }
+    }
+
+    /** My page is older than the server's: time to ask for a reload, in the lobby and after a round, never in one. */
+    get askReload() {
+        return (
+            this.newestPage > PAGE_VERSION &&
+            ['LOBBY', 'ROUND_RESULT', 'GAME_OVER'].includes(this.phase)
+        );
+    }
+
+    /** Loads the page again and comes back to the same place, also when everybody does so at once and nobody is left to ask. */
+    reloadPage() {
+        try {
+            sessionStorage.setItem(
+                BACK_KEY,
+                JSON.stringify({
+                    room: this.roomCode,
+                    at: Date.now(),
+                    game: this.getSnapshot(),
+                    result: $state.snapshot(this.result),
+                }),
+            );
+        } catch {
+            /* no storage: the others or the lobby */
+        }
+        location.reload();
+    }
+    private comeBack() {
+        let kept: any = null;
+        try {
+            kept = JSON.parse(sessionStorage.getItem(BACK_KEY) || 'null');
+            sessionStorage.removeItem(BACK_KEY);
+        } catch {
+            return;
+        }
+        if (
+            kept?.room !== this.roomCode ||
+            !kept.game ||
+            Date.now() - kept.at > BACK_MS
+        )
+            return;
+        const d = kept.game;
+        this.settings = d.settings;
+        this.palettes = d.palettes;
+        for (const p of d.players as Player[]) {
+            this.pastScores[p.id] = p.score;
+            if (p.id === this.localPlayer.id) this.localPlayer.score = p.score;
+        }
+        if (!d.roundNumber || (d.phase !== 'GAME_OVER' && !kept.result)) return;
+        this.roundNumber = d.roundNumber;
+        this.roundId = d.roundId;
+        this.askerId = d.askerId;
+        this.currentQuestion = d.currentQuestion;
+        this.roundRuleset = d.roundRuleset;
+        this.scoredRound = d.scoredRound;
+        this.winners = d.winners;
+        this.result = kept.result;
+        this.phase = d.phase;
     }
 
     /** The server refused the room's channel: no seat. Asks again every few seconds and comes in when one is free. */
