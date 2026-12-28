@@ -432,7 +432,11 @@
         visualViewport?.addEventListener('resize', soon);
         layout();
         sync();
+        const placed = panel;
         return () => {
+            // The panel stays on the page after the last round: back into the normal column.
+            placed?.style.removeProperty('transform');
+            placed?.style.removeProperty('max-height');
             ro.disconnect();
             stopWatching?.();
             removeEventListener('resize', size);
