@@ -4,25 +4,15 @@ use App\Game\Guest;
 use App\Game\Presence;
 use App\Game\Seats;
 use App\Models\Room;
+use Illuminate\Broadcasting\Broadcasters\PusherBroadcaster;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
+use Pusher\ApiErrorException;
+use Pusher\Pusher;
 
 function seat_headers(string $id): array
 {
     return ['X-Guest-ID' => $id, 'X-Guest-Sig' => Guest::sign($id), 'Accept' => 'application/json'];
-}
-
-/** Says who is connected, as Reverb would; null: Reverb does not answer. */
-function connected(?array $ids): void
-{
-    app()->instance(Presence::class, new class($ids) extends Presence
-    {
-        public function __construct(private ?array $ids) {}
-
-        public function ids(int $roomId): ?array
-        {
-            return $this->ids;
-        }
-    });
 }
 
 function full_room(int $players = 8): Room
@@ -181,7 +171,7 @@ test('eight players play a round: eight answers with the AI, eight votes, nothin
 })->with(['one', 'all', 'auto']);
 
 test('presence: an empty room (Reverb answers 404) means nobody is connected, other errors mean unknown', function () {
-    $fake = fn (int $code) => new \Illuminate\Broadcasting\Broadcasters\PusherBroadcaster(new class($code) extends \Pusher\Pusher
+    $fake = fn (int $code) => new PusherBroadcaster(new class($code) extends Pusher
     {
         public function __construct(private int $code)
         {
@@ -190,12 +180,12 @@ test('presence: an empty room (Reverb answers 404) means nobody is connected, ot
 
         public function getPresenceUsers(string $channel): object
         {
-            throw new \Pusher\ApiErrorException('{}', $this->code);
+            throw new ApiErrorException('{}', $this->code);
         }
     });
-    \Illuminate\Support\Facades\Broadcast::shouldReceive('connection')->andReturn($fake(404));
+    Broadcast::shouldReceive('connection')->andReturn($fake(404));
     expect((new Presence)->ids(1))->toBe([]);
-    \Illuminate\Support\Facades\Broadcast::swap(new class($fake(500))
+    Broadcast::swap(new class($fake(500))
     {
         public function __construct(private $b) {}
 

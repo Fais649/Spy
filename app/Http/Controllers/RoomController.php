@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Game\Cards\CardTable;
 use App\Game\Guest;
 use App\Game\RoomCode;
 use App\Game\Seats;
@@ -48,6 +49,7 @@ class RoomController extends Controller
             'room' => ['id' => $room->id, 'code' => $room->code],
             'ruleset' => $room->ruleset,
             'guest' => Guest::issue(),
+            'cardRules' => CardTable::pageRules(),
             'maxPlayers' => Seats::max(),
             'wordLimit' => (bool) config('spy.word_limit'),
         ]);

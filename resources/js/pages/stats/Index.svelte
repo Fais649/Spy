@@ -31,6 +31,9 @@
         days,
         questions,
         minPlays,
+        cards,
+        kinds,
+        playedCards,
         viaProxy = false,
     }: {
         total: Totals;
@@ -38,6 +41,10 @@
         days: (Totals & { day: string })[];
         questions: Q[];
         minPlays: number;
+        /** This page shows rounds with cards (else those without); the two are never mixed in one rate. */
+        cards: boolean;
+        kinds: { without: Totals; with: Totals };
+        playedCards: (Totals & { card: string; name: string; times: number })[];
         viaProxy?: boolean;
     } = $props();
 
@@ -81,8 +88,20 @@
         games do not count. A question needs {minPlays} plays before it gets a rate.
     </p>
 
+    <div class="seg" role="group" aria-label="Rounds with or without cards">
+        {#each [false, true] as on (on)}
+            {@const k = on ? kinds.with : kinds.without}
+            <button
+                type="button"
+                aria-pressed={cards === on}
+                onclick={() => router.get('/stats', on ? { cards: 1 } : {})}
+                >{on ? 'With cards' : 'Without cards'}: {pct(k.rate)} ({k.plays})</button
+            >
+        {/each}
+    </div>
+
     <section class="box">
-        <h3>All rounds</h3>
+        <h3>{cards ? 'Rounds with cards' : 'Rounds without cards'}</h3>
         <p class="big">{pct(total.rate)}</p>
         <p class="note">
             {total.caught} of {total.guesses} guesses caught the AI, in {total.plays}
@@ -100,6 +119,30 @@
             {/each}
         </ul>
     </section>
+
+    {#if cards}
+        <section class="box">
+            <h3>Cards played</h3>
+            <ul class="rows">
+                {#each playedCards as c (c.card)}
+                    <li>
+                        <span>{c.name}</span>
+                        <span class="bar"
+                            ><i style="width:{c.rate ?? 0}%"></i></span
+                        >
+                        <b>{c.times}×</b>
+                        <small
+                            >in {c.plays}
+                            {c.plays === 1 ? 'round' : 'rounds'} · AI caught there:
+                            {pct(c.rate)}</small
+                        >
+                    </li>
+                {:else}
+                    <li><span class="note">No card played yet.</span></li>
+                {/each}
+            </ul>
+        </section>
+    {/if}
 
     <section class="box">
         <h3>Over time</h3>

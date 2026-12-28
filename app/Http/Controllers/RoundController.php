@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Events\GuessMade;
 use App\Game\AiDevices;
+use App\Game\Cards\CardTable;
+use App\Game\Cards\Words;
 use App\Game\Guest;
 use App\Game\Questions;
 use App\Game\RoundStats;
@@ -11,11 +13,14 @@ use App\Game\Scoring;
 use App\Game\Seats;
 use App\Game\TestMark;
 use App\Models\Answer;
+use App\Models\CardPlay;
 use App\Models\Room;
 use App\Models\Round;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -72,11 +77,11 @@ class RoundController extends Controller
     public function game(Request $request, Room $room): JsonResponse
     {
         $this->mustBeInRoom($room, $this->player($request));
-        $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS)]);
+        $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS), 'cards' => 'boolean']);
         $room->increment('game');
-        $room->update(['target' => $data['target']]);
+        $room->update(['target' => $data['target'], 'cards' => $data['cards'] ?? false]);
 
-        return response()->json(['game' => $room->game, 'target' => $room->target], 201);
+        return response()->json(['game' => $room->game, 'target' => $room->target, 'cards' => $room->cards], 201);
     }
 
     /**
@@ -91,7 +96,8 @@ class RoundController extends Controller
             'question' => 'required_unless:ruleset,auto|nullable|string|max:200',
             'ruleset' => 'required|in:one,all,auto',
             'players' => 'required|array|min:1|max:'.Seats::max(),
-            'players.*' => 'string|max:40',
+            // 'AI' is the author of the AI's answer, never a player.
+            'players.*' => 'string|max:40|not_in:AI',
         ]);
         $players = array_values(array_unique([...$data['players'], $caller]));
         $ruleset = Scoring::effectiveRuleset($data['ruleset'], count($players));
@@ -105,7 +111,15 @@ class RoundController extends Controller
         }
 
         $question = $auto ? Questions::draw($room->id) : $data['question'];
-        $round = Round::create([
+        $cards = $room->cards && CardTable::works($ruleset, count($players));
+        $before = Round::where('room_id', $room->id)->where('game', $room->game);
+        if ($cards) {
+            // A round whose time is over closes and counts before the next one opens.
+            (clone $before)->whereNull('closed_at')->get()->each->closeIfDone();
+        }
+        $open = fn (): Round => Round::create([
+            'cards' => $cards,
+            'game_round' => $cards ? (clone $before)->whereNotNull('closed_at')->count() + 1 : null,
             'room_id' => $room->id,
             'asker_id' => $auto ? '' : $caller,
             'question' => $question,
@@ -121,6 +135,25 @@ class RoundController extends Controller
             'ai_claimed_at' => $aiDevice === null ? null : now(),
             'ai_seen_at' => $aiDevice === null ? null : now(),
         ]);
+        // With cards one after another (the first statement writes): of two that open a round at once, the second finds the
+        // first one open and takes over its draw, so nobody draws twice or gets more energy.
+        $tap = "round-opened:{$room->id}:$caller:".md5(json_encode([$ruleset, $players, $data['question'] ?? null]));
+        $round = ! $cards ? $open() : DB::transaction(function () use ($room, $before, $open, $tap) {
+            DB::table('rooms')->where('id', $room->id)->update(['updated_at' => now()]);
+            $givenUp = (clone $before)->whereNull('closed_at')->where('cards', true)->orderBy('id')->get();
+            // The same request again within seconds is a double tap: the same round, as long as nothing happened in it.
+            $same = $givenUp->last();
+            if ($same !== null && Cache::get($tap) === $same->id && ! $same->answers()->exists() && ! CardPlay::where('round_id', $same->id)->exists()) {
+                return $same;
+            }
+            $round = $open();
+            Cache::put($tap, $round->id, 3);
+            $table = new CardTable($round);
+            $givenUp->each(fn (Round $old) => $table->takeOver($old));
+            $table->deal();
+
+            return $round->refresh();
+        });
 
         return response()->json([
             'round_id' => $round->id,
@@ -144,12 +177,13 @@ class RoundController extends Controller
     {
         $player = $this->player($request);
         $data = $request->validate([
-            'text' => 'required|string|max:200',
+            'text' => 'present|nullable|string|max:200',
             'ai' => 'boolean',
             'model' => 'nullable|string|max:100',
             'source' => 'nullable|in:model,cut,stored',
         ]);
         $author = ($data['ai'] ?? false) ? 'AI' : $player;
+        $text = trim((string) ($data['text'] ?? ''));
         $this->mustHaveSeat($round->room_id, $player);
 
         abort_if($round->isClosed() || $round->isLocked() || $round->vote_ends_at !== null, 409, 'answers are closed');
@@ -158,16 +192,24 @@ class RoundController extends Controller
         abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
         abort_unless($this->takesPart($round, $player), 403, 'not_in_room');
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
+        $refusal = fn (): ?JsonResponse => $this->wrongText($round, $author, $text);
+        if ($no = $refusal()) {
+            return $no;
+        }
         // The AI's answer comes only from the device that has the job (see AiDevices).
         abort_if($author === 'AI' && ! $round->claimAi($player), 403, 'another device writes the answer of the AI');
 
         try {
-            DB::transaction(function () use ($round, $author, $player, $data) {
-                Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => trim($data['text'])]);
+            DB::transaction(function () use ($round, $author, $player, $text, $refusal) {
+                Answer::create(['round_id' => $round->id, 'author_id' => $author, 'text' => $text]);
                 // Looked at again under the write lock: the answers may have closed, or the job moved, meanwhile.
                 $round->refresh();
                 abort_if($round->isLocked() || $round->isClosed(), 409, 'answers are closed');
                 abort_if($author === 'AI' && $round->ai_device !== $player, 403, 'another device writes the answer of the AI');
+                // A Gag may have come, or a Disguise gone, meanwhile.
+                if ($no = $refusal()) {
+                    throw new HttpResponseException($no);
+                }
             });
         } catch (UniqueConstraintViolationException) {
             abort(409, 'already answered');
@@ -180,6 +222,25 @@ class RoundController extends Controller
 
         // No answer id: ids follow the order of arrival, and nothing before the reveal may hint at the AI's answer.
         return response()->json(['ok' => true], 201);
+    }
+
+    /** Why this text cannot be the player's answer: empty without Disguise, or longer than a Gag allows. */
+    private function wrongText(Round $round, string $author, string $text): ?JsonResponse
+    {
+        $table = $round->cards && $author !== 'AI' ? new CardTable($round) : null;
+        if ($table?->isDisguised($author)) {
+            // The AI's words come when the answers close. What was typed stays for a round without an answer of the AI.
+            return null;
+        }
+        if ($text === '') {
+            return response()->json(['message' => 'The text field is required.', 'errors' => ['text' => ['The text field is required.']]], 422);
+        }
+        $gag = $table?->gagOn($author);
+        if ($gag !== null && ($gag['exact'] ? RoundStats::words($text) !== $gag['words'] : RoundStats::words($text) > $gag['words'])) {
+            return response()->json(['message' => Words::why('gag'), 'error' => 'gag'], 422);
+        }
+
+        return null;
     }
 
     /** The answers close and their order is fixed (the reveal): every device gets the same list. */
@@ -214,6 +275,7 @@ class RoundController extends Controller
 
         $round->closeIfDone();
         abort_if($round->isClosed(), 409, 'the round is closed');
+        abort_if($round->second_ends_at !== null, 409, 'the votes are in');
         abort_unless(in_array($voter, $round->voters, true), 403, 'you do not guess this round');
         abort_unless($round->isLocked(), 409, 'the answers are not shown yet');
         $answerId = $round->answer_order[$data['slot']] ?? null;
@@ -225,7 +287,14 @@ class RoundController extends Controller
         abort_if($round->guesses()->where('voter_id', $voter)->exists(), 409, 'already guessed');
 
         try {
-            $round->guesses()->create(['voter_id' => $voter, 'answer_id' => $answer->id]);
+            DB::transaction(function () use ($round, $voter, $answer) {
+                // Writing first: the round cannot close between this look and the vote.
+                DB::table('rounds')->where('id', $round->id)->update(['updated_at' => now()]);
+                $round->refresh();
+                abort_if($round->isClosed(), 409, 'the round is closed');
+                abort_if($round->second_ends_at !== null, 409, 'the votes are in');
+                $round->guesses()->create(['voter_id' => $voter, 'answer_id' => $answer->id]);
+            });
         } catch (UniqueConstraintViolationException) {
             abort(409, 'already guessed');   // two taps at the same moment: the first one counts
         }

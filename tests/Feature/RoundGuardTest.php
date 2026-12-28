@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
 // Who may move a round on, and requests that must not break it. as_player() and slots_by_author() are in
-// RoundTest.php, connected() (who the websocket server says is there) in SeatTest.php.
+// RoundTest.php, connected() (who the websocket server says is there) in Pest.php.
 
 beforeEach(function () {
     Event::fake([GuessMade::class, RoundClosed::class]);

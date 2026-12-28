@@ -6,34 +6,58 @@ export const PALETTES: string[][] = [
     ['#E84A8A', '#7C5CE8', '#FF9F8F'], // berry
     ['#4CCB85', '#B5D33D', '#2F6B4F'], // moss
     ['#5B3BD6', '#1E2A78', '#B9A6FF'], // night
-    ['#17181C', '#F6E7C8', '#17181C'], // eclipse: black and cream, told apart by light alone
-    ['#C4161C', '#6B0F1A', '#FF5A3C'], // ember
+    ['#F6D9A8', '#E07A4F', '#C96A4E'], // clay
+    ['#FFB3D1', '#A9CBFF', '#EDE4FF'], // frost
 ];
-/** Without a palette from the host (before joining) the orb takes one of the first six, as always. */
-const UNASSIGNED = 6;
+/** Writing on an orb or on a card in its colours: white on these, dark on all others. */
+const DARK = [5];
 
 export const seedOf = (id: string) => {
     let h = 0;
-    for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+
+    for (const c of id) {
+        h = (h * 31 + c.charCodeAt(0)) | 0;
+    }
+
     return Math.abs(h) % 100000;
 };
 
 export const rnd = (s: number) => {
     const x = Math.sin(s * 9301 + 49297) * 233280;
+
     return x - Math.floor(x);
 };
 
 /** The lowest palette nobody in `taken` has; with more than eight, it starts again. */
 export function freePalette(taken: number[]): number {
-    for (let i = 0; i < PALETTES.length; i++) if (!taken.includes(i)) return i;
+    for (let i = 0; i < PALETTES.length; i++) {
+        if (!taken.includes(i)) {
+            return i;
+        }
+    }
+
     return taken.length % PALETTES.length;
 }
 
-export function lookFor(id: string, palette: number | undefined) {
+/** How a player looks: the orb's colours, the ink on them, and the same colours once round (rings). */
+export type Look = {
+    seed: number;
+    colors: string[];
+    ink: string;
+    ring: string;
+};
+
+export function lookFor(id: string, palette: number | undefined): Look {
     const seed = seedOf(id);
+    // Before the host gives one: one of the first six, as it always was.
+    const n = (palette ?? seed % 6) % PALETTES.length;
+    const colors = PALETTES[n];
+
     return {
         seed,
-        colors: PALETTES[(palette ?? seed % UNASSIGNED) % PALETTES.length],
+        colors,
+        ink: DARK.includes(n) ? '#fff' : '#111',
+        ring: `conic-gradient(${colors.join(',')},${colors[0]})`,
     };
 }
 
@@ -53,4 +77,18 @@ export const ICONS: Record<string, string> = {
     wait: 'M7 3h10M7 21h10M8 3l8 9-8 9M16 3l-8 9 8 9',
     // Nobody asks: a die (the question is drawn).
     draw: 'M4.5 4.5h15v15h-15zM8.5 8.25v.5M15.5 8.25v.5M12 11.75v.5M8.5 15.25v.5M15.5 15.25v.5',
+    back: 'M20 12H5M11 6l-6 6 6 6',
+    cards: 'M7 4h10v16H7zM4 7v10M20 7v10',
+    // The ten cards.
+    disguise:
+        'M3 8c3-2 6-2 9 0 3-2 6-2 9 0v3c0 4-3 6-5 6s-4-2-4-4c0 2-2 4-4 4s-5-2-5-6zM6.5 11h3M14.5 11h3',
+    peek: 'M12 4a4 4 0 0 1 2 7.5L15.5 20h-7L10 11.5A4 4 0 0 1 12 4z',
+    double: 'M4 9h10v10H4zM10 5h10v10',
+    second: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 3.5v4h-4',
+    shield: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',
+    pickpocket: 'M4 5h9v14H4zM13 12h7M17 9l3 3-3 3',
+    swap: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4',
+    frame: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M12 9v6M9 12h6',
+    gag: 'M4 5h16v11H10l-4 4v-4H4zM9.5 8l5 5M14.5 8l-5 5',
+    mirror: 'M12 3v18M9 7 4 12l5 5M15 7l5 5-5 5',
 };

@@ -31,12 +31,22 @@ export class CalmTime {
     add(bytes: number, total: number, at: number): number | null {
         this.first ??= at;
         const last = this.samples.at(-1);
-        if (!last || at - last.at >= 500) this.samples.push({ at, bytes });
+
+        if (!last || at - last.at >= 500) {
+            this.samples.push({ at, bytes });
+        }
+
         // The speed of the last 20 s: one short pause does not count much.
-        while (this.samples.length > 2 && at - this.samples[1].at > 20_000)
+        while (this.samples.length > 2 && at - this.samples[1].at > 20_000) {
             this.samples.shift();
+        }
+
         const from = this.samples[0];
-        if (at - this.first < 5000 || bytes <= from.bytes) return this.shown;
+
+        if (at - this.first < 5000 || bytes <= from.bytes) {
+            return this.shown;
+        }
+
         const left =
             ((total - bytes) * (at - from.at)) / (bytes - from.bytes) / 1000;
         const minutes = left / 60;
@@ -44,21 +54,35 @@ export class CalmTime {
         const near = minutes < 0.75 ? 0.5 : Math.round(minutes);
         const up = now !== null && minutes > now * 1.25 + 0.6;
         const down = now !== null && minutes < now - (now > 1 ? 0.7 : 0.4);
-        if (now === null) this.shown = near * 60;
-        else if (!up && !(down && near < now)) this.offSince = null;
-        else if (at - (this.offSince ??= at) >= (up ? 8000 : 3000)) {
+
+        if (now === null) {
+            this.shown = near * 60;
+        } else if (!up && !(down && near < now)) {
+            this.offSince = null;
+        } else if (at - (this.offSince ??= at) >= (up ? 8000 : 3000)) {
             this.shown = near * 60;
             this.offSince = null;
         }
+
         return this.shown;
     }
 }
 
 export function timeWords(seconds: number | null): string {
-    if (seconds === null) return '';
-    if (seconds < 60) return 'less than a minute';
+    if (seconds === null) {
+        return '';
+    }
+
+    if (seconds < 60) {
+        return 'less than a minute';
+    }
+
     const minutes = Math.round(seconds / 60);
-    if (minutes > 60) return 'more than an hour';
+
+    if (minutes > 60) {
+        return 'more than an hour';
+    }
+
     return `about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
 }
 
@@ -68,7 +92,10 @@ export function aiLine(
     me: string,
     name: (id: string) => string,
 ): string {
-    if (!status) return '';
+    if (!status) {
+        return '';
+    }
+
     const mine = status.device === me;
     const where = mine
         ? 'this computer'
@@ -77,6 +104,7 @@ export function aiLine(
           : '';
     // Said while it matters: until the new device is ready.
     let moved = '';
+
     if (status.before && status.device && status.state !== 'ready') {
         const old =
             status.before === me
@@ -87,6 +115,7 @@ export function aiLine(
                 ? `The AI could not load on ${old}. Now ${where} loads it. `
                 : `${old[0].toUpperCase()}${old.slice(1)} is gone. Now ${where} loads the AI. `;
     }
+
     switch (status.state) {
         case 'none':
             return 'The AI needs a computer: someone has to join from one. Phones play without it.';
@@ -97,9 +126,12 @@ export function aiLine(
         case 'starting':
             return `${moved}The AI is loaded and starts now.`;
         case 'loading': {
-            if (status.percent === null)
+            if (status.percent === null) {
                 return `${moved || (mine ? '' : `On ${where}: `)}${moved || mine ? 'Loading' : 'loading'} the AI…`;
+            }
+
             const time = timeWords(status.seconds_left);
+
             return `${moved}Loading the AI${moved || mine ? '' : ` on ${where}`}: ${status.percent} %${time ? `, ${time}` : ''}`;
         }
     }

@@ -12,6 +12,9 @@ final class TestMark
 {
     public static function is(Request $request): bool
     {
+        if (config('spy.all_test')) {
+            return true;
+        }
         $hash = (string) config('spy.test_token_hash');
         $token = (string) $request->header('X-Spy-Test', '');
 

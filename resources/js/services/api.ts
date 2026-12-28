@@ -1,4 +1,5 @@
 import type { AiStatus } from '@/spy/aiText';
+import type { CardResult, CardState } from '@/spy/cards';
 
 // The few calls the game makes to the server: rounds, answers and guesses (see RoundController).
 const guest = { id: '', sig: '' };
@@ -75,6 +76,8 @@ export interface RoundProgress {
     game: number;
     /** Who has answered (author ids, 'AI' included), sorted: never which answer is whose. */
     answered: string[];
+    /** Everybody and the AI have answered. `answered` leaves out others in Disguise until the answers close. */
+    all_answered?: boolean;
     /** The answers are closed and their order is fixed (from the reveal on). */
     locked: boolean;
     /** From the reveal on: the answers in the server's order, as slots with texts. Empty before. */
@@ -87,6 +90,8 @@ export interface RoundProgress {
     voting: boolean;
     /** Whose device writes the AI's answer (older servers do not say). */
     ai_device?: string | null;
+    /** My cards this round (never anybody else's); null in a round without cards. */
+    cards?: CardState | null;
 }
 
 export type RoundState = { closed: true; result: RoundResult } | RoundProgress;
@@ -108,6 +113,8 @@ export interface RoundResult {
     totals?: Record<string, number>;
     /** Who has won (several on a shared win); empty while nobody reached the target. */
     winners?: string[];
+    /** What the cards did; null in a round without cards. */
+    cards?: CardResult | null;
 }
 
 /** What a page tells the server about the AI on its device (see AiDeviceController). */
@@ -147,10 +154,27 @@ export const api = {
         call<{ ok: true }>('DELETE', `/rooms/${code}/seat`, undefined, true),
     aiLoad: (code: string, report: AiLoadReport) =>
         call('POST', `/rooms/${code}/ai-load`, report),
-    newGame: (code: string, target: number) =>
-        call<{ game: number; target: number }>('POST', `/rooms/${code}/games`, {
+    newGame: (code: string, target: number, cards: boolean) =>
+        call<{ game: number; target: number; cards: boolean }>(
+            'POST',
+            `/rooms/${code}/games`,
+            { target, cards },
+        ),
+    /** Plays a card from my hand (or, with `look`, only looks at the answer a Swap would take). */
+    playCard: (round: number, card: number, target?: string, look = false) =>
+        call<RoundState>('POST', `/rounds/${round}/cards`, {
+            card,
             target,
+            look,
         }),
+    takeBackCard: (round: number, play: number) =>
+        call<RoundState>('POST', `/rounds/${round}/cards/back`, { play }),
+    /** The draw: which of the two cards stays, or which one leaves a full hand. */
+    chooseCard: (round: number, card: number) =>
+        call<RoundState>('POST', `/rounds/${round}/cards/choose`, { card }),
+    /** Second guess: another slot, or null to keep my vote. */
+    secondGuess: (round: number, slot: number | null) =>
+        call<RoundState>('POST', `/rounds/${round}/second`, { slot }),
     createRound: (
         code: string,
         question: string | null,

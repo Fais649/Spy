@@ -27,11 +27,12 @@ class Room extends Model
         'game',
         'target',
         'ruleset',
+        'cards',
     ];
 
     protected function casts(): array
     {
-        return ['game' => 'integer', 'target' => 'integer', 'ai_try' => 'integer'];
+        return ['game' => 'integer', 'target' => 'integer', 'ai_try' => 'integer', 'cards' => 'boolean'];
     }
 
     /**

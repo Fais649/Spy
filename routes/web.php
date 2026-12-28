@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AiDeviceController;
 use App\Http\Controllers\AiLoadController;
+use App\Http\Controllers\CardController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
 use App\Http\Controllers\SeatController;
@@ -50,6 +51,10 @@ Route::middleware(['throttle:rounds', RefuseBrokenText::class])->withoutMiddlewa
     Route::post('/rounds/{round}/reveal', [RoundController::class, 'reveal'])->name('rounds.reveal');
     Route::post('/rounds/{round}/voting', [RoundController::class, 'voting'])->name('rounds.voting');
     Route::post('/rounds/{round}/guesses', [RoundController::class, 'guess'])->name('rounds.guess');
+    Route::post('/rounds/{round}/cards', [CardController::class, 'play'])->name('rounds.cards.play');
+    Route::post('/rounds/{round}/cards/back', [CardController::class, 'takeBack'])->name('rounds.cards.back');
+    Route::post('/rounds/{round}/cards/choose', [CardController::class, 'choose'])->name('rounds.cards.choose');
+    Route::post('/rounds/{round}/second', [CardController::class, 'secondGuess'])->name('rounds.second');
     Route::post('/rounds/{round}/absent', [RoundController::class, 'absent'])->name('rounds.absent');
 });
 

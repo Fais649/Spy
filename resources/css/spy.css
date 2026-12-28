@@ -1,4 +1,4 @@
-/* Spy, "watched" redesign. White ground, black 1 px lines, circles and pills on one centre axis.
+/* Spy, "watched" redesign. White ground, black 1 px lines (in the dark the other way round), circles and pills on one centre axis.
    Colour only lives in the players' orbs. Type: Punk Plot (headings, numbers, codes) and Chakra Petch (text, labels),
    as on punk.systems. Fonts and licences: resources/fonts/README.md. */
 @font-face { font-family: 'Punk Plot'; src: url('../fonts/punk-plot.woff2') format('woff2'); font-display: block; }
@@ -6,14 +6,21 @@
 @font-face { font-family: 'Chakra Petch'; font-weight: 700; src: url('../fonts/chakra-petch-700.woff2') format('woff2'); font-display: block; }
 
 :root {
-  color-scheme: light only;
-  --ink: #111; --ground: #fff; --quiet: #5f5f5f; --faint: #d6d6d6;
+  color-scheme: light dark;
+  --ink: #111; --ground: #fff; --quiet: #5f5f5f; --faint: #d6d6d6; --mute: #9a9a9a; --hover: #f3f3f3; --dot: rgba(17,17,17,.22);
+  --card-bg: #111; --card-ink: #fff; --card-dot: rgba(255,255,255,.26);
   --font-heading: 'Punk Plot', 'Chakra Petch', system-ui, sans-serif;
   --font-text: 'Chakra Petch', system-ui, sans-serif;
   --s1: 5px; --s2: 8px; --s3: 13px; --s4: 21px; --s5: 34px; --s6: 55px; --s7: 89px;
   --hair: 1px solid var(--ink);
   --col: 420px;
   --ease: cubic-bezier(.2,.7,.2,1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f4f4f4; --ground: #0d0d0e; --quiet: #a6a6a6; --faint: #3a3a3c; --mute: #7d7d80; --hover: #1c1c1e; --dot: rgba(244,244,244,.24);
+    --card-bg: #f4f4f4; --card-ink: #111; --card-dot: rgba(17,17,17,.24);
+  }
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; font-synthesis: none; }
@@ -30,7 +37,6 @@ button { cursor: pointer; }
 /* The stage: the dot matrix in the middle, the players' orbs around it. */
 .stage { --m: 180px; --orb: 48px; position: relative; width: calc(var(--m) + 2 * var(--orb) + 76px); height: calc(var(--m) + 2 * var(--orb) + 76px); flex: none; margin-bottom: 6px;
   transition: width .5s var(--ease), height .5s var(--ease); }
-.stage.scored { margin-bottom: 30px; }
 .stage.mid { --m: 140px; --orb: 42px; }
 .stage.small { --m: 100px; --orb: 32px; }
 .matrix { position: absolute; left: 50%; top: 50%; width: var(--m); height: var(--m); translate: -50% -50%; border-radius: 50%;
@@ -38,45 +44,41 @@ button { cursor: pointer; }
 .matrix canvas { width: 100%; height: 100%; display: block; }
 .matrix::after { content: ''; position: absolute; inset: -9px; border: var(--hair); border-radius: 50%; pointer-events: none; }
 
-.seat { position: absolute; left: 50%; top: 50%; width: var(--orb); translate: -50% calc(var(--orb) / -2); display: flex; flex-direction: column; align-items: center;
-  transition: left .5s var(--ease), top .5s var(--ease), width .5s var(--ease), opacity .4s; }
-.seat .nm { margin-top: 6px; font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
-.seat .sc { margin-top: 5px; font: 21px/1 var(--font-heading); }
-.seat.up { flex-direction: column-reverse; translate: -50% calc(-100% + var(--orb) / 2); }
-.seat.up .nm { margin: 0 0 6px; }
-.seat.up .sc { margin: 0 0 5px; }
-.seat .sc:empty { display: none; }
-/* Side seats: the score sits beside the orb, on the outer side, so it never reaches the seat below. */
-.seat.l .sc, .seat.r .sc { position: absolute; top: calc(var(--orb) / 2); translate: 0 -50%; margin: 0; }
-.seat.l .sc { right: calc(100% + 14px); }
-.seat.r .sc { left: calc(100% + 14px); }
+.seat { position: absolute; left: 50%; top: 50%; width: var(--orb); height: var(--orb); translate: -50% -50%; z-index: 9;
+  transition: left .5s var(--ease), top .5s var(--ease), width .5s var(--ease), height .5s var(--ease), opacity .25s; }
+.seat .nm { position: absolute; left: 50%; top: calc(100% + 6px); translate: -50% 0; max-width: var(--nm, 120px); overflow: hidden; text-overflow: ellipsis; padding: 2px 3px 3px; margin: -2px 0 -3px; text-shadow: 0 0 2px var(--ground), 0 0 2px var(--ground), 0 0 3px var(--ground), 0 0 3px var(--ground), 0 0 4px var(--ground);
+  font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.seat.up .nm { top: auto; bottom: calc(100% + 6px); }
+/* The points stand on the orb, in the ink of its colours. */
+/* Points are in the text font: a 1 and a 7 of Punk Plot look the same at this size. */
+.seat .sc { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 700 max(17px, calc(var(--orb) * .45))/1 var(--font-text); color: #111; opacity: 0; scale: .4; transition: opacity .25s, scale .3s cubic-bezier(.3,1.5,.5,1); }
+.seat .sc.on { opacity: 1; scale: 1; }
+/* The ring around a target, in the colours of the one who plays. */
+.seat .aim { position: absolute; inset: -8px; border-radius: 50%; opacity: 0; scale: 1.5; transition: opacity .18s, scale .3s cubic-bezier(.3,1.5,.5,1); pointer-events: none;
+  background: var(--by, var(--ink)); -webkit-mask: radial-gradient(closest-side, #0000 calc(100% - 4px), #000 calc(100% - 3.4px)); mask: radial-gradient(closest-side, #0000 calc(100% - 4px), #000 calc(100% - 3.4px)); }
+.seat .aim.on { opacity: 1; scale: 1; }
+/* Picking a player: who can be picked calls, the others step back. The place to tap is 52 px at least. */
+.seat.can, .seat.cannot { cursor: pointer; }
+.seat.can::before, .seat.cannot::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(52px, 100%); height: max(52px, 100%); translate: -50% -50%; border-radius: 50%; }
+.seat.can { z-index: 45; }
+.seat.can .orb .hoop { opacity: 1; border-style: solid; animation: call 1.3s infinite var(--ease); }
+.seat.cannot { opacity: .3; }
+@keyframes call { 0% { scale: 1; opacity: 1; } 70%, 100% { scale: 1.3; opacity: 0; } }
+/* Last place near the end: a right guess counts double. */
+.seat .boost { position: absolute; right: calc(50% + var(--orb) * .22); bottom: calc(50% + var(--orb) * .18); min-width: 24px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ink); color: var(--ground);
+  box-shadow: 0 0 0 2px var(--ground); font: 700 12px/18px var(--font-text); text-align: center; animation: stamp .4s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes stamp { from { scale: 2.2; opacity: 0; } }
 .stage.spin .seat { transition: width .5s var(--ease), opacity .4s; }
 .seat.center { --orb: 92px; z-index: 2; }
 .seat.center .nm { display: none; }
 .seat .nm:empty { display: none; }
-.seat:has(.orb[data-state=chosen]) .nm { margin-top: 13px; }
-.seat.up:has(.orb[data-state=chosen]) .nm { margin: 0 0 13px; }
+.seat:has(.orb[data-state=chosen]) .nm { top: calc(100% + 13px); }
+.seat.up:has(.orb[data-state=chosen]) .nm { top: auto; bottom: calc(100% + 13px); }
 .seat.out .nm { color: var(--quiet); text-decoration: line-through; }
 
-/* Seven or eight players: a smaller matrix, and names that break into lines instead of running into each other. */
-.stage.eight { --m: 150px; --orb: 42px; margin: 17px 0 21px; }
-.stage.eight.mid { --m: 136px; --orb: 38px; }
-.stage.eight.small { --m: 128px; --orb: 32px; }
-.stage.eight .nm { width: max-content; max-width: 190px; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; text-align: center; line-height: 1.08; }
-.stage.eight .seat.l .nm, .stage.eight .seat.r .nm { max-width: 92px; }
-.stage.eight .seat:has(.orb[data-state=chosen]) .nm { margin-top: 11px; }
-.stage.eight .seat.up:has(.orb[data-state=chosen]) .nm { margin: 0 0 11px; }
-.stage.eight .seat.up.l .sc, .stage.eight .seat.up.r .sc { top: auto; bottom: calc(var(--orb) / 2); translate: 0 50%; }
-.stage.eight .seat.up:not(.l, .r) .nm { margin-bottom: 10px; }
-.stage.eight .seat.up:not(.l, .r):has(.orb[data-state=chosen]) .nm { margin-bottom: 14px; }
-.stage.eight .seat:not(.l, .r, .up) .nm { margin-top: 10px; }
-.stage.eight .seat:not(.l, .r, .up):has(.orb[data-state=chosen]) .nm { margin-top: 14px; }
-.stage.eight.scored { margin: 38px 0; }
-/* Up to nine answers are longer than the screen: the button to confirm a pick stays in view. */
-.circ.stay { position: sticky; bottom: calc(var(--s3) + env(safe-area-inset-bottom, 0px)); z-index: 5; box-shadow: 0 0 0 5px var(--ground); }
 
 /* Orb, after haus8's: a few soft colour blobs drifting inside a circle. */
-.orb { position: relative; width: var(--orb); height: var(--orb); transition: width .5s var(--ease), height .5s var(--ease), scale .4s var(--ease); }
+.orb { position: relative; display: block; width: var(--orb); height: var(--orb); transition: width .5s var(--ease), height .5s var(--ease), scale .4s var(--ease); }
 .orb .body { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; transition: opacity .5s, filter .5s; }
 .orb .blob { position: absolute; left: 50%; top: 50%; width: 125%; height: 125%; margin: -62.5% 0 0 -62.5%; border-radius: 50%; will-change: transform; }
 .orb .hoop, .orb .rip { position: absolute; inset: -5px; border-radius: 50%; border: var(--hair); opacity: 0; pointer-events: none; }
@@ -96,7 +98,7 @@ button { cursor: pointer; }
 .orb[data-state=out] .body { opacity: 0; }
 .orb[data-state=out] .hoop { opacity: 1; inset: 0; border-style: dashed; }
 .orb[data-state=empty] .body { opacity: 0; }
-.orb[data-state=empty] .hoop { opacity: 1; inset: 0; border: 1px dashed #9a9a9a; }
+.orb[data-state=empty] .hoop { opacity: 1; inset: 0; border: 1px dashed var(--mute); }
 .orb[data-state=error] .body { filter: grayscale(1); opacity: .5; }
 .orb[data-state=error] .hoop { opacity: 1; inset: 0; border: 1px dashed var(--ink); }
 .orb[data-state=error] .prog .bar { stroke-dasharray: 3 4 !important; stroke-dashoffset: 0 !important; }
@@ -127,10 +129,10 @@ h2 { font-size: 34px; overflow-wrap: anywhere; }
 .circ svg, .pill svg { width: 22px; height: 22px; flex: none; }
 .circ.s svg { width: 18px; height: 18px; }
 .circ.l svg { width: 26px; height: 26px; }
-.circ:disabled, .pill:disabled { background: var(--ground); color: #9a9a9a; border: 1px dashed #9a9a9a; cursor: default; }
+.circ:disabled, .pill:disabled { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); cursor: default; }
 .circ svg.wait { position: absolute; inset: -7px; width: calc(100% + 14px) !important; height: calc(100% + 14px) !important; rotate: -90deg; pointer-events: none; }
 .circ .wait circle { fill: none; stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; transition: stroke-dashoffset .4s var(--ease); }
-@media (hover: hover) { .pill:not(:disabled):not(.solid):hover, .circ:not(:disabled):not(.solid):hover { background: #f3f3f3; } }
+@media (hover: hover) { .pill:not(:disabled):not(.solid):hover, .circ:not(:disabled):not(.solid):hover { background: var(--hover); } }
 .pill:not(:disabled):active, .circ:not(:disabled):active { scale: .97; }
 
 /* Text entry: a pill on the axis; words counted as dots. */
@@ -148,7 +150,7 @@ h2 { font-size: 34px; overflow-wrap: anywhere; }
 .code input::placeholder { font-family: var(--font-text); font-size: 16px; letter-spacing: 0; text-indent: 0; text-transform: none; }
 .words { display: flex; align-items: center; gap: 6px; height: 14px; }
 .words i { width: 7px; height: 7px; border-radius: 50%; border: var(--hair); transition: background .15s, scale .15s; }
-.words i.opt { border-color: #9a9a9a; }
+.words i.opt { border-color: var(--mute); }
 .words i.on { background: var(--ink); border-color: var(--ink); }
 .words i.on:last-of-type { animation: tick .25s; }
 .words .over { width: 12px; height: 12px; display: none; }
@@ -166,6 +168,7 @@ h2 { font-size: 34px; overflow-wrap: anywhere; }
 
 /* Answers. */
 .answers { width: 100%; display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.answers > li:not(.ans, .pickrow) { display: contents; }
 .ans { position: relative; width: 100%; min-height: 52px; padding: 8px 46px; border: var(--hair); border-radius: 28px; background: var(--ground); font-size: 16px; line-height: 1.25;
   display: flex; align-items: center; justify-content: center; text-align: center; overflow-wrap: anywhere; transition: background .2s, color .2s, opacity .3s, border-color .2s; animation: rise .45s var(--ease) both; }
 button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
@@ -207,17 +210,12 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 @media (min-width: 720px) {
   :root { --col: 460px; }
   .stage { --m: 230px; --orb: 58px; }
-  .stage.scored { margin-bottom: 30px; }
 .stage.mid { --m: 176px; --orb: 50px; }
   .stage.small { --m: 124px; --orb: 38px; }
-  .stage.eight { --m: 210px; --orb: 54px; }
-  .stage.eight.mid { --m: 176px; --orb: 48px; }
-  .stage.eight.small { --m: 140px; --orb: 38px; }
   h1 { font-size: 89px; }
 }
 @media (max-height: 740px) and (max-width: 719px) {
   .stage { --m: 150px; --orb: 42px; }
-  .stage.scored { margin-bottom: 30px; }
 .stage.mid { --m: 120px; --orb: 38px; }
   .stage.small { --m: 90px; --orb: 30px; }
 }
@@ -231,7 +229,7 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .codepill { font: 700 18px/1 var(--font-text); letter-spacing: .3em; padding-right: calc(var(--s4) - .3em); }
 .codepill svg { margin-right: 4px; }
 .seg button:disabled, .seg button.off { cursor: default; }
-.seg button:disabled:not([aria-pressed=true]), .seg button.off:not([aria-pressed=true]) { color: #9a9a9a; }
+.seg button:disabled:not([aria-pressed=true]), .seg button.off:not([aria-pressed=true]) { color: var(--mute); }
 .seg[aria-disabled=true] button[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .note { margin: 0; font-size: 14px; color: var(--quiet); max-width: 32ch; }
 .aistate { margin: 0; font-size: 16px; line-height: 1.35; color: var(--ink); max-width: min(34ch, 100%); text-align: center; text-wrap: balance; font-variant-numeric: tabular-nums; }
@@ -242,7 +240,14 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .orb[data-state=loading] .hoop { opacity: .6; border-style: dashed; animation: spin 6s linear infinite; }
 
 /* Send with too few or too many words: looks waiting, still answers a tap with what is missing. */
-.circ.wait { background: var(--ground); color: #9a9a9a; border: 1px dashed #9a9a9a; }
+.circ.wait { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); }
+/* The lobby: starting stays in reach, however much there is to choose. */
+.start { position: sticky; bottom: 0; z-index: 3; width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: 18px 0 calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(#0000, var(--ground) 18px); }
+.lobby.col { padding-bottom: 0; }
+@media (max-height: 1000px) { .lobby .stage { --m: 150px; --orb: 42px; } }
+@media (max-height: 860px) { .lobby .stage { --m: 128px; --orb: 36px; } }
+@media (max-height: 760px) { .lobby .stage { --m: 104px; --orb: 32px; } .lobby .panel { gap: var(--s3); } .lobby .grp { gap: var(--s2); } }
 .hint { margin: 0; font-size: 14px; color: var(--ink); border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 14px; max-width: 32ch; text-align: center; }
 
 /* Analytics page (/stats): the same white, thin black lines. */
@@ -268,3 +273,175 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .stats .seg button { font: 700 14px/1 var(--font-text); }
 .stats > .note { margin: 0; max-width: none; text-align: left; align-self: stretch; }
 .stats summary b.few { font: 700 13px/1.4 var(--font-text); color: var(--quiet); }
+
+/* ---------- Cards ----------
+   One card. It is always laid out at reading size and only ever scaled, so it has the same proportions everywhere:
+   25 dots wide, 35 dots high. 1em is a 24th of its width. */
+.card { --k: 1; position: absolute; left: 0; top: 0; width: 240px; height: 336px; margin: -168px 0 0 -120px; padding: 0; border: 0; background: none;
+  font-size: 10px; color: var(--card-ink); perspective: 960px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; text-align: left; }
+.card .turn { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .5s cubic-bezier(.45,.05,.2,1); }
+.card.down .turn { transform: rotateY(180deg); }
+.card .side { position: absolute; inset: 0; border-radius: 1.7em; background: var(--card-bg); overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  box-shadow: 0 0 0 calc(1.6px / var(--k)) var(--ground); }
+.card .side.back { transform: rotateY(180deg); }
+.card canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.card .face { position: absolute; left: 1.7em; right: 1.5em; top: 21.6em; display: block; height: auto; }
+.card .nm { display: block; font: 3.3em/1 var(--font-heading); letter-spacing: .02em; white-space: nowrap; }
+.card .nm.long { font-size: 2.4em; line-height: 1.37; }
+.card .tx { display: block; margin-top: .5em; font-size: 1.5em; line-height: 1.22; text-wrap: pretty; }
+.card .tx.long { font-size: 1.36em; }
+/* What it costs: one charge cell for each energy that goes in. */
+.card .cost { display: flex; gap: .42em; margin-bottom: .7em; }
+.card .cost i { width: .82em; height: 1.9em; background: currentColor; }
+.card .cost i.in { animation: got .32s cubic-bezier(.3,1.5,.5,1); }
+@keyframes got { 40% { scale: 1.15 1.35; } }
+/* Rare: the colours of the orbs run once round the edge. */
+.card .rim { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; display: none; padding: calc(2.2px / var(--k)); z-index: 1;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.card[data-rare] .rim { display: block; }
+.card .rim::before { content: ''; position: absolute; left: 50%; top: 50%; width: 180%; aspect-ratio: 1; translate: -50% -50%;
+  background: conic-gradient(#FF7A59, #B464FF, #3D8BE0, #2EC4B6, #A0E7E5, #FFD23F, #FF8C42, #E84A8A, #7C5CE8, #FF7A59); animation: spin 9s linear infinite; }
+/* Played: the card fills with the orb of the one who played it, starting where the energy went in. */
+.card .flood { position: absolute; left: -90%; top: -40%; width: 280%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; scale: 0; transform-origin: 38% 70%; transition: scale .45s cubic-bezier(.3,.1,.3,1); }
+.card.owned .flood { scale: 1; }
+.card .flood .blob { position: absolute; left: 50%; top: 50%; width: 62%; height: 62%; margin: -31% 0 0 -31%; border-radius: 50%; }
+.card .rim, .card .flood, .card canvas, .card .face { pointer-events: none; }
+.card.off .face { opacity: .62; }
+.card.off .rim::before { animation-play-state: paused; opacity: .45; }
+.card.gone { visibility: hidden; }
+/* On the move: the browser keeps one sharp picture of it and only moves that. */
+.card.hot, .card.hot .side { will-change: transform; }
+.card .turn.tilt { transition: transform .12s linear; }
+
+/* The table: everything has its place on the screen (table.svelte.ts), nothing pushes anything. */
+.col.table { position: fixed; inset: 0; max-width: none; min-height: 0; padding: env(safe-area-inset-top, 0px) 0 0; display: block; overflow: hidden; overflow: clip; }
+.table .stage { position: absolute; margin: 0; transition: width .5s var(--ease), height .5s var(--ease), left .5s var(--ease), top .5s var(--ease); }
+.layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; overflow: clip; }
+.layer .card { pointer-events: auto; }
+.layer .fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 60; pointer-events: none; }
+.table .panel { position: absolute; left: 50%; top: 0; width: min(100vw - 26px, 460px); gap: var(--s3); transition: opacity .2s; }
+.table .panel.away { opacity: .07; pointer-events: none; }
+.table .panel > * { flex: none; }
+.table .circ.l { width: 56px; height: 56px; }
+.table .circ.l svg { width: 22px; height: 22px; }
+.table .quote { padding: 9px var(--s4); margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.table .q { text-wrap: balance; }
+.table .line { text-wrap: balance; max-width: 34ch; }
+.table .hint { max-width: none; border-radius: 99px; }
+/* The vote: the button that sends it sits in the chosen answer. */
+.pickrow { position: relative; flex: none; }
+.pickrow .circ { position: absolute; right: 1px; top: 50%; translate: 0 -50%; background: var(--ground); color: var(--ink); border-color: var(--ink); animation: pop .25s var(--ease); }
+.pickrow .circ:active { scale: .94; }
+/* Answers that do not fit scroll among themselves; the button under them stays. */
+.table .panel > .answers { flex: 0 1 auto; min-height: 96px; gap: 6px; overflow-y: auto; overscroll-behavior: contain; padding: 5px; margin: -5px -5px 0; width: calc(100% + 10px); scrollbar-width: thin; }
+.table .answers .ans { min-height: 46px; padding-block: 6px; flex: none; }
+/* Something is left above or below: the edges fade. */
+.table .panel > .scrolls { -webkit-mask: linear-gradient(#0000, #000 9px, #000 calc(100% - 22px), #0000); mask: linear-gradient(#0000, #000 9px, #000 calc(100% - 22px), #0000); }
+.two { width: 100%; height: clamp(150px, 34svh, 250px); }
+
+/* Energy: charge cells over the hand. Square, plain ink: round is for people and pictures. */
+.energy { position: absolute; left: 50%; top: 0; display: flex; gap: 4px; padding: 4px 12px; background: var(--ground); border-radius: 99px; transition: transform .35s var(--ease), opacity .2s; z-index: 4; }
+.energy > span { position: relative; width: 9px; height: 20px; box-shadow: inset 0 0 0 1px var(--mute); }
+.energy > span i { position: absolute; inset: 0; background: var(--ink); transform: scaleY(0); transform-origin: 50% 100%; transition: transform .26s var(--ease); }
+.energy .on i { transform: none; }
+.energy > span.later { height: 3px; align-self: flex-end; box-shadow: none; background: var(--mute); }
+.energy.wants .on.next { animation: next .6s infinite alternate ease-in-out; }
+@keyframes next { to { translate: 0 -5px; } }
+.spark { position: absolute; left: 0; top: 0; width: 9px; height: 20px; margin: -10px 0 0 -4.5px; z-index: 55; background: var(--ink); }
+/* What can be done with the card being read. */
+.act { position: absolute; left: 50%; top: 0; z-index: 50; pointer-events: none; display: flex; opacity: 0; transition: opacity .15s; }
+.act.on { opacity: 1; }
+.act.on button { pointer-events: auto; }
+.act .pill { height: 48px; box-shadow: 0 0 0 3px var(--ground); }
+.act .say { border-style: dashed; font-weight: 400; font-size: 15px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; line-height: 1.2; }
+
+/* One sentence with the orbs of the people in it. */
+.told { margin: 0; min-height: 44px; width: 100%; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 0 .3em; font-size: 17px; line-height: 22px; font-weight: 700; }
+.told .orb { --orb: 16px; display: inline-block; vertical-align: -2px; margin-right: 5px; }
+.told > span { white-space: nowrap; }
+.told q { font-weight: 400; quotes: none; overflow-wrap: anywhere; }
+
+/* The end of a round with cards: who wrote what, with the marks of the cards. */
+.answers.show .ans { justify-content: flex-start; text-align: left; padding: 5px 12px 5px 50px; animation: none; transition: transform .3s var(--ease); }
+.answers.show .said { flex: 1; min-width: 0; padding-top: 14px; font-size: 15px; line-height: 1.15; overflow-wrap: anywhere; }
+.answers.show:not(.done) .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.answers.show .who { left: 7px; --orb: 32px; }
+.answers.show .by { position: absolute; left: 50px; top: 6px; font-size: 11px; font-weight: 700; line-height: 1; transition: opacity .15s; }
+.answers.show .ans:has(.votes) { padding-right: 12px; }
+.answers.show .votes { position: static; translate: none; flex-direction: row; justify-content: flex-end; flex: none; max-width: 78px; margin-left: 6px; padding-left: 5px; --orb: 20px; min-height: 20px; transition: opacity .15s; }
+.answers.show .votes .orb { margin-left: -5px; box-shadow: 0 0 0 2px var(--ground); border-radius: 50%; transition: scale .3s cubic-bezier(.3,1.5,.5,1), margin .3s var(--ease); }
+.answers.show .votes .orb.twice { scale: 1.6; margin: 0 9px; }
+.answers.show .votes .orb b { position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px/1 var(--font-text); color: #111; }
+.answers.show .aim { position: absolute; inset: -4px; border-radius: 30px; background: var(--by); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  padding: 3px; opacity: 0; scale: 1.06 1.3; transition: opacity .18s, scale .3s cubic-bezier(.3,1.5,.5,1); pointer-events: none; }
+.answers.show .aimed .aim { opacity: 1; scale: 1; }
+.answers.show .tag { flex: none; margin-left: 8px; font-size: 11px; font-weight: 700; line-height: 1; border-radius: 99px; padding: 5px 8px; background: var(--by); color: var(--by-ink, #111); animation: stamp .3s cubic-bezier(.3,1.5,.5,1) both; }
+.ans.squeeze { animation: squeeze .42s var(--ease) !important; }
+@keyframes squeeze { 35% { transform: scaleX(.8); } }
+.ans.read .said { background: linear-gradient(90deg, #0000, var(--faint), #0000) no-repeat -60% 0 / 45% 100%; animation: read .5s ease-in-out; }
+@keyframes read { to { background-position: 160% 0; } }
+.ans.melt.over { background: none; }
+.answers.show .melt .by, .answers.show .melt .votes { opacity: 0; }
+.ans.melt .orb.ai .body { background: none; box-shadow: none; }
+.ans .who .worn { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; }
+.ans .who .worn canvas { width: 100%; height: 100%; display: block; }
+/* Skip: what is still moving arrives at once. */
+.fast .layer *, .fast .table .stage *, .fast .answers.show * { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+
+/* Where the points come from. */
+.pts { width: 100%; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.table .panel > .pts { flex: 0 1 auto; min-height: 96px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.pts li { flex: none; display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; --orb: 26px; font-size: 15px; line-height: 1.25; padding: 6px 14px 6px 10px; border: var(--hair); border-radius: 23px; }
+.pts .p { font: 700 20px/1 var(--font-text); }
+.pts small { display: block; color: var(--quiet); font-size: 13px; }
+
+/* How many others picked an answer (Second guess). */
+.ans .tally { position: absolute; right: 14px; top: 50%; translate: 0 -50%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; max-width: 34px; }
+.ans .tally i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.row.wrap { flex-wrap: wrap; }
+.pill.wait { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); }
+/* Not a button: who it waits for. */
+.pill.still { background: none; color: var(--quiet); border: 1px dashed var(--mute); font-weight: 400; font-size: 15px; padding: 0 var(--s3); max-width: 190px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 50px; }
+
+/* Lobby: the switch for a game with cards. */
+.cardswitch { height: 60px; padding: 0 var(--s4) 0 0; border: var(--hair); border-radius: 30px; background: none; display: inline-flex; align-items: center; gap: var(--s2); overflow: hidden; }
+.cardswitch .fan { position: relative; width: 132px; height: 60px; flex: none; }
+.cardswitch .card { pointer-events: none; }
+.cardswitch .knob { width: 40px; height: 24px; border: var(--hair); border-radius: 99px; padding: 3px; flex: none; }
+.cardswitch .knob i { display: block; width: 16px; height: 16px; border-radius: 50%; border: var(--hair); transition: transform .25s var(--ease), background .2s; }
+.cardswitch[aria-checked=true] .knob { background: var(--ink); }
+.cardswitch[aria-checked=true] .knob i { background: var(--ground); transform: translateX(16px); }
+.cardswitch b { font-size: 14px; min-width: 58px; text-align: left; }
+.cardswitch.off { border-color: var(--mute); cursor: default; }
+.cardswitch.off:not([aria-checked=true]) { color: var(--mute); }
+.cardswitch.off:not([aria-checked=true]) .fan { opacity: .4; }
+
+/* All cards, to look at in the lobby. */
+.all { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; background: var(--ground); color: var(--ink); overflow-y: auto; padding: env(safe-area-inset-top, 0px) 13px 55px; }
+.all header { position: sticky; top: 0; z-index: 5; background: var(--ground); display: flex; align-items: center; justify-content: space-between; padding: 8px 0; max-width: 1280px; margin: 0 auto; }
+.all .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--gw), max-content)); justify-content: center; gap: 13px; max-width: 1280px; margin: 8px auto 0; }
+.all .cell { position: relative; width: var(--gw); height: calc(var(--gw) * 1.4); }
+
+/* This device has lost the room. */
+.lost { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 8px); translate: -50% 0; z-index: 90; width: max-content; max-width: calc(100vw - 16px); display: flex; align-items: center; gap: var(--s3); padding: 5px 5px 5px 18px;
+  border: 1px dashed var(--ink); border-radius: 99px; background: var(--ground); font-size: 14px; line-height: 1.2; animation: rise .3s var(--ease) both; }
+.lost .pill { height: 44px; padding: 0 var(--s3); font-size: 14px; }
+.lost-room { opacity: .35; pointer-events: none; transition: opacity .3s; }
+
+/* The end of the game. */
+.cheer { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 60; }
+.standings { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 380px; }
+.standings li { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 7px; border: 1px solid var(--faint); border-radius: 99px; --orb: 26px; font-size: 15px; }
+.standings li.won { border-color: var(--ink); }
+.standings .p { font: 700 20px/1 var(--font-text); }
+
+@media (max-height: 780px) {
+  .table .answers .ans { min-height: 44px; }
+  .table .panel > .answers { gap: 5px; }
+  .table .q { font-size: 20px; }
+  .table .panel { gap: 10px; }
+}
+@media (max-width: 380px) {
+  .cardswitch { padding-right: var(--s3); }
+  .cardswitch .fan { width: 124px; }
+}
