@@ -30,7 +30,7 @@ button { cursor: pointer; }
 /* The stage: the dot matrix in the middle, the players' orbs around it. */
 .stage { --m: 180px; --orb: 48px; position: relative; width: calc(var(--m) + 2 * var(--orb) + 76px); height: calc(var(--m) + 2 * var(--orb) + 76px); flex: none; margin-bottom: 6px;
   transition: width .5s var(--ease), height .5s var(--ease); }
-.stage.scored { margin-bottom: 30px; }
+.stage.scored { margin-block: 28px 30px; }
 .stage.mid { --m: 140px; --orb: 42px; }
 .stage.small { --m: 100px; --orb: 32px; }
 .matrix { position: absolute; left: 50%; top: 50%; width: var(--m); height: var(--m); translate: -50% -50%; border-radius: 50%;
@@ -178,14 +178,14 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 @media (min-width: 720px) {
   :root { --col: 460px; }
   .stage { --m: 230px; --orb: 58px; }
-  .stage.scored { margin-bottom: 30px; }
+  .stage.scored { margin-block: 28px 30px; }
 .stage.mid { --m: 176px; --orb: 50px; }
   .stage.small { --m: 124px; --orb: 38px; }
   h1 { font-size: 89px; }
 }
 @media (max-height: 740px) and (max-width: 719px) {
   .stage { --m: 150px; --orb: 42px; }
-  .stage.scored { margin-bottom: 30px; }
+  .stage.scored { margin-block: 28px 30px; }
 .stage.mid { --m: 120px; --orb: 38px; }
   .stage.small { --m: 90px; --orb: 30px; }
 }
