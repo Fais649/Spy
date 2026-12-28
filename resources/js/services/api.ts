@@ -8,6 +8,15 @@ export function setGuest(id: string, sig: string) {
 
 export const getGuest = () => ({ ...guest });
 
+function testMark(): Record<string, string> {
+    try {
+        const t = localStorage.getItem('spyTestToken');
+        return t ? { 'X-Spy-Test': t } : {};
+    } catch {
+        return {};
+    }
+}
+
 export class ApiError extends Error {
     constructor(
         public status: number,
@@ -30,6 +39,8 @@ async function call<T = any>(
             'Content-Type': 'application/json',
             'X-Guest-ID': guest.id,
             'X-Guest-Sig': guest.sig,
+            // Agents' test browsers carry a token: the server marks their rounds as tests (not in the analytics).
+            ...testMark(),
             'X-CSRF-TOKEN':
                 document.querySelector<HTMLMetaElement>(
                     'meta[name="csrf-token"]',
@@ -111,10 +122,16 @@ export const api = {
             question: string;
             voters: string[];
         }>('POST', `/rooms/${code}/rounds`, { question, ruleset, players }),
-    answer: (round: number, text: string, isAi = false) =>
+    answer: (
+        round: number,
+        text: string,
+        isAi = false,
+        about?: { model: string; source: 'model' | 'cut' | 'stored' },
+    ) =>
         call<{ ok: true }>('POST', `/rounds/${round}/answers`, {
             text,
             ai: isAi,
+            ...(about ?? {}),
         }),
     reveal: (round: number) =>
         call<RoundState>('POST', `/rounds/${round}/reveal`),

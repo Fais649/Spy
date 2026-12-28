@@ -214,6 +214,11 @@ class AIEngine {
         await this.initModel();
     }
 
+    /** The stand-in AI of the tests is on (for the analytics: 'stand-in' instead of a model name). */
+    get isFake(): boolean {
+        return this.fake;
+    }
+
     /** Tests set localStorage.spyFakeAi = '1': no download, a stand-in answer. */
     private get fake(): boolean {
         try {

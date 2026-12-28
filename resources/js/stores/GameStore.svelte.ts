@@ -810,7 +810,10 @@ export class GameEngine {
             `[GameStore] AI answer: ${shaped.words} words (range ${rule.min}-${rule.max}, ${shaped.tries} tries, ${shaped.source})`,
         );
         try {
-            await api.answer(round, text, true);
+            await api.answer(round, text, true, {
+                model: ai.isFake ? 'stand-in' : ai.currentModelId,
+                source: shaped.source,
+            });
             if (round !== this.roundId) return;
             // Only that the AI has answered travels: its text and place come from the server at the reveal.
             rtc.broadcast('AI_ANSWER', { roundId: round });
