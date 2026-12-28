@@ -1,6 +1,6 @@
 // The table of a game with cards: everything has its place on the screen, worked out from its size, so cards and lines
 // always know where a player is and nothing pushes anything. Stage.svelte draws the eye and the seats at these places.
-import { CARD_W, type Card, type Place } from './card';
+import { CARD_H, CARD_W, type Card, type Place } from './card';
 import { clamp } from './dots';
 import { Fx } from './fx';
 import type { Look } from './look';
@@ -27,6 +27,8 @@ export class Table {
     players: Player[] = [];
     /** The cards lying in front of each player. */
     down: Record<string, Card[]> = {};
+    /** The card on the table that is being read, large over the eye. */
+    held: Card | null = null;
     private hidden: Record<string, Player> = {};
 
     constructor(
@@ -77,7 +79,9 @@ export class Table {
             r.above +
             Math.max(0, bottom - top - r.above - r.below) * 0.45;
         for (const id in this.down)
-            this.down[id].forEach((c, i) => c.at(this.place(id, i), 400));
+            this.down[id].forEach((c, i) =>
+                c.at(c === this.held ? this.large() : this.place(id, i), 400),
+            );
         return this.cy + r.below;
     }
     /** A player, also one who has left meanwhile. */
@@ -144,8 +148,30 @@ export class Table {
             l.forEach((c, n) => c.at(this.place(id, n), 300));
         }
     }
+    private large(): Place {
+        return {
+            ...this.eye(),
+            rot: 0,
+            k: Math.min(this.show * 1.35, (this.cy - 8) / (CARD_H / 2)),
+        };
+    }
+    /** Takes a card from the table to read it; null: back to its place. */
+    hold(card: Card | null) {
+        const old = this.held;
+        this.held = card;
+        if (old)
+            for (const id in this.down) {
+                const i = this.down[id].indexOf(old);
+                if (i >= 0)
+                    old.hot(false)
+                        .z(2 + i)
+                        .at(this.place(id, i), 260);
+            }
+        card?.hot(true).z(41).at(this.large(), 280);
+    }
     /** The cards of the round go back into the eye. */
     clear() {
+        this.held = null;
         for (const id in this.down)
             for (const c of this.down[id]) {
                 c.hot(true).at({ ...this.eye(), k: 0.02 }, 260);

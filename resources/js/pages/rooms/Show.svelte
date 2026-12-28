@@ -1336,12 +1336,7 @@
                           : 'Which one is the AI?'}
                 </p>
                 {@render answerPills(true)}
-                {#if game.myGuess === null && cardRules && game.cards?.played.some((p) => p.card === 'double')}<p
-                        class="note"
-                    >
-                        {cardRules.names.double}. {cardRules.texts.double}
-                    </p>{/if}
-                {#if game.myGuess === null && !onTable}
+                                {#if game.myGuess === null && !onTable}
                     <button
                         class="circ l solid"
                         class:wait={selected === null}

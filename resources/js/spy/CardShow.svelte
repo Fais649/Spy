@@ -36,7 +36,6 @@
     let showing = $state(true);
     let points = $state(false);
     let reveal: Reveal | null = null;
-    let big: { card: Card; place: Card['pos'] } | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let again = $state(false);
 
@@ -62,6 +61,7 @@
         await reveal!.run();
         if (!reveal) return;
         showing = false;
+        list.scrollTo({ top: 0, behavior: 'smooth' });
         told.textContent = played ? `${summary} Tap any card.` : summary;
         for (const card of reveal.cards.values())
             card.el.onclick = () => read(card);
@@ -74,26 +74,17 @@
     function read(card: Card) {
         const beat = reveal?.beatOf(card);
         if (!beat || showing) return;
-        const was = big;
+        const was = table.held;
         put();
-        if (was?.card === card) return;
+        if (was === card) return;
         reveal!.tell(beat);
-        big = { card, place: { ...card.pos } };
-        card.z(40).at(
-            {
-                ...table.eye(),
-                rot: 0,
-                k: Math.min(table.show * 1.35, (table.cy - 8) / 168),
-            },
-            280,
-        );
+        table.hold(card);
         card.front.live(true);
     }
     function put() {
-        if (!big) return;
-        big.card.front.live(false);
-        big.card.z(5).at(big.place, 260);
-        big = null;
+        if (!table.held) return;
+        table.held.front.live(false);
+        table.hold(null);
         told.textContent = `${summary} Tap any card.`;
     }
     function replay() {
@@ -170,7 +161,7 @@
                 >{game.winners.length ? 'The winner' : 'Next round'}</button
             >
         {:else}
-            <span class="pill wait" role="status">Waiting for {hostName}</span>
+            <span class="pill still" role="status">Waiting for {hostName}</span>
         {/if}
     {/if}
 </div>

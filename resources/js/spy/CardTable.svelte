@@ -306,15 +306,11 @@
             if (H().busy) return;
             if (opened) return close();
             H().lower();
-            const place = { ...card.pos };
-            const k = Math.min(T().show * 1.35, (T().cy - 8) / (CARD_H / 2));
-            card.hot(true)
-                .z(41)
-                .at({ ...T().eye(), rot: 0, k }, 280);
+            T().hold(card);
             card.turn(true, 300);
             closing = () => {
                 card.turn(false, 240);
-                card.hot(false).z(3).at(place, 280);
+                table?.hold(null);
             };
             opened = {
                 name: card.info?.name ?? '',
@@ -356,9 +352,13 @@
         hand.away =
             result || typing || game.cards === null
                 ? 1
-                : game.phase === 'GUESSING' && innerHeight < 800
-                  ? 0.36
-                  : 0;
+                : game.phase !== 'GUESSING'
+                  ? 0
+                  : game.answers.length > 6
+                    ? 0.55
+                    : innerHeight < 800
+                      ? 0.36
+                      : 0;
         const stop = typing
             ? view!.height + view!.offsetTop - 10
             : hand.top - 4;
@@ -366,6 +366,11 @@
         const max = Math.max(120, stop - top - least - 10);
         panel.style.maxHeight = `${max}px`;
         const h = panel.offsetHeight;
+        for (const list of panel.querySelectorAll('.answers, .pts'))
+            list.classList.toggle(
+                'scrolls',
+                list.scrollHeight > list.clientHeight + 4,
+            );
         const end = table.layout(top, stop - h - 10, wide ? 236 : 186);
         y = Math.min(end + 8, stop - h);
         y = Math.round(y + Math.max(0, stop - h - y) * 0.3);

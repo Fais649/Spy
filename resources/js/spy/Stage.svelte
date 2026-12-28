@@ -44,11 +44,19 @@
         const x = Math.cos(a) * R;
         const room = 2 * (Math.min(page, 720) / 2 - Math.abs(x)) - 6;
         const apart = seats.length > 2 ? 2 * R * Math.sin(Math.PI / seats.length) : 120;
+        // Beside the eye a name ends before the hairline round it.
+        const orb = fit ? fit.o : orbPx;
+        const line = R - 24 - orb / 2 + 9;
+        const y = Math.sin(a) * R + orb / 2 + 13;
+        const beside =
+            Math.abs(y) < line && !isUp(a)
+                ? 2 * (Math.abs(x) - Math.sqrt(line * line - y * y))
+                : 120;
         return {
             left: side / 2 + x,
             top: side / 2 + Math.sin(a) * R,
             up: isUp(a),
-            name: Math.max(44, Math.min(120, room, apart)),
+            name: Math.max(52, Math.min(120, room, apart, beside)),
         };
     };
     let ro: ResizeObserver;

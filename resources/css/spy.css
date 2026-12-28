@@ -46,7 +46,7 @@ button { cursor: pointer; }
 
 .seat { position: absolute; left: 50%; top: 50%; width: var(--orb); height: var(--orb); translate: -50% -50%; z-index: 9;
   transition: left .5s var(--ease), top .5s var(--ease), width .5s var(--ease), height .5s var(--ease), opacity .25s; }
-.seat .nm { position: absolute; left: 50%; top: calc(100% + 6px); translate: -50% 0; max-width: var(--nm, 120px); overflow: hidden; text-overflow: ellipsis; padding-bottom: 3px; margin-bottom: -3px;
+.seat .nm { position: absolute; left: 50%; top: calc(100% + 6px); translate: -50% 0; max-width: var(--nm, 120px); overflow: hidden; text-overflow: ellipsis; padding: 2px 3px 3px; margin: -2px 0 -3px; text-shadow: 0 0 2px var(--ground), 0 0 2px var(--ground), 0 0 3px var(--ground), 0 0 3px var(--ground), 0 0 4px var(--ground);
   font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
 .seat.up .nm { top: auto; bottom: calc(100% + 6px); }
 /* The points stand on the orb, in the ink of its colours. */
@@ -76,7 +76,7 @@ button { cursor: pointer; }
 .seat.out .nm { color: var(--quiet); text-decoration: line-through; }
 
 /* Orb, after haus8's: a few soft colour blobs drifting inside a circle. */
-.orb { position: relative; width: var(--orb); height: var(--orb); transition: width .5s var(--ease), height .5s var(--ease), scale .4s var(--ease); }
+.orb { position: relative; display: block; width: var(--orb); height: var(--orb); transition: width .5s var(--ease), height .5s var(--ease), scale .4s var(--ease); }
 .orb .body { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; transition: opacity .5s, filter .5s; }
 .orb .blob { position: absolute; left: 50%; top: 50%; width: 125%; height: 125%; margin: -62.5% 0 0 -62.5%; border-radius: 50%; will-change: transform; }
 .orb .hoop, .orb .rip { position: absolute; inset: -5px; border-radius: 50%; border: var(--hair); opacity: 0; pointer-events: none; }
@@ -311,8 +311,10 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .pickrow .circ { position: absolute; right: 1px; top: 50%; translate: 0 -50%; background: var(--ground); color: var(--ink); border-color: var(--ink); animation: pop .25s var(--ease); }
 .pickrow .circ:active { scale: .94; }
 /* Answers that do not fit scroll among themselves; the button under them stays. */
-.table .panel > .answers { flex: 0 1 auto; min-height: 96px; gap: 6px; overflow-y: auto; overscroll-behavior: contain; padding: 5px; margin: -5px; width: calc(100% + 10px); scrollbar-width: thin; }
+.table .panel > .answers { flex: 0 1 auto; min-height: 96px; gap: 6px; overflow-y: auto; overscroll-behavior: contain; padding: 5px; margin: -5px -5px 0; width: calc(100% + 10px); scrollbar-width: thin; }
 .table .answers .ans { min-height: 46px; padding-block: 6px; flex: none; }
+/* Something is left above or below: the edges fade. */
+.table .panel > .scrolls { -webkit-mask: linear-gradient(#0000, #000 9px, #000 calc(100% - 22px), #0000); mask: linear-gradient(#0000, #000 9px, #000 calc(100% - 22px), #0000); }
 .two { width: 100%; height: clamp(150px, 34svh, 250px); }
 
 /* Energy: charge cells over the hand. Square, plain ink: round is for people and pictures. */
@@ -375,7 +377,9 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .ans .tally { position: absolute; right: 14px; top: 50%; translate: 0 -50%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; max-width: 34px; }
 .ans .tally i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 .row.wrap { flex-wrap: wrap; }
-.pill.wait { background: var(--ground); color: var(--quiet); border: 1px dashed var(--mute); font-weight: 400; font-size: 15px; padding: 0 var(--s3); max-width: 190px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 50px; }
+.pill.wait { background: var(--ground); color: var(--mute); border: 1px dashed var(--mute); }
+/* Not a button: who it waits for. */
+.pill.still { background: none; color: var(--quiet); border: 1px dashed var(--mute); font-weight: 400; font-size: 15px; padding: 0 var(--s3); max-width: 190px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 50px; }
 
 /* Lobby: the switch for a game with cards. */
 .cardswitch { height: 60px; padding: 0 var(--s4) 0 0; border: var(--hair); border-radius: 30px; background: none; display: inline-flex; align-items: center; gap: var(--s2); overflow: hidden; }

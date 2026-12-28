@@ -282,11 +282,13 @@ export class Dots {
         for (let k = 0; k < this.cur.length; k++) {
             const x = this.xs[k], y = this.ys[k];
             let v = this.fade && y > this.fade && this.picture !== 'back' ? 0 : f(x, y, this.t, this.p) * (full || y < 0.62 ? 1 : mix(1, 0.3, (y - 0.62) / 0.3)) * this.power;
+            // Rings and waves stay in the picture: the text below it must be readable at any moment.
+            const free = this.picture === 'back' || !this.fade || y < 0.7;
             if (this.wave < 2.6) {
                 const d = Math.hypot(x, y) - this.wave;
-                v = d > 0 ? 0 : Math.min(1, v + 0.8 * Math.exp(-(d * d) / 0.03));
+                v = d > 0 ? 0 : Math.min(1, v + (free ? 0.8 : 0) * Math.exp(-(d * d) / 0.03));
             }
-            for (const r of this.rip) {
+            if (free) for (const r of this.rip) {
                 const d = Math.hypot(x - r.x, y - r.y) - r.age * 1.7;
                 if (d < 0.35 && d > -0.35) v = Math.min(1, v + r.s * Math.exp(-(d * d) / 0.012) * (1 - r.age / 1.3) * 0.9);
             }
