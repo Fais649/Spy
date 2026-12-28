@@ -32,6 +32,7 @@ function stats_round(array $votes, array $headers = [], string $model = 'SmolLM2
     foreach ($players as $p) {
         test()->withHeaders($h($p))->postJson("/rounds/$id/answers", ['text' => "my own answer, $p"])->assertCreated();
     }
+    ai_ready($players[0]);
     test()->withHeaders($h($players[0]))->postJson("/rounds/$id/answers", ['text' => 'cold toast <b>and</b> regret', 'ai' => true, 'model' => $model, 'source' => $source])->assertCreated();
     test()->withHeaders($h($players[0]))->postJson("/rounds/$id/voting")->assertOk();
     $s = slots_by_author($id);
@@ -86,6 +87,7 @@ test('a small game counted by hand matches the page', function () {
     test()->flushHeaders();
     $id = test()->withHeaders(as_player('ann'))->postJson('/rooms/QW3E/rounds', ['question' => 'Your worst habit?', 'ruleset' => 'one', 'players' => ['ann', 'bob']])->json('round_id');
     test()->withHeaders(as_player('bob'))->postJson("/rounds/$id/answers", ['text' => 'biting my nails'])->assertCreated();
+    ai_ready('bob');
     test()->withHeaders(as_player('bob'))->postJson("/rounds/$id/answers", ['text' => 'snoozing the alarm forever', 'ai' => true, 'model' => 'm', 'source' => 'cut'])->assertCreated();
     test()->withHeaders(as_player('ann'))->postJson("/rounds/$id/voting")->assertOk();
     test()->withHeaders(as_player('ann'))->postJson("/rounds/$id/guesses", ['slot' => slots_by_author($id)['AI']])->assertOk();

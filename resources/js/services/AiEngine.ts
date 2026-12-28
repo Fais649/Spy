@@ -16,8 +16,11 @@ export type ModelLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface ModelLoadProgress {
     status: ModelLoadStatus;
-    progress: number;
-    message: string;
+    /** Bytes of the big files that are here, and how many there are in all. */
+    loaded: number;
+    total: number;
+    /** Everything is here: the engine starts. */
+    starting: boolean;
 }
 
 export type ProgressCallback = (progress: ModelLoadProgress) => void;
@@ -31,6 +34,8 @@ export interface ModelInfo {
     id: string;
     name: string;
     size: string;
+    /** All its big files together (the folder onnx/). */
+    bytes: number;
 }
 
 /** Phones and tablets never load a model: too big for their memory, and it froze the page while its player typed. */
@@ -75,12 +80,24 @@ export async function aiCapability(): Promise<AiCapability> {
         /* no storage */
     }
     if (isPhoneOrTablet()) return 'none';
+    // Chromium says how much memory there is (0.25 to 8 GB): with 2 GB or less the tab would only crash.
+    if (((navigator as any).deviceMemory ?? 8) <= 2) return 'none';
     return (await hasWebGPU()) ? 'webgpu' : 'wasm';
 }
 
 export const availableModels: ModelInfo[] = [
-    { id: 'smollm2-360m-instruct', name: 'SmolLM2 360M', size: '369 MB' },
-    { id: 'gemma-3-1b-it', name: 'Gemma 3 1B (Google)', size: '859 MB' },
+    {
+        id: 'smollm2-360m-instruct',
+        name: 'SmolLM2 360M',
+        size: '369 MB',
+        bytes: 387_943_246,
+    },
+    {
+        id: 'gemma-3-1b-it',
+        name: 'Gemma 3 1B (Google)',
+        size: '859 MB',
+        bytes: 859_454_179,
+    },
 ];
 
 /** The model's own thread (see ai.worker.ts); null when the browser cannot start it (then the page's thread runs it). */
@@ -92,12 +109,12 @@ class ModelWorker {
         {
             resolve: (v: any) => void;
             reject: (e: Error) => void;
-            progress?: (p: number, file: string) => void;
+            progress?: (loaded: number, file: string) => void;
         }
     >();
     ready: Promise<void>;
 
-    constructor() {
+    constructor(onTick: () => void) {
         this.worker = new Worker(new URL('./ai.worker.ts', import.meta.url), {
             type: 'module',
         });
@@ -120,10 +137,11 @@ class ModelWorker {
                     clearTimeout(t);
                     return resolve();
                 }
+                if (m.type === 'tick') return onTick();
                 const w = this.waiting.get(m.id);
                 if (!w) return;
                 if (m.type === 'progress')
-                    return w.progress?.(m.progress, m.file);
+                    return w.progress?.(m.loaded, m.file);
                 this.waiting.delete(m.id);
                 if (m.type === 'error') w.reject(new Error(m.message));
                 else w.resolve(m);
@@ -132,7 +150,7 @@ class ModelWorker {
     }
     private call(
         msg: Record<string, unknown>,
-        progress?: (p: number, file: string) => void,
+        progress?: (loaded: number, file: string) => void,
     ): Promise<any> {
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
@@ -143,7 +161,7 @@ class ModelWorker {
     load(
         model: string,
         device: 'webgpu' | 'wasm',
-        progress: (p: number, file: string) => void,
+        progress: (loaded: number, file: string) => void,
     ) {
         return this.call({ type: 'load', model, device }, progress);
     }
@@ -161,6 +179,8 @@ class ModelWorker {
 class AIEngine {
     private generator: TextGenerationPipeline | null = null;
     private thread: ModelWorker | null = null;
+    /** The thread of a load that is not finished. */
+    private loading: ModelWorker | null = null;
     private progressCallback: ProgressCallback | null = null;
     private loadToken = 0;
     private _status: ModelLoadStatus = 'idle';
@@ -204,14 +224,25 @@ class AIEngine {
         this.history = [...this.baseMessages];
     }
 
-    async switchModel(modelId: string): Promise<void> {
+    /** Called every few seconds by the AI's own thread, also while the page is in the background. */
+    onTick: () => void = () => {};
+
+    /** Loads this model; the promise fails when it cannot. Calling it again after a failure starts afresh. */
+    async load(modelId: string): Promise<void> {
         if (modelId === this.currentModelId && this._status === 'ready') return;
+        this.cancel();
         this.currentModelId = modelId;
+        await this.initModel();
+    }
+
+    /** Stops a load or drops a loaded model. */
+    cancel(): void {
+        this.loadToken++;
         this.generator = null;
         this.thread?.stop();
-        this.thread = null;
+        this.loading?.stop();
+        this.thread = this.loading = null;
         this._status = 'idle';
-        await this.initModel();
     }
 
     /** The stand-in AI of the tests is on (for the analytics: 'stand-in' instead of a model name). */
@@ -228,38 +259,67 @@ class AIEngine {
         }
     }
 
-    async initModel(): Promise<void> {
-        if (this._status === 'ready' || this._status === 'loading') return;
-
+    private async initModel(): Promise<void> {
         this._status = 'loading';
-        const token = ++this.loadToken; // a model switch during a download makes the old one stale
-        if (this.fake) {
-            for (let i = 1; i <= 5; i++) {
-                await new Promise((r) => setTimeout(r, 250));
-                if (token !== this.loadToken) return;
-                this.emitProgress('loading', i / 5, 'stand-in model');
-            }
-            this._status = 'ready';
-            this.emitProgress('ready', 1, 'stand-in model ready');
-            return;
-        }
-        this.emitProgress('loading', 0, `Loading ${this.currentModelId}...`);
-
-        const device = await this.detectDevice();
-        const progress = (p: number, file: string) => {
-            if (token !== this.loadToken) return;
-            // transformers.js reports 0..100 per file; the game wants 0..1.
-            this.emitProgress(
-                'loading',
-                Math.min(1, p > 1 ? p / 100 : p),
-                `Downloading ${file}...`,
-            );
+        const token = ++this.loadToken; // a load that was stopped must not touch what came after it
+        const total =
+            availableModels.find((m) => m.id === this.currentModelId)?.bytes ??
+            0;
+        const files = new Map<string, number>();
+        let starting = false;
+        const progress = (loaded: number, file: string) => {
+            if (token !== this.loadToken || !file.includes('onnx/')) return;
+            files.set(file, loaded);
+            const sum = [...files.values()].reduce((a, b) => a + b, 0);
+            starting = total > 0 && sum >= total;
+            this.emitProgress('loading', Math.min(sum, total), total, starting);
         };
+        try {
+            if (this.fake) await this.fakeLoad(token, total, progress);
+            else await this.realLoad(token, progress);
+        } catch (err) {
+            if (token !== this.loadToken) return;
+            this._status = 'error';
+            throw err;
+        }
+        if (token !== this.loadToken) return;
+        this._status = 'ready';
+        this.startNewSession();
+        this.emitProgress('ready', total, total, false);
+    }
 
+    /**
+     * No download. localStorage.spyFakeLoad: seconds it takes (default 1), 'fail' (breaks at 40 %) or 'stuck' (nothing
+     * comes any more after 40 %). It is read while it runs, so a test can change it and press "Try again".
+     */
+    private async fakeLoad(
+        token: number,
+        total: number,
+        progress: (loaded: number, file: string) => void,
+    ): Promise<void> {
+        const plan = localStorage.getItem('spyFakeLoad') ?? '1';
+        const seconds = Number(plan) || 4;
+        for (let t = 0.25; t <= seconds; t += 0.25) {
+            await new Promise((r) => setTimeout(r, 250));
+            if (token !== this.loadToken) return;
+            if (!Number(plan) && t / seconds > 0.4) {
+                if (plan === 'fail') throw new Error('stand-in failure');
+                continue;
+            }
+            progress((total * t) / seconds, 'onnx/stand-in');
+        }
+        if (plan === 'stuck') await new Promise(() => {});
+    }
+
+    private async realLoad(
+        token: number,
+        progress: (loaded: number, file: string) => void,
+    ): Promise<void> {
+        const device = await this.detectDevice();
         // First choice: the model's own thread, so this page never freezes.
         let thread: ModelWorker | null = null;
         try {
-            thread = new ModelWorker();
+            thread = this.loading = new ModelWorker(() => this.onTick());
             await thread.ready;
         } catch (err) {
             console.warn(
@@ -267,64 +327,35 @@ class AIEngine {
                 err,
             );
             thread?.stop();
-            thread = null;
+            this.loading = thread = null;
         }
+        if (token !== this.loadToken) return void thread?.stop();
         if (thread) {
             try {
                 await thread.load(this.currentModelId, device, progress);
-                if (token !== this.loadToken) return void thread.stop();
-                this.thread = thread;
-                this._status = 'ready';
-                this.startNewSession();
-                this.emitProgress('ready', 1, `${this.currentModelId} ready`);
-                return;
             } catch (err) {
                 thread.stop();
-                if (token !== this.loadToken) return;
-                const msg =
-                    err instanceof Error ? err.message : 'Unknown error';
-                this._status = 'error';
-                this.emitProgress('error', 0, `Failed to load model: ${msg}`);
+                if (this.loading === thread) this.loading = null;
                 throw err;
             }
+            if (token !== this.loadToken) return void thread.stop();
+            this.loading = null;
+            this.thread = thread;
+            return;
         }
-
-        try {
-            const generator = (await pipeline(
-                'text-generation',
-                this.currentModelId,
-                {
-                    device,
-                    dtype: 'q4',
-                    progress_callback: (p: any) => {
-                        if (
-                            p.status === 'download' ||
-                            p.status === 'progress'
-                        ) {
-                            // transformers.js reports 0..100 per file; the game wants 0..1.
-                            const raw = Number(p.progress ?? 0);
-                            this.emitProgress(
-                                'loading',
-                                Math.min(1, raw > 1 ? raw / 100 : raw),
-                                `Downloading ${p.file ?? 'model'}...`,
-                            );
-                        }
-                    },
+        const generator = (await pipeline(
+            'text-generation',
+            this.currentModelId,
+            {
+                device,
+                dtype: 'q4',
+                progress_callback: (p: any) => {
+                    if (p.status === 'progress')
+                        progress(Number(p.loaded ?? 0), p.file ?? '');
                 },
-            )) as TextGenerationPipeline;
-            if (token !== this.loadToken) return;
-            this.generator = generator;
-
-            this._status = 'ready';
-            this.startNewSession();
-            this.emitProgress('ready', 1, `${this.currentModelId} ready`);
-        } catch (err) {
-            if (token !== this.loadToken) return;
-            const msg = err instanceof Error ? err.message : 'Unknown error';
-            this._status = 'error';
-            this.emitProgress('error', 0, `Failed to load model: ${msg}`);
-            throw err;
-        }
+            },
+        )) as TextGenerationPipeline;
+        if (token === this.loadToken) this.generator = generator;
     }
 
     private async detectDevice(): Promise<'webgpu' | 'wasm'> {
@@ -357,6 +388,8 @@ class AIEngine {
     async generateAnswer(
         question: string,
         words?: { min: number; max: number; target: number },
+        /** Another try: let the wording vary. Without it the model writes the same text every time. */
+        again = false,
     ): Promise<string> {
         if (this.fake) {
             await new Promise((r) => setTimeout(r, 1200));
@@ -380,6 +413,7 @@ class AIEngine {
             max_new_tokens: AIEngine.maxTokens(words),
             temperature: 0.2 + Math.random() * 0.45,
             repetition_penalty: 1.1,
+            ...(again ? { do_sample: true } : {}),
         };
         if (this.thread) {
             return await Promise.race([
@@ -418,10 +452,11 @@ class AIEngine {
 
     private emitProgress(
         status: ModelLoadStatus,
-        progress: number,
-        message: string,
+        loaded: number,
+        total: number,
+        starting: boolean,
     ): void {
-        this.progressCallback?.({ status, progress, message });
+        this.progressCallback?.({ status, loaded, total, starting });
     }
 }
 

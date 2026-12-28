@@ -98,6 +98,7 @@ test('S5 my own Shield that stops my card coming back does not tell me before th
 
 test('S6 the player who opens the round cannot name their own device as the writer and send the answer of the AI (same on v2)', function () {
     rv_game(false);
+    ai_ready('bob');
     $id = rv_round([], ruleset: 'all', gameRound: null, more: ['ai_device' => 'ann']);
     $r = rv_as('ann', 'POST', "/rounds/$id/answers", ['text' => 'I know this one', 'ai' => true]);
     expect($r->status())->toBe(403);
@@ -105,6 +106,7 @@ test('S6 the player who opens the round cannot name their own device as the writ
 
 test('S7 while the chosen device is alive nobody else can send the answer of the AI (same on v2)', function () {
     rv_game(false);
+    ai_ready('bob');
     $id = rv_round([], gameRound: null, more: ['ai_device' => 'bob']);
     for ($s = 0; $s < 46; $s += 2) {
         $this->travel(2)->seconds();

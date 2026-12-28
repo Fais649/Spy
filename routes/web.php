@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AiDeviceController;
 use App\Http\Controllers\AiLoadController;
 use App\Http\Controllers\CardController;
 use App\Http\Controllers\RoomController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\SeatController;
 use App\Http\Controllers\StatsController;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RefuseBrokenText;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Session\Middleware\StartSession;
@@ -26,7 +28,7 @@ Route::post('/stats/logout', [StatsController::class, 'logout'])->name('stats.lo
 // The game's calls identify the player by signed headers (X-Guest-ID/Sig, see App\Game\Guest), not by the
 // session: no session row is written per call (every device polls every few seconds, SQLite has one writer),
 // and no CSRF token is needed (custom headers cannot be sent cross-site without CORS, which is off).
-Route::middleware('throttle:rounds')->withoutMiddleware([
+Route::middleware(['throttle:rounds', RefuseBrokenText::class])->withoutMiddleware([
     StartSession::class,
     ShareErrorsFromSession::class,
     ValidateCsrfToken::class,
@@ -34,10 +36,12 @@ Route::middleware('throttle:rounds')->withoutMiddleware([
     HandleInertiaRequests::class,
     HandleAppearance::class,
 ])->group(function () {
-    Route::post('/rooms/{room:code}/seat', [SeatController::class, 'store'])->name('seats.store');
-    Route::delete('/rooms/{room:code}/seat', [SeatController::class, 'destroy'])->name('seats.destroy');
+    // Which one device of the room runs the AI: every page reports here and hears how it goes.
+    Route::post('/rooms/{room:code}/ai', AiDeviceController::class)->name('rooms.ai');
     // How loading the AI went, for the log.
     Route::post('/rooms/{room:code}/ai-load', AiLoadController::class)->middleware('throttle:ai-load')->name('rooms.ai-load');
+    Route::post('/rooms/{room:code}/seat', [SeatController::class, 'store'])->name('seats.store');
+    Route::delete('/rooms/{room:code}/seat', [SeatController::class, 'destroy'])->name('seats.destroy');
     Route::get('/rooms/{room:code}/round', [RoundController::class, 'latest'])->name('rounds.latest');
     Route::post('/rooms/{room:code}/rounds', [RoundController::class, 'store'])->name('rounds.store');
     Route::post('/rooms/{room:code}/games', [RoundController::class, 'game'])->name('rooms.game');

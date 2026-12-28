@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Events\RoundClosed;
+use App\Game\AiDevices;
 use App\Game\Cards\CardTable;
 use App\Game\RoundStats;
 use App\Game\Scoring;
@@ -90,46 +91,36 @@ class Round extends Model
         return array_diff($this->voters, $done) === [];
     }
 
-    /** The chosen AI device counts as gone after this long without a request (it asks every 2.5 s). */
-    public const AI_GONE_SECONDS = 10;
-
-    /** The chosen AI device has this long to write; after that another device may take the job over. */
-    public const AI_LEASE_SECONDS = 45;
-
     public function hasAiAnswer(): bool
     {
         return $this->answers()->where('author_id', 'AI')->exists();
     }
 
-    /** Whether another device may take over writing the AI's answer: nobody has the job, or its device is gone or too slow. */
-    public function aiIsFree(): bool
+    /**
+     * The player whose device writes the AI's answer. While the answers are open it follows the server's choice for
+     * the room (see AiDevices): only one of the round's players, and nobody new while the old device is alive.
+     */
+    public function aiDevice(): ?string
     {
-        return $this->ai_device === null
-            || $this->ai_seen_at === null || $this->ai_seen_at->lessThan(now()->subSeconds(self::AI_GONE_SECONDS))
-            || $this->ai_claimed_at === null || $this->ai_claimed_at->lessThan(now()->subSeconds(self::AI_LEASE_SECONDS));
+        if ($this->isLocked() || $this->isClosed() || $this->room === null || $this->hasAiAnswer()) {
+            return $this->ai_device;
+        }
+        $chosen = app(AiDevices::class)->chosen($this->room);
+        if ($chosen !== null && $chosen !== $this->ai_device && ($this->players === null || in_array($chosen, $this->players, true))) {
+            DB::table('rounds')->where('id', $this->id)->whereNull('answer_order')
+                ->update(['ai_device' => $chosen, 'ai_claimed_at' => now(), 'ai_seen_at' => now()]);
+            $this->refresh();
+        }
+
+        return $this->ai_device;
     }
 
-    /**
-     * Gives this player's device the job of writing the AI's answer, if it has it already or the job is free. Only
-     * for the players of the round, and one device at a time: of two that ask together, one gets it.
-     */
+    /** Whether this player's device has the job of writing the AI's answer, and the answer is still wanted. */
     public function claimAi(string $player): bool
     {
-        if ($this->isLocked() || $this->isClosed() || ($this->players !== null && ! in_array($player, $this->players, true)) || $this->hasAiAnswer()) {
-            return false;
-        }
-        if ($this->ai_device !== $player && ! $this->aiIsFree()) {
-            return false;
-        }
-        $changes = ['ai_device' => $player, 'ai_seen_at' => now()];
-        if ($this->ai_device !== $player) {
-            $changes['ai_claimed_at'] = now();
-        }
-        $won = DB::table('rounds')->where('id', $this->id)->whereNull('answer_order')
-            ->where('ai_device', $this->ai_device)->update($changes) === 1;
-        $this->refresh();
+        $this->seenBy($player);
 
-        return $won || $this->ai_device === $player;
+        return ! $this->isLocked() && ! $this->isClosed() && ! $this->hasAiAnswer() && $this->aiDevice() === $player;
     }
 
     /** A sign of life: from the device that writes the AI's answer, and from a last place who may still write. */
@@ -138,8 +129,12 @@ class Round extends Model
         if ($this->cards && ! $this->isLocked() && ! $this->isClosed()) {
             (new CardTable($this))->seenBy($player);
         }
-        if ($this->ai_device === $player && ! $this->isLocked() && ! $this->isClosed()
-            && ($this->ai_seen_at === null || $this->ai_seen_at->lessThan(now()->subSeconds(2)))) {
+        if ($this->ai_device !== $player) {
+            return;
+        }
+        app(AiDevices::class)->seen($this->room_id, $player);
+        if (! $this->isLocked() && ! $this->isClosed()
+            && ($this->ai_seen_at === null || $this->ai_seen_at->lessThan(now()->subSeconds(4)))) {
             DB::table('rounds')->where('id', $this->id)->where('ai_device', $player)->update(['ai_seen_at' => now()]);
             $this->refresh();
         }
@@ -381,9 +376,9 @@ class Round extends Model
             ...($cards === null ? [] : ['answer_hold' => $mine === false ? $cards->holdSeconds($player) : 0, 'reveal_seconds_left' => $left(max($extra, $showWait ? $cards->waitSeconds() : 0))]),
             'voting' => $this->vote_ends_at !== null,
             'cards' => $cards?->state($player),
-            // Whose device writes the AI's answer, and whether another one may take over.
-            'ai_device' => $this->ai_device,
-            'ai_free' => ! $this->isLocked() && ! in_array('AI', $answered, true) && $this->aiIsFree(),
+            // Whose device writes the AI's answer. Nobody can take the job by asking; ai_free stays for older pages.
+            'ai_device' => $this->aiDevice(),
+            'ai_free' => false,
         ];
     }
 }

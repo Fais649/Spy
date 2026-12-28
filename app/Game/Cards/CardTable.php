@@ -21,6 +21,9 @@ use Random\Randomizer;
  */
 final class CardTable
 {
+    /** A player's page counts as gone after this long without a request (it asks every 2.5 s). */
+    private const GONE_SECONDS = 10;
+
     public function __construct(private readonly Round $round, private readonly Randomizer $random = new Randomizer) {}
 
     /** @return array<string, mixed> what the page needs to know of the settings */
@@ -456,7 +459,7 @@ final class CardTable
     {
         $seen = DB::table('card_draws')->where('round_id', $this->round->id)->where('player_id', $player)->value('seen_at');
 
-        return now()->subSeconds(Round::AI_GONE_SECONDS)->lessThan($seen ?? $this->round->created_at);
+        return now()->subSeconds(self::GONE_SECONDS)->lessThan($seen ?? $this->round->created_at);
     }
 
     private function isChoosing(string $player): bool

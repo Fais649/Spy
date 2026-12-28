@@ -74,6 +74,7 @@ function rv_write(int $id, string ...$players): void
 
 function rv_ai(int $id, string $by = 'ann'): void
 {
+    ai_ready($by);   // only the device the server chose may send it (S6, S7)
     rv_as($by, 'POST', "/rounds/$id/answers", ['text' => 'the AI wrote this', 'ai' => true])->assertCreated();
 }
 

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AiLoadController;
 use App\Models\Room;
+use Illuminate\Log\LogManager;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -11,6 +12,7 @@ beforeEach(function () {
     Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
     RateLimiter::clear(md5('ai-load'.'ai-load|127.0.0.1'));
     $this->lines = [];
+    Log::shouldReceive('channel')->with('ai_load')->andReturnSelf();
     Log::shouldReceive('notice')->andReturnUsing(function (string $line) {
         $this->lines[] = $line;
     });
@@ -54,4 +56,15 @@ test('a flood is braked', function () {
     }
     report_load($this)->assertStatus(429);
     expect($this->lines)->toHaveCount(30);
+});
+
+test('the lines reach the output of the container whatever the log settings are, and nothing else does', function () {
+    $file = tempnam(sys_get_temp_dir(), 'ai');
+    config(['logging.default' => 'single', 'logging.channels.single' => ['driver' => 'single', 'path' => $file.'.log', 'level' => 'warning'],
+        'logging.channels.ai_load_output.handler_with.stream' => $file]);
+    Log::swap(new LogManager(app()));
+    report_load($this, ['event' => 'ready', 'seconds' => 40])->assertNoContent();
+    Log::error('SQL error', ['text' => 'an answer of a player']);
+    expect(file_get_contents($file))->toContain('ai-load event=ready room=KX7Q')->not->toContain('SQL')->and(substr_count(file_get_contents($file), "\n"))->toBe(1);
+    array_map(unlink(...), [$file, $file.'.log']);
 });

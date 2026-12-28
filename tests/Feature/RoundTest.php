@@ -34,6 +34,7 @@ function round_with(string $ruleset, array $players, mixed $test): array
     foreach (array_diff($players, ['ask']) as $p) {
         $test->withHeaders(as_player($p))->postJson("/rounds/$id/answers", ['text' => "answer from $p here now"])->assertCreated()->assertExactJson(['ok' => true]);
     }
+    ai_ready(array_values(array_diff($players, ['ask']))[0]);
     $test->withHeaders(as_player(array_values(array_diff($players, ['ask']))[0]))->postJson("/rounds/$id/answers", ['text' => 'the stand-in ai answer', 'ai' => true])->assertCreated();
     $test->withHeaders(as_player('ask'))->postJson("/rounds/$id/voting")->assertOk();
 
@@ -116,6 +117,7 @@ test('the room tells its open round to a device that missed it, without saying w
     Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
     $this->withHeaders(as_player('ann'))->getJson('/rooms/KX7Q/round')->assertOk()->assertExactJson(['round' => null]);
     $id = $this->withHeaders(as_player('ask'))->postJson('/rooms/KX7Q/rounds', ['question' => 'what do you secretly judge people for', 'ruleset' => 'one', 'players' => ['ask', 'ann', 'bob']])->json('round_id');
+    ai_ready('bob');
     $this->withHeaders(as_player('bob'))->postJson("/rounds/$id/answers", ['text' => 'the stand-in ai answer', 'ai' => true]);
     $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/answers", ['text' => 'people who clap when planes land']);
 

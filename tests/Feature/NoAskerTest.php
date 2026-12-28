@@ -27,6 +27,7 @@ function auto_round(array $players, mixed $test, ?array $answering = null): int
     foreach ($answering ?? $players as $p) {
         $test->withHeaders(as_player($p))->postJson("/rounds/$id/answers", ['text' => "a few words from $p"])->assertCreated();
     }
+    ai_ready($players[0]);
     $test->withHeaders(as_player($players[0]))->postJson("/rounds/$id/answers", ['text' => 'a few words from the machine', 'ai' => true])->assertCreated();
 
     return $id;
@@ -241,6 +242,7 @@ test('the host leaves in the question phase after the server opened its round: t
     foreach (['ann', 'bob'] as $p) {
         $this->withHeaders(as_player($p))->postJson("/rounds/$id/answers", ['text' => "plain words from $p"])->assertCreated();
     }
+    ai_ready('ann');
     $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/answers", ['text' => 'the machine writes this', 'ai' => true])->assertCreated();
     $this->withHeaders(as_player('ann'))->postJson("/rounds/$id/voting")->assertOk();
     $s = slots_by_author($id);

@@ -1,6 +1,10 @@
 <?php
 
+use App\Game\AiDevices;
+use App\Game\Presence;
+use App\Models\Room;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /*
@@ -47,7 +51,24 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+/** Only this player's device has the AI, so it has the job (see App\Game\AiDevices). */
+function ai_ready(string $player): void
 {
-    // ..
+    DB::table('ai_devices')->where('player_id', '!=', $player)->delete();
+    app(AiDevices::class)->report(Room::latest('id')->firstOrFail(), $player,
+        ['page' => "page-$player", 'can' => 'webgpu', 'state' => 'ready', 'model' => 'stand-in']);
+}
+
+/** Says who is connected, as Reverb would; null: Reverb does not answer. */
+function connected(?array $ids): void
+{
+    app()->instance(Presence::class, new class($ids) extends Presence
+    {
+        public function __construct(private ?array $ids) {}
+
+        public function ids(int $roomId): ?array
+        {
+            return $this->ids;
+        }
+    });
 }

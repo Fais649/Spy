@@ -105,6 +105,21 @@ return [
             'processors' => [PsrLogMessageProcessor::class],
         ],
 
+        // The lines about loading the AI (AiLoadController): in the log file and always in the container's output,
+        // whatever LOG_CHANNEL and LOG_LEVEL say. Nothing else is written here.
+        'ai_load' => [
+            'driver' => 'stack',
+            'channels' => ['single', 'ai_load_output'],
+            'ignore_exceptions' => true,
+        ],
+
+        'ai_load_output' => [
+            'driver' => 'monolog',
+            'level' => 'notice',
+            'handler' => StreamHandler::class,
+            'handler_with' => ['stream' => env('AI_LOAD_LOG', 'php://stderr')],
+        ],
+
         'syslog' => [
             'driver' => 'syslog',
             'level' => env('LOG_LEVEL', 'debug'),

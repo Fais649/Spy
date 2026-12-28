@@ -61,7 +61,6 @@ export class WebRTCService {
                 this.askForState();
             }
             gameStore.arrived(alone);
-            gameStore.waitForSettingsThenLoad();
         });
 
         // Sent by the server (RoundController): who guessed (never what), and the closed round.
@@ -195,7 +194,7 @@ export class WebRTCService {
                 : this.broadcast(type, data);
         send('SYNC_PLAYER', JSON.parse(JSON.stringify(gameStore.localPlayer)));
         const model = gameStore.modelStateMessage();
-        if (model) send(model.type, model.data);
+        send(model.type, model.data);
     }
 
     /** Ask the room where the game stands; again after 2 s if nobody answered. */

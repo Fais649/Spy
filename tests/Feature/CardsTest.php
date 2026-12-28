@@ -67,6 +67,7 @@ function write_as(mixed $test, int $id, array $players): void
 
 function write_ai(mixed $test, int $id, string $by = 'ann'): void
 {
+    ai_ready($by);
     call_as($test, $by, 'POST', "/rounds/$id/answers", ['text' => 'the AI wrote this', 'ai' => true])->assertCreated();
 }
 

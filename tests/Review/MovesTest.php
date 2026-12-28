@@ -147,6 +147,7 @@ test('M10 nobody makes themselves untouchable by reporting themselves absent', f
 });
 
 test('M11 a player outside the round cannot report others absent or close the answers (same on v2)', function () {
+    connected(RV_FOUR);   // the websocket server knows who is there; without its word a player is believed
     rv_game();
     $id = rv_round([]);
     rv_as('eve', 'POST', "/rounds/$id/absent", ['player_id' => 'ann']);
@@ -156,6 +157,7 @@ test('M11 a player outside the round cannot report others absent or close the an
 });
 
 test('M12 a player outside the game cannot open a round in it (extra draws and energy for everybody; opening is free on v2 too)', function () {
+    connected(RV_FOUR);   // the websocket server knows who is there; without its word a player is believed
     rv_game();
     rv_round([]);
     expect(rv_as('eve', 'POST', '/rooms/KX7Q/rounds', ['ruleset' => 'auto', 'players' => RV_FOUR])->status())->toBe(403);
