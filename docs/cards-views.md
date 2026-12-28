@@ -62,7 +62,16 @@ why they got points; the extra point of the last place is its own entry, `last_r
 - Gets `cards` (CardState), `rules`, `busy`, `nameOf`. Calls `onchoose(cardId)`, `ondone()`.
 - States: first cards of the game; one card drawn; `keep` (last place, tap one of two); `drop` (hand full, choose one of
   hand and drawn, then confirm); Pickpocket news; `busy`.
-- The 60 seconds for the answer already run. Nobody waits for this screen: if the answers close first, the server chooses.
+- The 60 seconds for the answer already run. While the last place chooses one of two (`keep`) its own clock stands, at most
+  `last_place_choose_seconds` (10) of config/cards.php. If the answers close first, the server chooses.
+
+### The clock while writing
+- `game.roundTimer` is what to show. `game.timeUp`: my time is over and the answers stay open for the last place; the timer
+  then counts that wait.
+- The server says it with every look: `answer_seconds_left` (mine), `answer_hold` (how long my clock still stands) and
+  `reveal_seconds_left` (when the answers close). The others learn of a wait only 5 seconds before their own end, and never
+  whether somebody still chooses. The answers close 70 seconds after the question at the latest (90 when the AI's answer is
+  late, as before); nobody waits for a page that has been silent for 10 seconds.
 
 ### CardHand: my hand, while writing and before my vote
 - Gets `cards`, `rules`, `busy`, `voting`, `nameOf`, `look`, and `choosing` (bindable: the card whose player is being

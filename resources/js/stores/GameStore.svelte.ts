@@ -33,7 +33,7 @@ export interface Player {
     modelReady: boolean;
     /** The model could not load on this device: plays as a human, never writes the AI's answer. */
     modelFailed?: boolean;
-    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 with the cards. */
+    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 with the cards, 5 with the time to choose. */
     ver?: number;
     /** What the device can do with the model (pages from version 2 on). */
     cap?: AiCapability;
@@ -43,7 +43,7 @@ export interface Player {
     away?: boolean;
 }
 
-export const PAGE_VERSION = 4;
+export const PAGE_VERSION = 5;
 
 /** An answer as shown from the reveal on: its slot in the server's order (the same on every device), never its author. */
 export interface Answer {
@@ -1119,7 +1119,8 @@ export class GameEngine {
             ) {
                 // The AI is still writing (slow device, or it took over from a player who left): wait up to 30 s more.
                 this.aiGrace = true;
-                this.timerEnd = Date.now() + 30_000;
+                // Counted from the end of my own time, so a wait for the last place does not come on top.
+                this.timerEnd = Math.max(now, this.timerEnd + 30_000);
                 return;
             }
             if (remaining <= 0) {
@@ -1150,7 +1151,8 @@ export class GameEngine {
     }
 
     private checkAnswerCompletion() {
-        if (this.phase !== 'ANSWERING') return;
+        // The server waits for the last place: it says when that is over.
+        if (this.phase !== 'ANSWERING' || this.timeUp) return;
         // Nobody asks: the server's players of the round answer (a late joiner sits this round out).
         const pool =
             this.noAsker && this.voters.length
@@ -1356,6 +1358,7 @@ export class GameEngine {
                 Math.abs(
                     this.timerEnd - (Date.now() + p.answer_seconds_left * 1000),
                 ) > 3000 &&
+                !this.timeUp &&
                 !this.aiGrace
             )
                 this.startWithEndTime(
