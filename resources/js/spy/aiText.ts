@@ -8,6 +8,8 @@ export interface AiStatus {
     state: 'none' | 'loading' | 'starting' | 'ready' | 'failed';
     percent: number | null;
     seconds_left: number | null;
+    /** The model that device uses. */
+    model?: string | null;
     /** Whose device had the job before, when it moved, and why it moved. */
     before: string | null;
     why: 'gone' | 'failed' | null;
@@ -133,6 +135,24 @@ export function aiLine(
             return `${loads}: ${status.percent} %${time ? `, ${time}` : ''}`;
         }
     }
+}
+
+/** Said while the large AI is picked and the device with the job uses the small one. */
+export function smallerLine(
+    status: AiStatus | null,
+    me: string,
+    name: (id: string) => string,
+): string {
+    if (!status?.device) {
+        return '';
+    }
+
+    const who =
+        status.device === me
+            ? 'This computer'
+            : `${name(status.device)}'s computer`;
+
+    return `${who} cannot run the large AI, so it uses the small one.`;
 }
 
 /** The same for screen readers: a new sentence only at every quarter, or they would read on and on. */

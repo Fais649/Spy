@@ -1,5 +1,7 @@
+import { LARGE_MODEL, modelFor, SmallerModel } from '@/services/aiChoice';
 import { ai, aiCapability } from '@/services/AiEngine';
 import type { AiCapability, ModelLoadProgress } from '@/services/AiEngine';
+import { AiTries } from '@/services/aiTries';
 import { api } from '@/services/api';
 import { CalmTime } from '@/spy/aiText';
 import type { AiStatus } from '@/spy/aiText';
@@ -26,6 +28,8 @@ export class AiJob {
     status = $state<AiStatus | null>(null);
     can = $state<AiCapability | null>(null);
     state = $state<State>('idle');
+    /** The device with the job cannot run the picked large model and uses the small one. */
+    smaller = $state(false);
     /** When this device began to load (ms), for the log. */
     startedAt: number | null = null;
 
@@ -33,6 +37,8 @@ export class AiJob {
     private hooks: AiJobHooks | null = null;
     /** Tells this page from another open page of the same player (a duplicated tab has the same player id). */
     private page = Math.random().toString(36).slice(2, 14);
+    private tries = new AiTries(this.page);
+    private looked: Promise<void> | null = null;
     private percent: number | null = null;
     private secondsLeft: number | null = null;
     private bytes = 0;
@@ -40,6 +46,9 @@ export class AiJob {
     private failedTry = 0;
     /** The model that is loaded or loading here. */
     private model = '';
+    /** The large model came whole but did not start here: the small one is used until the host picks again. */
+    private broken: string | null = null;
+    private difference = new SmallerModel();
     private run = 0;
     private asking = false;
     private lastAsk = 0;
@@ -57,10 +66,28 @@ export class AiJob {
         // The AI's own thread keeps time also while this page is in the background, where timers nearly stop.
         ai.onTick = () => this.tick();
         window.addEventListener('pagehide', () => {
+            this.tries.end();
             void api.aiClosing(this.room, this.page).catch(() => {});
         });
-        window.addEventListener('pageshow', () => void this.report());
+        window.addEventListener('pageshow', () => {
+            this.noteTry();
+            void this.report();
+        });
         void this.report();
+    }
+
+    /** The model this device uses or would use: the picked one, or the small one when it cannot run that. */
+    get using(): string {
+        return this.state === 'idle' ? this.fitting() : this.model;
+    }
+
+    private fitting(): string {
+        return modelFor(
+            this.hooks?.model().id ?? '',
+            this.can,
+            (navigator as { deviceMemory?: number }).deviceMemory,
+            this.broken ?? this.tries.crashed,
+        );
     }
 
     get ready() {
@@ -120,12 +147,13 @@ export class AiJob {
 
         try {
             this.can ??= await aiCapability();
+            await (this.looked ??= this.tries.look());
             const said = this.state;
             const status = await api.ai(this.room, {
                 page: this.page,
                 can: this.can,
                 state: said,
-                model: this.hooks.model().id,
+                model: this.using,
                 try: this.failedTry,
                 percent: this.percent,
                 seconds_left: this.secondsLeft,
@@ -134,6 +162,7 @@ export class AiJob {
             });
             this.status = status;
             this.follow(status);
+            this.compare();
         } catch {
             /* offline or the server restarts: the next report says it again */
         } finally {
@@ -148,11 +177,23 @@ export class AiJob {
         await this.report(true);
     }
 
+    /** The host picked this model by hand: a device where it crashed or did not start may try it once more. */
+    pickedByHand(model: string) {
+        if (model === LARGE_MODEL) {
+            this.tries.pickedAgain();
+            this.modelChanged();
+        }
+    }
+
     /** The host picked another model: the device with the job loads that one. */
     modelChanged() {
-        if (this.state !== 'idle' && this.model !== this.hooks?.model().id) {
+        this.broken = null;
+
+        if (this.state !== 'idle' && this.model !== this.fitting()) {
             this.stop();
         }
+
+        this.compare();
 
         void this.report();
     }
@@ -176,8 +217,19 @@ export class AiJob {
         }
     }
 
+    /** The large model can crash the whole page: noted from here until it is ready or has failed. */
+    private noteTry() {
+        if (
+            this.model === LARGE_MODEL &&
+            (this.state === 'loading' || this.state === 'starting')
+        ) {
+            this.tries.begin(this.model);
+        }
+    }
+
     private stop() {
         this.run++;
+        this.tries.end();
         ai.cancel();
         this.state = 'idle';
         this.percent = this.secondsLeft = null;
@@ -187,12 +239,13 @@ export class AiJob {
     private async load(attempt: number) {
         const run = ++this.run;
         const time = new CalmTime();
-        this.model = this.hooks!.model().id;
+        this.model = this.fitting();
         this.failedTry = attempt;
         this.state = 'loading';
         this.percent = this.secondsLeft = null;
         this.bytes = 0;
         this.movedAt = this.startedAt = Date.now();
+        this.noteTry();
         this.hooks!.log('started');
         ai.setProgressCallback((p: ModelLoadProgress) => {
             if (run !== this.run || p.status !== 'loading') {
@@ -231,6 +284,7 @@ export class AiJob {
             }
 
             this.state = 'ready';
+            this.tries.end();
             this.hooks!.log('ready');
         } catch (e) {
             if (run !== this.run) {
@@ -247,7 +301,21 @@ export class AiJob {
     }
 
     private fail(reason: string) {
+        // The large model is here but does not start: this device cannot run it. The small one, before the job moves on.
+        if (this.state === 'starting' && this.model === LARGE_MODEL) {
+            this.hooks?.log('failed', reason);
+            this.broken = this.model;
+            this.stop();
+            void this.load(this.failedTry);
+            this.compare();
+            this.showMine();
+            void this.reportSoon();
+
+            return;
+        }
+
         this.run++;
+        this.tries.end();
         ai.cancel();
         this.state = 'failed';
         this.percent = this.secondsLeft = null;
@@ -262,6 +330,15 @@ export class AiJob {
         }
 
         await this.report();
+    }
+
+    private compare() {
+        this.smaller = this.difference.add(
+            this.hooks?.model().id ?? '',
+            this.status?.yours ? this.using : this.status?.model,
+            !!this.status?.yours,
+            Date.now(),
+        );
     }
 
     /** The loading device sees its own numbers at once, the others with their next report. */

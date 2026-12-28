@@ -142,7 +142,7 @@ class AiDevices
      * What everybody in the room may know: who has the job and how far it is.
      * none: no device here can run the AI. failed: every device that could has failed.
      *
-     * @return array{device: string|null, state: string, percent: int|null, seconds_left: int|null, before: string|null, why: string|null, try: int}
+     * @return array{device: string|null, state: string, percent: int|null, seconds_left: int|null, model: string|null, before: string|null, why: string|null, try: int}
      */
     public function status(Room $room): array
     {
@@ -162,6 +162,7 @@ class AiDevices
             'state' => $state,
             'percent' => $state === 'loading' && $row->percent !== null ? (int) $row->percent : null,
             'seconds_left' => $state === 'loading' && $row->seconds_left !== null ? (int) $row->seconds_left : null,
+            'model' => $row?->model,
             'before' => $moved ? $room->ai_before : null,
             'why' => $moved ? $room->ai_why : null,
             'try' => (int) $room->ai_try,

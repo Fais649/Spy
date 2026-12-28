@@ -4,6 +4,7 @@ import {
     isPhoneOrTablet,
     type AiCapability,
 } from '@/services/AiEngine';
+import { keepModel, keptModel } from '@/services/aiChoice';
 import {
     api,
     ApiError,
@@ -127,7 +128,7 @@ export class GameEngine {
 
     /** Chosen by the host for the whole room. */
     settings = $state<Settings>({
-        model: ai.currentModelId,
+        model: keptModel(),
         ruleset: 'one',
         target: DEFAULT_TARGET,
         cards: false,
@@ -471,7 +472,7 @@ export class GameEngine {
             event,
             device: isPhoneOrTablet() ? 'phone' : 'computer',
             webgpu: aiJob.can === 'webgpu',
-            model: ai.isFake ? 'stand-in' : this.settings.model,
+            model: ai.isFake ? 'stand-in' : aiJob.using,
             seconds:
                 aiJob.startedAt === null
                     ? null
@@ -521,8 +522,11 @@ export class GameEngine {
     }
     setModel(id: string) {
         if (!this.localPlayer.isHost || this.gameRunning) return;
+        keepModel(id);
         this.applySettings({ ...this.settings, model: id });
-        rtc.broadcast('SETTINGS', this.settings);
+        aiJob.pickedByHand(id);
+        // Picked by hand, maybe the same one again: the device with the job may try it once more.
+        rtc.broadcast('SETTINGS', { ...this.settings, picked: true });
     }
     setRuleset(r: Ruleset) {
         if (!this.localPlayer.isHost || this.gameRunning) return;
@@ -1562,6 +1566,7 @@ export class GameEngine {
                 break;
             case 'SETTINGS':
                 this.applySettings(d);
+                if (d.picked) aiJob.pickedByHand(d.model);
                 break;
             case 'PALETTES':
                 this.palettes = d;
