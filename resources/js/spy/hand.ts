@@ -48,6 +48,10 @@ export class Hand {
     private down: Press | null = null;
     private dragging: Card | null = null;
     private frame = 0;
+    /** Until then a tap was meant for a button that has just gone. */
+    private quiet = 0;
+    /** When the last finger went up from a card (time of the event). */
+    private lifted = 0;
     private off: (() => void)[] = [];
 
     constructor(
@@ -80,7 +84,13 @@ export class Hand {
             }
         });
         listen('pointermove', (e) => this.move(e));
-        listen('pointerup', () => this.release());
+        listen('pointerup', (e) => {
+            if (this.down) {
+                this.lifted = e.timeStamp;
+            }
+
+            this.release();
+        });
         listen('pointercancel', () => this.cancel());
         listen('keydown', (e) => e.key === 'Escape' && this.lower());
     }
@@ -182,6 +192,11 @@ export class Hand {
 
             c.at({ x: s.x, y: s.y, rot: s.rot, k: s.k }, ms);
         });
+
+        if (this.up) {
+            this.placeAct(this.up);
+        }
+
         const e = this.energyEl.style;
         const sunk =
             this.away * (this.away === 1 ? this.shows + 60 : this.shows);
@@ -412,30 +427,54 @@ export class Hand {
             return;
         }
 
-        this.up?.tilt(0, 0);
+        const card = this.up;
+        const keys = this.act.contains(document.activeElement);
+        card?.tilt(0, 0);
         this.up = null;
         this.stay = false;
         this.table.choice = null;
         this.table.aim(null);
         this.said(null);
+
+        if (keys && card && this.cards.includes(card)) {
+            card.el.focus({ preventScroll: true });
+        }
+
         this.energyEl.classList.remove('wants');
         this.layout();
         this.on.busy(false);
+    }
+    /** The round moves on: what is open or carried goes back to its place, whole. */
+    moveOn() {
+        if (this.up || this.down) {
+            this.quiet = performance.now() + 350;
+            this.cancel();
+        }
+    }
+    /** The button under the open card, or the reason why there is none. */
+    private placeAct(card: Card) {
+        const el = this.act.firstElementChild as HTMLElement | null;
+
+        if (!el) {
+            return;
+        }
+
+        const p = this.reading(card);
+        const half = Math.min(innerWidth / 2 - 12, el.offsetWidth / 2);
+        this.act.style.transform = `translate(calc(-50% + ${clamp(p.x, half + 10, innerWidth - half - 10) - innerWidth / 2}px),${p.y + (CARD_H * p.k) / 2 + 9}px)`;
     }
     private said(what: Said | null, card?: Card) {
         this.act.classList.toggle('on', !!what);
 
         if (!what || !card) {
-            this.act
-                .querySelectorAll('button')
-                .forEach((b) => (b.tabIndex = -1));
+            // Gone from the page, not only out of sight: nothing to press, nothing to read out.
+            this.act.replaceChildren();
 
             return;
         }
 
         const old = this.act.firstElementChild as HTMLElement | null;
         const text = what.play ?? what.say ?? '';
-        const p = this.reading(card);
         let el = old;
 
         // The same words again (the server has only confirmed them): the button stays, and keeps the focus.
@@ -458,9 +497,15 @@ export class Hand {
         }
 
         el!.tabIndex = what.play ? 0 : -1;
-        el!.onclick = what.play ? () => this.play(card) : null;
-        const half = Math.min(innerWidth / 2 - 12, el!.offsetWidth / 2);
-        this.act.style.transform = `translate(calc(-50% + ${clamp(p.x, half + 10, innerWidth - half - 10) - innerWidth / 2}px),${p.y + (CARD_H * p.k) / 2 + 9}px)`;
+        // The button comes up under the finger that opens the card: the click of that same tap is not for the button.
+        el!.onclick = what.play
+            ? (e) => {
+                  if (!e.detail || e.timeStamp - this.lifted > 200) {
+                      void this.play(card);
+                  }
+              }
+            : null;
+        this.placeAct(card);
     }
 
     // ---------- Fingers ----------
@@ -468,6 +513,7 @@ export class Hand {
         if (
             this.away === 1 ||
             this.busy ||
+            performance.now() < this.quiet ||
             !this.cards.includes(card) ||
             e.button
         ) {
@@ -715,10 +761,11 @@ export class Hand {
         const r = this.on.rule(card);
 
         if (this.busy || r.why) {
-            return;
+            return this.layout();
         }
 
         this.busy = true;
+        const keys = this.act.contains(document.activeElement);
         const T = this.table;
         const me = T.who(T.me).look;
         const wait = (ms: number) =>
@@ -786,6 +833,11 @@ export class Hand {
         await wait(target ? 260 : 160);
         this.unhand(card);
         T.put(T.me, card);
+
+        if (keys) {
+            card.el.focus({ preventScroll: true });
+        }
+
         line?.end();
         T.pulse();
         setTimeout(() => T.aim(null), RM.matches ? 0 : 500);
