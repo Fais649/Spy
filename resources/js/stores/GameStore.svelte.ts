@@ -183,6 +183,8 @@ export class GameEngine {
     private timerEnd = 0;
     /** My clock stands until then: I am choosing one of two cards. */
     private holdUntil = 0;
+    /** Up to when a standing clock has been held. */
+    private heldTo = 0;
     /** The answers close for everybody then (the last place may write longer than I). */
     private revealEnd = 0;
     /** My time to write is over; the reveal still waits for the last place. The clock shows how long. */
@@ -1098,11 +1100,11 @@ export class GameEngine {
         this.stopTimer();
         this.timerEnd = endTime;
         this.roundTimer = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-        let last = Date.now();
+        this.heldTo = Date.now();
         this.timerInterval = setInterval(() => {
             const now = Date.now();
-            if (now < this.holdUntil) this.timerEnd += now - last;
-            last = now;
+            if (now < this.holdUntil) this.timerEnd += now - this.heldTo;
+            this.heldTo = now;
             const mine = Math.ceil((this.timerEnd - now) / 1000);
             const all = Math.ceil((this.revealEnd - now) / 1000);
             this.timeUp = mine <= 0 && all > 0;
@@ -1141,8 +1143,10 @@ export class GameEngine {
         const held = now < this.holdUntil;
         this.holdUntil = p.answer_hold ? now + p.answer_hold * 1000 : 0;
         this.revealEnd = now + p.reveal_seconds_left * 1000;
-        if ((held || p.answer_hold) && !this.aiGrace)
+        if ((held || p.answer_hold) && !this.aiGrace) {
             this.timerEnd = now + p.answer_seconds_left * 1000;
+            this.heldTo = now;
+        }
     }
 
     private checkAnswerCompletion() {
