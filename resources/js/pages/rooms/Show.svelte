@@ -974,10 +974,8 @@
 {#snippet outOfDate()}
     {#if game.askReload}<div class="row" role="status">
             <span class="note">This page is out of date.</span>
-            <button
-                class="pill"
-                type="button"
-                onclick={() => game.reloadPage()}>Reload</button
+            <button class="pill" type="button" onclick={() => game.reloadPage()}
+                >Reload</button
             >
         </div>{/if}
 {/snippet}
