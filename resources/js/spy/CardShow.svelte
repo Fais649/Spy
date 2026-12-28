@@ -6,7 +6,7 @@
     import { game } from '@/stores/GameStore.svelte';
     import type { Card } from './card';
     import { reasonText, stepsOf } from './cards';
-    import type { CardRules } from './cards';
+    import type { CardRules, PointReason } from './cards';
     import Icon from './Icon.svelte';
     import { lookFor } from './look';
     import Orb from './Orb.svelte';
@@ -48,6 +48,30 @@
             ? 'No AI this round: the device writing its answer dropped out.'
             : `${result.found} of ${result.voters.length} found the AI.`,
     );
+    /** Where a player's points come from; many votes on the same answer are one line. */
+    function reasonsOf(id: string): string[] {
+        const same: Record<string, PointReason[]> = {};
+
+        for (const r of result.cards?.reasons[id] ?? []) {
+            const key =
+                r.kind === 'taken'
+                    ? `${r.author} ${r.named} ${r.points}`
+                    : `${r.kind} ${r.voter}`;
+            (same[key] ??= []).push(r);
+        }
+
+        return Object.values(same).map((all) => {
+            const [first] = all;
+            const points = all.reduce((sum, r) => sum + r.points, 0);
+            const who = (voter: string) =>
+                all.length > 1 && voter === 'all'
+                    ? `${all.length} players`
+                    : nameOf(voter);
+            const r = all.length > 1 ? { ...first, voter: 'all' } : first;
+
+            return `${signed(points)}: ${reasonText(r, id, me, who)}`;
+        });
+    }
     const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
     const look = (id: string) => lookFor(id, game.palettes[id]);
     const steps = $derived(
@@ -157,13 +181,7 @@
                 <Orb colors={look(p.id).colors} seed={look(p.id).seed} />
                 <span
                     ><b>{nameOf(p.id)}</b>
-                    {#each result.cards?.reasons[p.id] ?? [] as r, i (i)}<small
-                            >{signed(r.points)}: {reasonText(
-                                r,
-                                p.id,
-                                me,
-                                nameOf,
-                            )}</small
+                    {#each reasonsOf(p.id) as line (line)}<small>{line}</small
                         >{:else}<small>No points</small>{/each}</span
                 >
                 <span class="p">{signed(result.points[p.id] ?? 0)}</span>
