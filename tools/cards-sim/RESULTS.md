@@ -37,7 +37,7 @@ Averages over N=3..8: `auto` final rounds 6.39/6.33, BG 0.550, last-half 0.048, 
 
 ### Final costs vs starting costs under decided rules
 
-Starting costs are the original table; final costs are the previous final set with **Peek changed from common to rare** (the only card over the 2× use threshold on both modes; second run checked starting vs final). **Double or Nothing and Disguise costs/rarities are left to the other worker** as instructed; the simulation used cost 3/common and cost 3/rare for them and reports their numbers below.
+Starting costs are the original table; the final set changes **8 of the 10 cards** against starting (cost/rarity changed for Peek, Second guess, Shield, Double, Swap, Mirror, Disguise and Frame; only Gag and Pickpocket stay at 2/rare). The one change made during this decided-rules pass was **Peek common → rare**, the only card over the 2× use threshold on both modes (starting vs final was checked for every card below). **Double or Nothing and Disguise costs/rarities are left to the other worker** as instructed; the simulation used cost 3/common and cost 3/rare for them and reports their numbers below.
 
 | Card | starting cost/rare | final cost/rare | auto start ratio / uses / delta | auto final ratio / uses / delta | all start ratio / uses / delta | all final ratio / uses / delta | final plays/g + trig/g (auto / all) |
 |---|---|---:|---:|---:|---:|---:|---|
