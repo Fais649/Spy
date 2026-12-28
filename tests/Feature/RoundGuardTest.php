@@ -35,6 +35,32 @@ test('somebody who is not in the room cannot open a round, also not the first on
     expect(Round::count())->toBe(1);
 });
 
+test('somebody who is not in the room cannot start a new game: the points stay', function () {
+    $game = fn (string $who) => guard_call($who, 'POST', '/rooms/KX7Q/games', ['target' => 10]);
+    $game('eve')->assertForbidden();
+    $game('ann')->assertCreated()->assertJson(['game' => 1, 'target' => 10]);
+    guard_round();
+    guard_call('eve', 'POST', '/rooms/KX7Q/games', ['target' => 3])->assertForbidden();
+    expect($this->room->refresh()->only(['game', 'target']))->toBe(['game' => 1, 'target' => 10]);
+    connected([]);
+    $game('bob')->assertCreated();      // played the round before, no socket and no seat
+    app(Seats::class)->claim($this->room->id, 'dan');
+    $game('dan')->assertCreated();      // came later
+});
+
+test('with an asker, only players and who joined late answer, not a stranger', function (string $ruleset) {
+    $id = guard_round($ruleset);
+    $answer = fn (string $who) => guard_call($who, 'POST', "/rounds/$id/answers", ['text' => "words of $who"]);
+    $answer('eve')->assertForbidden();
+    app(Seats::class)->claim($this->room->id, 'dan');
+    $answer('dan')->assertCreated();    // late, with a seat
+    connected(['fay']);
+    $answer('fay')->assertCreated();    // late, connected, a page from before the seats
+    connected([]);
+    $answer('bob')->assertCreated();    // a player whose socket is down
+    expect(Round::find($id)->answers()->orderBy('id')->pluck('author_id')->all())->toBe(['dan', 'fay', 'bob']);
+})->with(['one', 'all']);
+
 test('somebody who is not in the room cannot report players absent, close the answers or start the vote', function () {
     $id = guard_round();
     guard_call('eve', 'POST', "/rounds/$id/absent", ['player_id' => 'ann'])->assertOk();

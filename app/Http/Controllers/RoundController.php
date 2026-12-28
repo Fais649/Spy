@@ -58,10 +58,19 @@ class RoundController extends Controller
             || app(Seats::class)->isInRoom($round->room_id, $player);
     }
 
+    /** For what counts for the whole room: a new game, a new round. */
+    private function mustBeInRoom(Room $room, string $player): void
+    {
+        $this->mustHaveSeat($room->id, $player);
+        // Who played the round before may go on also while their socket is down (after an update, a dead network).
+        $before = Round::where('room_id', $room->id)->latest('id')->first();
+        abort_unless($before ? $this->takesPart($before, $player) : app(Seats::class)->isInRoom($room->id, $player), 403, 'not_in_room');
+    }
+
     /** A new game in the room: its rounds count together, up to the points to win the host picked. */
     public function game(Request $request, Room $room): JsonResponse
     {
-        $this->mustHaveSeat($room->id, $this->player($request));
+        $this->mustBeInRoom($room, $this->player($request));
         $data = $request->validate(['target' => 'required|integer|in:'.implode(',', Scoring::TARGETS)]);
         $room->increment('game');
         $room->update(['target' => $data['target']]);
@@ -76,10 +85,7 @@ class RoundController extends Controller
     public function store(Request $request, Room $room): JsonResponse
     {
         $caller = $this->player($request);
-        $this->mustHaveSeat($room->id, $caller);
-        // Who played the round before may go on also while their socket is down (after an update, a dead network).
-        $before = Round::where('room_id', $room->id)->latest('id')->first();
-        abort_unless($before ? $this->takesPart($before, $caller) : app(Seats::class)->isInRoom($room->id, $caller), 403, 'not_in_room');
+        $this->mustBeInRoom($room, $caller);
         $data = $request->validate([
             'question' => 'required_unless:ruleset,auto|nullable|string|max:200',
             'ruleset' => 'required|in:one,all,auto',
@@ -145,6 +151,7 @@ class RoundController extends Controller
         abort_if($author === $round->asker_id, 422, 'the asker does not answer');
         // Without an asker, the players of the round answer; who joined later (or left) plays from the next round.
         abort_if($round->ruleset === 'auto' && $author !== 'AI' && ! in_array($author, $round->voters, true), 403, 'you play from the next round');
+        abort_unless($this->takesPart($round, $player), 403, 'not_in_room');
         abort_if($round->answers()->where('author_id', $author)->exists(), 409, 'already answered');
         // The AI's answer comes only from the device that has the job (or gets it now, because it is free).
         abort_if($author === 'AI' && ! $round->claimAi($player), 403, 'another device writes the answer of the AI');
