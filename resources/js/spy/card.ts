@@ -161,16 +161,19 @@ export class Card {
         this.isDown = !up;
         this.label();
         clearTimeout(this.opening);
+        const wait = up && !RM.matches ? ms * 0.28 : 0;
         this.turnEl.style.transitionDuration = `${ms}ms`;
+        this.turnEl.style.transitionDelay = `${wait}ms`;
+        // With this easing (spy.css) the card stands on its edge after 36% of the time.
+        this.turnEl.style.setProperty(
+            '--half',
+            RM.matches ? '0s' : `${wait + ms * 0.36}ms`,
+        );
 
         if (up) {
             this.back.lid(1, ms * 0.4);
-            this.turnEl.style.transitionDelay = RM.matches
-                ? '0s'
-                : `${ms * 0.28}ms`;
             this.opening = setTimeout(() => this.front.bloom(), ms * 0.55);
         } else {
-            this.turnEl.style.transitionDelay = '0s';
             this.back.lid(0, ms * 0.8);
         }
 

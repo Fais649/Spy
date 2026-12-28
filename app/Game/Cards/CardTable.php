@@ -119,6 +119,7 @@ final class CardTable
             $picked = $pool->firstWhere('id', $cardId) ?? throw new Refused(Play::NOT_IN_HAND);
             if ($offered->count() > 1) {
                 HandCard::whereIn('id', $offered->where('id', '!=', $picked->id)->pluck('id'))->update(['state' => 'gone']);
+                DB::table('card_draws')->where('round_id', $this->round->id)->where('player_id', $player)->update(['chosen_at' => now()]);
                 if ($this->hand($player)->count() < (int) config('cards.hand_limit')) {
                     $picked->update(['state' => 'hand']);
                 }
@@ -405,6 +406,64 @@ final class CardTable
         return $list;
     }
 
+    // ---------- time to choose ----------
+
+    /** Seconds this player may write longer: as long as choosing one of two cards took, or takes so far, up to the limit. */
+    public function extraSeconds(string $player): int
+    {
+        if ($player === $this->round->asker_id) {
+            return 0;   // writes no answer
+        }
+        $most = (int) config('cards.last_place_choose_seconds');
+        $chosen = DB::table('card_draws')->where('round_id', $this->round->id)->where('player_id', $player)->value('chosen_at');
+        if ($chosen === null && ! $this->isChoosing($player)) {
+            return 0;
+        }
+
+        return min($most, max(0, (int) $this->round->created_at->diffInSeconds($chosen ?? now())));
+    }
+
+    /** Seconds for which this player's clock still stands: they are choosing. */
+    public function holdSeconds(string $player): int
+    {
+        return $player !== $this->round->asker_id && $this->isChoosing($player) ? (int) config('cards.last_place_choose_seconds') - $this->extraSeconds($player) : 0;
+    }
+
+    /**
+     * Seconds the answers stay open longer because of a player who chose (or still does) and has not written. Somebody
+     * in Disguise counts as still writing, as for everybody else.
+     */
+    public function waitSeconds(): int
+    {
+        $written = array_diff($this->round->answers()->pluck('author_id')->all(), $this->plays()->where('card', 'disguise')->pluck('player_id')->all());
+        $missing = array_filter(array_diff($this->present(), $written, [$this->round->asker_id]), $this->isHere(...));
+
+        return max([0, ...array_map(fn (string $p) => $this->isChoosing($p) ? (int) config('cards.last_place_choose_seconds') : $this->extraSeconds($p), array_values($missing))]);
+    }
+
+    /** A sign of life from the page of a player who drew in this round (it asks every 2.5 s). */
+    public function seenBy(string $player): void
+    {
+        if ($this->extraSeconds($player) === 0 && ! $this->isChoosing($player)) {
+            return;   // nobody ever waits for them
+        }
+        DB::table('card_draws')->where('round_id', $this->round->id)->where('player_id', $player)
+            ->where(fn ($q) => $q->whereNull('seen_at')->orWhere('seen_at', '<', now()->subSeconds(2)))->update(['seen_at' => now()]);
+    }
+
+    /** The page asked for the round lately: a phone that is off or a closed tab holds nobody up. */
+    private function isHere(string $player): bool
+    {
+        $seen = DB::table('card_draws')->where('round_id', $this->round->id)->where('player_id', $player)->value('seen_at');
+
+        return now()->subSeconds(Round::AI_GONE_SECONDS)->lessThan($seen ?? $this->round->created_at);
+    }
+
+    private function isChoosing(string $player): bool
+    {
+        return $this->cardsOf($player, 'offered')->count() > 1;
+    }
+
     // ---------- what one player sees ----------
 
     /** My cards in the open round; null for somebody who is not in it. */
@@ -573,7 +632,7 @@ final class CardTable
     {
         return match (true) {
             $this->round->isClosed() || $this->superseded() => 'closed',
-            ! $this->round->isLocked() => 'writing',
+            ! $this->round->isLocked() => $this->round->timeIsUpFor($player) ? 'closed' : 'writing',
             in_array($player, $this->round->voters, true) && ! $this->round->timeIsUp() && ! $this->round->guesses()->where('voter_id', $player)->exists() => 'voting',
             default => 'closed',
         };

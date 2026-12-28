@@ -132,9 +132,12 @@ class Round extends Model
         return $won || $this->ai_device === $player;
     }
 
-    /** A sign of life from the device that writes the AI's answer. */
+    /** A sign of life: from the device that writes the AI's answer, and from a last place who may still write. */
     public function seenBy(string $player): void
     {
+        if ($this->cards && ! $this->isLocked() && ! $this->isClosed()) {
+            (new CardTable($this))->seenBy($player);
+        }
         if ($this->ai_device === $player && ! $this->isLocked() && ! $this->isClosed()
             && ($this->ai_seen_at === null || $this->ai_seen_at->lessThan(now()->subSeconds(2)))) {
             DB::table('rounds')->where('id', $this->id)->where('ai_device', $player)->update(['ai_seen_at' => now()]);
@@ -291,6 +294,42 @@ class Round extends Model
     /** Seconds the players have to answer, counted from the question. */
     public const ANSWER_SECONDS = 60;
 
+    /** Pages count for themselves: a second or two of difference is no reason to refuse an answer. */
+    private const ANSWER_LEEWAY = 2;
+
+    /** This long before their time is up the others learn how long the reveal waits: by then nobody can tell from it who still chooses. */
+    private const WAIT_SHOWN_SECONDS = 5;
+
+    /** Everybody who writes has written, and the AI. */
+    public function allAnswered(): bool
+    {
+        $writers = array_diff($this->players ?? $this->voters, [$this->asker_id]);
+
+        return array_diff([...array_intersect($writers, $this->ruleset === 'one' ? $writers : $this->voters), 'AI'], $this->answers()->pluck('author_id')->all()) === [];
+    }
+
+    /** The time to write is over, but the last place took some of it to choose a card: the reveal waits for them. */
+    public function waitsForChoice(): bool
+    {
+        if (! $this->cards || $this->isLocked() || $this->isClosed()) {
+            return false;
+        }
+        $gone = $this->created_at->diffInSeconds(now());
+        if ($gone < self::ANSWER_SECONDS - self::ANSWER_LEEWAY) {
+            return false;
+        }
+        $wait = (new CardTable($this))->waitSeconds();
+
+        return $wait > 0 && $gone < self::ANSWER_SECONDS + $wait - 1 && ! $this->allAnswered();
+    }
+
+    /** While the reveal waits for somebody's choice, the others do not write or play any more. */
+    public function timeIsUpFor(string $player): bool
+    {
+        return $this->waitsForChoice()
+            && $this->created_at->diffInSeconds(now()) > self::ANSWER_SECONDS + (new CardTable($this))->extraSeconds($player) + self::ANSWER_LEEWAY;
+    }
+
     /** While open: only who has guessed, never what. */
     public function progress(): array
     {
@@ -312,12 +351,15 @@ class Round extends Model
     public function overview(string $player): array
     {
         $answers = $this->orderedAnswers();
-        $ends = $this->created_at?->addSeconds(self::ANSWER_SECONDS);
         $cards = $this->cards ? new CardTable($this) : null;
+        $left = fn (int $more = 0): int => $this->created_at === null ? 0
+            : max(0, (int) ceil(now()->diffInSeconds($this->created_at->addSeconds(self::ANSWER_SECONDS + $more), false)));
         $authors = $answers->pluck('author_id')->all();
         $answered = collect($cards?->answeredFor($player) ?? $authors)->sort()->values()->all();
-        $writers = array_diff($this->players ?? $this->voters, [$this->asker_id]);
         $mine = $answers->search(fn (Answer $a) => $a->author_id === $player);
+        // Who has written needs no more time: their clock is everybody's.
+        $extra = $mine === false ? ($cards?->extraSeconds($player) ?? 0) : 0;
+        $showWait = $this->created_at?->diffInSeconds(now()) >= self::ANSWER_SECONDS - self::WAIT_SHOWN_SECONDS;
 
         return [
             ...$this->progress(),
@@ -328,13 +370,15 @@ class Round extends Model
             'game' => $this->game,
             'answered' => $answered,
             // Everybody and the AI: the answers can close (somebody in Disguise is not in the list above before that).
-            'all_answered' => array_diff([...array_intersect($writers, $this->ruleset === 'one' ? $writers : $this->voters), 'AI'], $authors) === [],
+            'all_answered' => $this->allAnswered(),
             'locked' => $this->isLocked(),
             'answers' => $this->isLocked() ? $answers->values()->map(fn ($a, $i) => ['slot' => $i, 'text' => $a->text])->all() : [],
             'mine' => $mine === false ? null : ($this->isLocked() ? $mine : null),
             // With Disguise the text turns into the AI's at the very moment the answers close: not from a reply that began before.
             'mine_text' => $mine === false || ($cards?->isDisguised($player) && ! $this->isLocked()) ? null : $answers[$mine]->text,
-            'answer_seconds_left' => $ends ? max(0, (int) ceil(now()->diffInSeconds($ends, false))) : 0,
+            'answer_seconds_left' => $left($extra),
+            // With cards: how long my clock still stands while I choose a card, and when the answers close for everybody.
+            ...($cards === null ? [] : ['answer_hold' => $mine === false ? $cards->holdSeconds($player) : 0, 'reveal_seconds_left' => $left(max($extra, $showWait ? $cards->waitSeconds() : 0))]),
             'voting' => $this->vote_ends_at !== null,
             'cards' => $cards?->state($player),
             // Whose device writes the AI's answer, and whether another one may take over.
