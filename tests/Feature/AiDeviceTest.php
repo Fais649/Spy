@@ -240,7 +240,11 @@ test('a game from before the update: the accepted device writes on, in the open 
     expect(Round::find(ai_round($this, null))->ai_device)->toBe('ann');
     // A reloaded page of somebody else does not take the job away.
     ai_report($this, 'bob', ['state' => 'idle'])->assertJsonPath('device', 'ann')->assertJsonPath('state', 'ready');
+    connected([]);   // right after a restart of the server: nobody is connected yet
+    ai_report($this, 'bob', ['state' => 'idle'])->assertForbidden();
     connected(['host', 'bob']);
+    ai_report($this, 'bob', ['state' => 'idle'])->assertJsonPath('device', 'ann');
+    $this->travel(AiDevices::GONE_SECONDS + 1)->seconds();
     ai_report($this, 'bob', ['state' => 'idle'])->assertJsonPath('yours', true);
 });
 
