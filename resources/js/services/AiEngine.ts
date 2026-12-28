@@ -357,6 +357,8 @@ class AIEngine {
     async generateAnswer(
         question: string,
         words?: { min: number; max: number; target: number },
+        /** Another try: let the wording vary. Without it the model writes the same text every time. */
+        again = false,
     ): Promise<string> {
         if (this.fake) {
             await new Promise((r) => setTimeout(r, 1200));
@@ -380,6 +382,7 @@ class AIEngine {
             max_new_tokens: AIEngine.maxTokens(words),
             temperature: 0.2 + Math.random() * 0.45,
             repetition_penalty: 1.1,
+            ...(again ? { do_sample: true } : {}),
         };
         if (this.thread) {
             return await Promise.race([

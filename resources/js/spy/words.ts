@@ -106,11 +106,17 @@ export interface Shaped {
 }
 
 /**
+ * How often to ask for the right length. On the processor (no WebGPU) one try takes 12 to 19 seconds, and the third
+ * rarely helps.
+ */
+export const aiTries = (webgpu: boolean): number => (webgpu ? 3 : 2);
+
+/**
  * Asks the model up to `attempts` times for an answer within the rule's range; then cuts the best one down to the
  * upper bound, or (if every try was too short or empty) takes a stored answer that fits.
  */
 export async function shapeAnswer(
-    generate: (rule: LengthRule) => Promise<string>,
+    generate: (rule: LengthRule, again: boolean) => Promise<string>,
     rule: LengthRule,
     attempts = 3,
     rand: () => number = Math.random,
@@ -121,7 +127,7 @@ export async function shapeAnswer(
         let text = '';
 
         try {
-            text = cleanAnswer(await generate(rule));
+            text = cleanAnswer(await generate(rule, i > 1));
         } catch {
             text = '';
         }
