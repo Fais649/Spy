@@ -233,7 +233,9 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .seg[aria-disabled=true] button[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .note { margin: 0; font-size: 14px; color: var(--quiet); max-width: 32ch; }
 .aistate { margin: 0; font-size: 16px; line-height: 1.35; color: var(--ink); max-width: min(34ch, 100%); text-align: center; text-wrap: balance; font-variant-numeric: tabular-nums; }
-.aistate.bad { border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 14px; }
+.aistate p { margin: 0; }
+.aistate.bad { display: flex; align-items: center; gap: var(--s2); max-width: min(400px, 100%); border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 8px 6px 14px; font-size: 14px; text-align: left; text-wrap: wrap; }
+.aistate .pill { flex: none; }
 .err { margin: 0; font-size: 14px; color: var(--ink); max-width: 32ch; border: 1px dashed var(--ink); border-radius: 999px; padding: 6px 14px; }
 .ans:disabled { cursor: default; }
 .ans.own { border-style: dotted; color: var(--quiet); }
@@ -246,7 +248,7 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
   background: linear-gradient(#0000, var(--ground) 18px); }
 .lobby.col { padding-bottom: 0; }
 @media (max-height: 1000px) { .lobby .stage { --m: 150px; --orb: 42px; } }
-@media (max-height: 860px) { .lobby .stage { --m: 128px; --orb: 36px; } }
+@media (max-height: 860px) { .lobby .stage { --m: 128px; --orb: 36px; } .lobby .panel { gap: var(--s3); } }
 @media (max-height: 760px) { .lobby .stage { --m: 104px; --orb: 32px; } .lobby .panel { gap: var(--s3); } .lobby .grp { gap: var(--s2); } }
 .hint { margin: 0; font-size: 14px; color: var(--ink); border: 1px dashed var(--ink); border-radius: 12px; padding: 6px 14px; max-width: 32ch; text-align: center; }
 

@@ -120,7 +120,7 @@ export function aiLine(
         case 'none':
             return 'The AI needs a computer: someone has to join from one. Phones play without it.';
         case 'failed':
-            return 'The AI could not load. Try again, or let someone join from another computer.';
+            return 'The AI could not load. Try again, or join from another computer.';
         case 'ready':
             return 'The AI is ready.';
         case 'starting':

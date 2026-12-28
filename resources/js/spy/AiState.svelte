@@ -22,10 +22,15 @@
 </script>
 
 {#if words}
-    <p class="aistate" class:bad={failed}>{words}</p>
-{/if}
-{#if failed}
-    <button class="pill" type="button" disabled={retrying} onclick={retry}
-        ><Icon name="retry" />Try again</button
-    >
+    <div class="aistate" class:bad={failed}>
+        <p>{words}</p>
+        {#if failed}
+            <button
+                class="pill"
+                type="button"
+                disabled={retrying}
+                onclick={retry}><Icon name="retry" />Try again</button
+            >
+        {/if}
+    </div>
 {/if}

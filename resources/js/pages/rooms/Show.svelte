@@ -187,7 +187,7 @@
         }
 
         if (game.settings.ruleset === 'auto') {
-            return "Nobody asks: a random question each round. Everyone answers and picks the AI's answer.";
+            return 'Nobody asks: a random question each round.';
         }
 
         return "The asker picks the AI's answer.";
@@ -245,13 +245,16 @@
             return `${game.players.some((p) => p.isHost) ? hostName : 'The host'} starts.${awayNote}`;
         }
 
+        // The words about the AI stand right above: said again only to somebody who pressed start too early.
+        const wait = !startTried
+            ? ''
+            : ai?.state === 'failed' || ai?.state === 'none'
+              ? 'You can start when a device here has the AI.'
+              : 'You can start as soon as the AI is ready.';
+
         return (
-            (game.aiReady
-                ? 'Start when you like.'
-                : ai?.state === 'failed' || ai?.state === 'none'
-                  ? 'You can start when a device here has the AI.'
-                  : 'You can start as soon as the AI is ready.') + awayNote
-        );
+            (game.aiReady ? 'Start when you like.' : wait) + awayNote
+        ).trim();
     });
     const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
     // The answers exactly as the server ordered them (the same on every device, after a reload too). Before the
@@ -1305,14 +1308,14 @@
                             ? 'their page is'
                             : 'their pages are'} out of date.
                     </p>{/if}
-                <p
-                    class="line"
-                    class:hint={startTried &&
-                        !(game.aiReady && game.players.length >= 2)}
-                    role={startTried ? 'alert' : undefined}
-                >
-                    {lobbyLine}
-                </p>
+                {#if lobbyLine}<p
+                        class="line"
+                        class:hint={startTried &&
+                            !(game.aiReady && game.players.length >= 2)}
+                        role={startTried ? 'alert' : undefined}
+                    >
+                        {lobbyLine}
+                    </p>{/if}
             </div>
         {:else if game.phase === 'QUESTION' && game.settings.ruleset === 'auto'}
             <p class="line">A random question is coming.</p>
