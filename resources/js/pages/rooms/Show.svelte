@@ -1211,6 +1211,23 @@
                                   )}><Icon name="eye" /></button
                     >
                 {/if}
+                {#if game.myGuess === null && game.cards && cardRules && (game.cards.hand.some((c) => !c.why && !c.automatic) || game.cards.played.some((p) => p.can_take_back))}
+                    <CardHand
+                        cards={game.cards}
+                        rules={cardRules}
+                        voting
+                        busy={game.cardBusy}
+                        bind:choosing
+                        {nameOf}
+                        {look}
+                        onplay={(id, target) => game.playCard(id, target)}
+                        onlook={(id, target) => game.lookForSwap(id, target)}
+                        onback={(id) => game.takeBackCard(id)}
+                    />
+                    {#if game.cardError}<p class="hint" role="alert">
+                            {game.cardError}
+                        </p>{/if}
+                {/if}
                 {#if game.roundRuleset !== 'one'}{@render countDots(
                         game.voters.length
                             ? game.voters

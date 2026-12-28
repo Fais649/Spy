@@ -15,6 +15,7 @@
         cards,
         rules,
         busy = false,
+        voting = false,
         choosing = $bindable(null),
         nameOf,
         look,
@@ -25,6 +26,8 @@
         cards: CardState;
         rules: CardRules;
         busy?: boolean;
+        /** The vote is on: only the cards that still can be played. */
+        voting?: boolean;
         /** The card whose player is being chosen (the page shows only that then). */
         choosing?: number | null;
         nameOf: (id: string) => string;
@@ -34,6 +37,9 @@
         onback: (play: number) => void;
     } = $props();
 
+    const shown = $derived(
+        voting ? cards.hand.filter((c) => !c.why && !c.automatic) : cards.hand,
+    );
     let selected = $state<number | null>(null);
     let flash = $state('');
     const sel = $derived(cards.hand.find((c) => c.id === selected) ?? null);
@@ -160,14 +166,16 @@
             over after the vote.
         </p>
     {/if}
-    {#if cards.hand.length === 0}
+    {#if voting && shown.length === 0}
+        <!-- nothing left to play before the vote -->
+    {:else if cards.hand.length === 0}
         <p class="hint" role="status">
             <b>No cards in your hand.</b> You draw one next round.
         </p>
     {:else}
-        <h3>Your cards</h3>
+        <h3>{voting ? 'Before you vote' : 'Your cards'}</h3>
         <div class="hand">
-            {#each cards.hand as c (c.id)}
+            {#each shown as c (c.id)}
                 <CardFace
                     card={c.card}
                     {rules}
@@ -205,7 +213,7 @@
                     >
                 {/if}
             </div>
-        {:else if !playable.length}
+        {:else if !playable.length && !voting}
             <div class="hint nothing" role="status">
                 <b
                     >{waiting.length === cards.hand.length

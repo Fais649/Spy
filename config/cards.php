@@ -37,6 +37,7 @@ return [
     // weight: relative chance to be drawn (3 common, 1 rare).
     // needs_target: played on another player.
     // rulesets: cards are off in 'one'.
+    // until 'vote': playable until the player has voted (else only until the answers close).
     // min_players: fewest players around the table for the card to be allowed.
     'cards' => [
         'peek' => [
@@ -54,6 +55,7 @@ return [
             'needs_target' => false,
             'rulesets' => ['all', 'auto'],
             'min_players' => 3,
+            'until' => 'vote',
         ],
         'shield' => [
             'name' => 'Shield',
@@ -70,6 +72,7 @@ return [
             'needs_target' => false,
             'rulesets' => ['all', 'auto'],
             'min_players' => 3,
+            'until' => 'vote',
         ],
         'gag' => [
             'name' => 'Gag',

@@ -161,9 +161,8 @@ final class CardTable
     public function takeBack(string $player, int $playId): void
     {
         $this->change(function () use ($player, $playId) {
-            $this->mustBeOpen();
             $play = CardPlay::where('round_id', $this->round->id)->where('player_id', $player)->whereKey($playId)->first() ?? throw new Refused(Play::NOT_IN_HAND);
-            if (! $this->canTakeBack($play)) {
+            if (! $this->canTakeBack($play, $this->stage($player))) {
                 throw new Refused('stays_played');
             }
             $this->giveBack($play);
@@ -367,7 +366,8 @@ final class CardTable
         if ($draw === null) {
             return null;
         }
-        $open = ! $this->round->isLocked();
+        $stage = $this->stage($player);
+        $open = $stage === 'writing';
         $hand = $this->hand($player);
         $offered = $this->cardsOf($player, 'offered')->get();
         $plays = $this->plays();
@@ -380,7 +380,7 @@ final class CardTable
         return [
             'round' => (int) $this->round->game_round,
             'energy' => ['left' => $total - (int) $mine->sum('cost'), 'total' => $total, 'max' => (int) config('cards.energy.max')],
-            'hand' => $hand->map(fn (HandCard $c) => $open ? $this->describe($player, $c) : [...$card($c), 'why' => Words::why(Play::WRONG_STAGE), 'automatic' => $this->automatic($c->card), 'targets' => null, 'look' => null])->values()->all(),
+            'hand' => $hand->map(fn (HandCard $c) => $this->describe($player, $c))->values()->all(),
             'draw' => ['last' => (bool) $draw->last_place, 'cards' => $drawn->map($card)->values()->all(),
                 'choose' => match (true) {
                     ! $open || $offered->isEmpty() => null,
@@ -389,7 +389,7 @@ final class CardTable
                 }],
             'played' => $mine->map(fn (CardPlay $p) => [
                 'id' => $p->id, 'card' => $p->card, 'target' => $p->target_id,
-                'can_take_back' => $open && $this->canTakeBack($p),
+                'can_take_back' => $this->canTakeBack($p, $stage),
                 'peek' => $p->card === 'peek' ? ['text' => $p->data['text'] ?? null] : null,
                 'automatic' => $p->against_id !== null,
             ])->values()->all(),
@@ -503,10 +503,21 @@ final class CardTable
         }
     }
 
+    /** 'writing' until the answers close, then 'voting' until this player has voted, then 'closed'. */
+    private function stage(string $player): string
+    {
+        return match (true) {
+            $this->round->isClosed() => 'closed',
+            ! $this->round->isLocked() => 'writing',
+            in_array($player, $this->round->voters, true) && ! $this->round->timeIsUp() && ! $this->round->guesses()->where('voter_id', $player)->exists() => 'voting',
+            default => 'closed',
+        };
+    }
+
     /** The card if this player may play it now (on this player), else a refusal with the reason. */
     private function playable(string $player, int $cardId, ?string $target): HandCard
     {
-        $this->mustBeOpen();
+        $this->round->refresh();
         $card = $this->hand($player)->firstWhere('id', $cardId) ?? throw new Refused(Play::NOT_IN_HAND);
         if ($this->automatic($card->card)) {
             throw new Refused('automatic');
@@ -532,11 +543,10 @@ final class CardTable
             // Who left cannot be hit any more.
             'present' => $this->round->voters,
             'asker' => $this->round->asker_id === '' ? null : $this->round->asker_id,
-            'stage' => $this->round->isLocked() ? 'closed' : 'writing',
+            'stage' => $this->stage($player),
             'hand' => [$card->card],
             'energy' => Energy::forRound((int) $this->round->game_round),
-            // A look (Peek) is not a card played on that player.
-            'plays' => $plays->map(fn (CardPlay $p) => ['player' => $p->player_id, 'card' => $p->card, 'target' => $p->card === 'peek' ? null : $p->target_id])->all(),
+            'plays' => $plays->map(fn (CardPlay $p) => ['player' => $p->player_id, 'card' => $p->card, 'target' => $p->target_id])->all(),
             'last_round_targets' => [$player => $this->targetsBefore($player)],
             'answered' => $this->round->answers()->pluck('author_id')->all(),
         ], $player, $card->card, $target);
@@ -561,9 +571,9 @@ final class CardTable
         $play->delete();
     }
 
-    private function canTakeBack(CardPlay $play): bool
+    private function canTakeBack(CardPlay $play, string $stage): bool
     {
-        if ($play->target_id !== null || $play->against_id !== null) {
+        if ($stage === 'closed' || ($stage === 'voting' && config("cards.cards.$play->card.until") !== 'vote') || $play->target_id !== null || $play->against_id !== null) {
             return false;
         }
 
@@ -659,7 +669,7 @@ final class CardTable
     {
         $before = $this->roundBefore();
 
-        return $before === null ? [] : CardPlay::where('round_id', $before->id)->where('player_id', $player)->whereIn('card', Resolver::ATTACKS)->pluck('target_id')->all();
+        return $before === null ? [] : CardPlay::where('round_id', $before->id)->where('player_id', $player)->whereNotNull('target_id')->pluck('target_id')->all();
     }
 
     /** @return array<string, int> */

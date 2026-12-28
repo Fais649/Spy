@@ -204,7 +204,7 @@ test('Pickpocket takes a card after the round; only the two of them learn which'
     write_as($this, $id, FOUR);
     write_ai($this, $id);
     $res = vote_all($this, $id, VOTES);
-    expect(json_encode($res))->not->toContain('frame"')->and(HandCard::where('card', 'frame')->first()->player_id)->toBe('ann');
+    expect(json_encode($res))->not->toContain('frame"')->and(HandCard::where('card', 'frame')->latest('id')->first()->player_id)->toBe('ann');
     $next = call_as($this, 'ann', 'POST', '/rooms/KX7Q/rounds', ['ruleset' => 'auto', 'players' => FOUR])->json('round_id');
     expect(cards_of($this, $next, 'ann')['news'])->toBe([['kind' => 'took', 'player' => 'bob', 'card' => 'frame']]);
     expect(cards_of($this, $next, 'bob')['news'])->toBe([['kind' => 'lost', 'player' => 'ann', 'card' => 'frame']]);
@@ -227,11 +227,11 @@ test('Shield works by itself, costs its energy then, and is used up', function (
 test('Shield without the energy does not work', function () {
     card_game($this);
     $id = card_round($this, ['ann' => ['frame'], 'bob' => ['shield', 'frame', 'peek']], gameRound: 4);
-    write_as($this, $id, ['cat']);
+    write_as($this, $id, ['dan']);
     play_card($this, $id, 'bob', 'frame', 'cat')->assertOk();
-    play_card($this, $id, 'bob', 'peek', 'cat')->assertOk()->assertJsonPath('cards.energy.left', 0);
+    play_card($this, $id, 'bob', 'peek', 'dan')->assertOk()->assertJsonPath('cards.energy.left', 0);
     play_card($this, $id, 'ann', 'frame', 'bob')->assertOk();
-    expect(HandCard::where('card', 'shield')->first()->state)->toBe('hand')->and(CardPlay::where('card', 'shield')->exists())->toBeFalse();
+    expect(HandCard::where(['card' => 'shield', 'player_id' => 'bob'])->latest('id')->first()->state)->toBe('hand')->and(CardPlay::where('card', 'shield')->exists())->toBeFalse();
 });
 
 test('Mirror comes before Shield, and the attacker\'s Shield can stop what comes back', function () {
@@ -291,4 +291,19 @@ test('everyone guesses: the asker plays cards on answers, but none that need an 
     play_card($this, $id, 'bob', 'frame', 'ann')->assertStatus(409)->assertJson(['error' => 'no_answer_target']);
     play_card($this, $id, 'ann', 'frame', 'bob')->assertOk();
     play_card($this, $id, 'bob', 'pickpocket', 'ann')->assertOk();
+});
+
+test('Double and Second guess can be played until the own vote, the other cards only until the answers close', function () {
+    card_game($this);
+    $id = card_round($this, ['ann' => ['double', 'second', 'frame', 'double']]);
+    write_as($this, $id, FOUR);
+    write_ai($this, $id);
+    call_as($this, 'ann', 'POST', "/rounds/$id/voting")->assertOk();
+    play_card($this, $id, 'ann', 'frame', 'bob')->assertStatus(409)->assertJson(['error' => 'wrong_stage']);
+    play_card($this, $id, 'ann', 'double')->assertOk();
+    play_card($this, $id, 'ann', 'double')->assertStatus(409)->assertJson(['error' => 'already_played']);
+    call_as($this, 'ann', 'POST', "/rounds/$id/guesses", ['slot' => slots_by_author($id)['AI']])->assertOk();
+    play_card($this, $id, 'ann', 'second')->assertStatus(409)->assertJson(['error' => 'wrong_stage']);
+    $play = CardPlay::where('card', 'double')->first()->id;
+    call_as($this, 'ann', 'POST', "/rounds/$id/cards/back", ['play' => $play])->assertStatus(409);
 });

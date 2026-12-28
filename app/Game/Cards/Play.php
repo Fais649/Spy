@@ -84,7 +84,8 @@ final class Play
         if (count($players) < (int) $definition['min_players']) {
             return self::TOO_FEW_PLAYERS;
         }
-        if ($state['stage'] !== 'writing') {
+        // 'voting': the answers are shown and this player has not voted yet.
+        if ($state['stage'] !== 'writing' && ! ($state['stage'] === 'voting' && ($definition['until'] ?? null) === 'vote')) {
             return self::WRONG_STAGE;
         }
         if (! in_array($card, $state['hand'], true)) {
@@ -146,9 +147,6 @@ final class Play
             if (! in_array($target, $answered, true)) {
                 return self::TARGET_NOT_ANSWERED;
             }
-
-            // A look, not a card played on them: the limits per player are not for Peek.
-            return self::OK;
         } else {
             if (in_array($card, ['gag', 'swap', 'frame'], true) && $target === $asker) {
                 return self::NO_ANSWER_TARGET;
