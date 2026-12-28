@@ -1000,8 +1000,8 @@
                 </h2>
                 <p class="line">
                     {#if noAi}
-                        The device writing its answer dropped out. Points
-                        only for answers taken for the AI.
+                        The device writing its answer dropped out. Points only
+                        for answers taken for the AI.
                     {:else if result.ruleset !== 'one'}
                         {result.found} of {result.voters.length} found the AI.
                     {:else if askerGuess === null}
