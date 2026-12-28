@@ -232,3 +232,5 @@ button.ans[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .stats .ai li { display: flex; flex-direction: column; font-size: 15px; overflow-wrap: anywhere; }
 .stats .ai small { color: var(--quiet); font-size: 12px; }
 .stats .seg button { font: 700 14px/1 var(--font-text); }
+.stats > .note { margin: 0; max-width: none; text-align: left; align-self: stretch; }
+.stats summary b.few { font: 700 13px/1.4 var(--font-text); color: var(--quiet); }

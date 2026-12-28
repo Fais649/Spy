@@ -165,7 +165,7 @@
                                             (typed)</small
                                         >{/if}</span
                                 >
-                                <b>too few to say</b>
+                                <b class="few">too few to say</b>
                                 <small
                                     >played {q.plays}× · caught {q.caught} of {q.guesses}</small
                                 >
