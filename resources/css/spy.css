@@ -67,7 +67,9 @@ button { cursor: pointer; }
 .stage.eight .seat:has(.orb[data-state=chosen]) .nm { margin-top: 11px; }
 .stage.eight .seat.up:has(.orb[data-state=chosen]) .nm { margin: 0 0 11px; }
 .stage.eight .seat.up.l .sc, .stage.eight .seat.up.r .sc { top: auto; bottom: calc(var(--orb) / 2); translate: 0 50%; }
-.stage.eight.scored { margin-bottom: 34px; }
+.stage.eight .seat:not(.l, .r, .up) .nm { margin-top: 10px; }
+.stage.eight .seat:not(.l, .r, .up):has(.orb[data-state=chosen]) .nm { margin-top: 14px; }
+.stage.eight.scored { margin: 34px 0 38px; }
 /* Up to nine answers are longer than the screen: the button to confirm a pick stays in view. */
 .circ.stay { position: sticky; bottom: calc(var(--s3) + env(safe-area-inset-bottom, 0px)); z-index: 5; box-shadow: 0 0 0 5px var(--ground); }
 
