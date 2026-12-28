@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AiLoadController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\RoundController;
 use App\Http\Controllers\SeatController;
@@ -35,6 +36,8 @@ Route::middleware(['throttle:rounds', RefuseBrokenText::class])->withoutMiddlewa
 ])->group(function () {
     Route::post('/rooms/{room:code}/seat', [SeatController::class, 'store'])->name('seats.store');
     Route::delete('/rooms/{room:code}/seat', [SeatController::class, 'destroy'])->name('seats.destroy');
+    // How loading the AI went, for the log.
+    Route::post('/rooms/{room:code}/ai-load', AiLoadController::class)->middleware('throttle:ai-load')->name('rooms.ai-load');
     Route::get('/rooms/{room:code}/round', [RoundController::class, 'latest'])->name('rounds.latest');
     Route::post('/rooms/{room:code}/rounds', [RoundController::class, 'store'])->name('rounds.store');
     Route::post('/rooms/{room:code}/games', [RoundController::class, 'game'])->name('rooms.game');
