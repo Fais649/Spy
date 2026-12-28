@@ -898,6 +898,7 @@
                     {modeNote} First to {game.settings.target} points wins.
                 </p>
             </div>
+            {@render aiState()}
             <div class="row">
                 <button
                     class="circ s"
@@ -951,7 +952,6 @@
                 {/if}
                 <span style="width:44px" aria-hidden="true"></span>
             </div>
-            {@render aiState()}
             {#if game.reloadPlayers.length}<p class="err" role="status">
                     Ask {names(game.reloadPlayers)} to reload the page: {game
                         .reloadPlayers.length === 1

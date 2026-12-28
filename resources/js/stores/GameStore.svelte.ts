@@ -367,7 +367,7 @@ export class GameEngine {
         api.aiLoad(code, {
             event,
             device: isPhoneOrTablet() ? 'phone' : 'computer',
-            webgpu: this.localPlayer.cap === 'webgpu',
+            webgpu: aiJob.can === 'webgpu',
             model: ai.isFake ? 'stand-in' : this.settings.model,
             seconds:
                 aiJob.startedAt === null
@@ -637,7 +637,7 @@ export class GameEngine {
         await this.openRound(text);
     }
 
-    /** The players of a new round. Somebody who dropped out can still be listed next to who got their seat: the away ones go first. */
+    /** The players of a new round. Somebody who dropped out can still be listed next to who got their seat: the ones who are here go first. */
     private playersToSend(): string[] {
         return [...this.players]
             .sort((a, b) => Number(!!a.away) - Number(!!b.away))

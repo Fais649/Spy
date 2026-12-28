@@ -165,7 +165,7 @@ export class AiJob {
         ai.setProgressCallback((p: ModelLoadProgress) => {
             if (run !== this.run || p.status !== 'loading') return;
             if (p.loaded > this.bytes || p.starting) this.movedAt = Date.now();
-            this.bytes = Math.max(this.bytes, p.loaded);
+            this.bytes = Math.max(this.bytes, Math.round(p.loaded));
             if (p.starting) {
                 this.state = 'starting';
                 return this.showMine();

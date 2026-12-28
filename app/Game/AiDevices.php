@@ -218,7 +218,9 @@ class AiDevices
         $connected = $this->connected($room->id);
         $here = $connected === null
             ? $round->ai_seen_at?->greaterThan(now()->subMinutes(10))
-            : in_array($round->ai_device, $connected, true);
+            : in_array($round->ai_device, $connected, true)
+                // Right after a restart nobody is connected yet, but the page still asks for the round.
+                || $round->ai_seen_at?->greaterThan(now()->subSeconds(self::GONE_SECONDS));
 
         return $here ? $round->ai_device : null;
     }
