@@ -147,12 +147,12 @@ export const ALL_CARDS = [
   'frame',
 ];
 
-// Balanced costs and rarities (see tools/cards-sim/RESULTS.md for the tuning steps).
+// Balanced costs and rarities for the decided rules (see RESULTS.md §0 "Decided rules").
 // Common draw weight 3, rare 1. Starting values (before tuning) were:
 //   peek 1, second 1, shield 1, double 2, gag 2, pickpocket 2, swap 3, mirror 3,
 //   disguise 4, frame 4; rare: gag, pickpocket, swap, mirror, frame.
 export const DEFAULT_CARDS = {
-  peek: { cost: 2, rare: false },
+  peek: { cost: 2, rare: true },
   second: { cost: 2, rare: false },
   shield: { cost: 1, rare: true },
   double: { cost: 3, rare: false },
@@ -162,6 +162,12 @@ export const DEFAULT_CARDS = {
   mirror: { cost: 2, rare: true },
   disguise: { cost: 3, rare: true },
   frame: { cost: 2, rare: true },
+};
+
+// The pre-DECIDED balanced set from the first report (§1-5).
+export const PRE_DECIDED_CARDS = {
+  ...DEFAULT_CARDS,
+  peek: { cost: 2, rare: false },
 };
 
 // Fixed order in which cards act (mockup ORDER).

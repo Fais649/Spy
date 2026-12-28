@@ -415,29 +415,27 @@ test('legalPlays respects asker restrictions, lastHit and one-per-target', () =>
 });
 
 test('draw pool honours common 3 : rare 1 weights', () => {
-  const pool = makeDrawPool(DEFAULT_CARDS);
+  const pool = makeDrawPool(GIVEN_CARDS);
   const counts = {};
   for (const c of pool) counts[c] = (counts[c] || 0) + 1;
   for (const c of ALL_CARDS) {
     assert.equal(
       counts[c],
+      GIVEN_CARDS[c].rare ? NUMBERS.RARE_WEIGHT : NUMBERS.COMMON_WEIGHT,
+    );
+  }
+  assert.equal(counts.peek, 3); // peek is common in the given set
+  assert.equal(counts.gag, 1); // gag is rare
+  assert.equal(counts.disguise, 3); // disguise is common in the given set
+  const decPool = makeDrawPool(DEFAULT_CARDS);
+  const decCounts = {};
+  for (const c of decPool) decCounts[c] = (decCounts[c] || 0) + 1;
+  for (const c of ALL_CARDS) {
+    assert.equal(
+      decCounts[c],
       DEFAULT_CARDS[c].rare ? NUMBERS.RARE_WEIGHT : NUMBERS.COMMON_WEIGHT,
     );
   }
-  assert.equal(counts.peek, 3); // peek is common
-  assert.equal(counts.gag, 1); // gag is rare
-  assert.equal(counts.disguise, 1); // disguise is rare in the balanced set
-  assert.equal(
-    pool.length,
-    ALL_CARDS.reduce(
-      (sum, c) =>
-        sum +
-        (DEFAULT_CARDS[c].rare
-          ? NUMBERS.RARE_WEIGHT
-          : NUMBERS.COMMON_WEIGHT),
-      0,
-    ),
-  );
 });
 
 test('drawFirstVotes keeps votes out of own answer and records u', () => {

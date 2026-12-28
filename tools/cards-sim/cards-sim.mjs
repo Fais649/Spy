@@ -48,6 +48,7 @@ import {
   DEFAULT_RULE_OPTIONS,
   GIVEN_CARDS,
   LEGACY_RULE_OPTIONS,
+  PRE_DECIDED_CARDS,
   NUMBERS,
   answerWeight,
   applySecondGuesses,
@@ -610,7 +611,9 @@ function simulateGame(acc, opts, resolved, roster, bestGuestId, pool, rng) {
       : emptyEffects(n);
     if (cardsOn && effects.passiveTriggers) {
       for (const tr of effects.passiveTriggers) {
-        acc.cardPassiveTriggers[CARD_INDEX[tr.card]]++;
+        const idx = CARD_INDEX[tr.card];
+        acc.cardPassiveTriggers[idx]++;
+        if (usedMatrix) usedMatrix[tr.by][idx] = true;
       }
     }
 
@@ -917,7 +920,12 @@ function applyRuleOverrides(rules, overrides) {
 }
 
 function resolveConfig(opts) {
-  const base = opts.setup === 'given' ? GIVEN_CARDS : DEFAULT_CARDS;
+  const base =
+    opts.setup === 'given'
+      ? GIVEN_CARDS
+      : opts.setup === 'predecided'
+        ? PRE_DECIDED_CARDS
+        : DEFAULT_CARDS;
   const cards = {};
   for (const c of ALL_CARDS) cards[c] = { ...base[c] };
   const rules = {
@@ -1025,6 +1033,8 @@ function aggregate(results, opts, resolved) {
         }
       }
       const avgPlays = sum.plays.reduce((a, b) => a + b, 0) / NCARDS;
+      const totalUses = sum.plays.map((p, i) => p + sum.triggers[i]);
+      const avgUses = totalUses.reduce((a, b) => a + b, 0) / NCARDS;
       const rows = ALL_CARDS.map((card, ci) => {
         // win rate delta vs same player/skill with cards off
         let usedGames = 0;
@@ -1062,6 +1072,8 @@ function aggregate(results, opts, resolved) {
           passiveTriggersPerGame: totalGames
             ? sum.triggers[ci] / totalGames
             : 0,
+          usesPerGame: totalGames ? totalUses[ci] / totalGames : 0,
+          ratioToAvgUses: avgUses > 0 ? totalUses[ci] / avgUses : 0,
         };
       });
       cardReports[`${mode}|${condition}`] = {
