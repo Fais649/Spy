@@ -11,12 +11,14 @@ use App\Game\RoundStats;
 use App\Game\Scoring;
 use App\Game\TestMark;
 use App\Models\Answer;
+use App\Models\CardPlay;
 use App\Models\Room;
 use App\Models\Round;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -103,10 +105,17 @@ class RoundController extends Controller
         ]);
         // With cards one after another (the first statement writes): of two that open a round at once, the second finds the
         // first one open and takes over its draw, so nobody draws twice or gets more energy.
-        $round = ! $cards ? $open() : DB::transaction(function () use ($room, $before, $open) {
+        $tap = "round-opened:{$room->id}:$caller:".md5(json_encode([$ruleset, $players, $data['question'] ?? null]));
+        $round = ! $cards ? $open() : DB::transaction(function () use ($room, $before, $open, $tap) {
             DB::table('rooms')->where('id', $room->id)->update(['updated_at' => now()]);
             $givenUp = (clone $before)->whereNull('closed_at')->where('cards', true)->orderBy('id')->get();
+            // The same request again within seconds is a double tap: the same round, as long as nothing happened in it.
+            $same = $givenUp->last();
+            if ($same !== null && Cache::get($tap) === $same->id && ! $same->answers()->exists() && ! CardPlay::where('round_id', $same->id)->exists()) {
+                return $same;
+            }
             $round = $open();
+            Cache::put($tap, $round->id, 3);
             $table = new CardTable($round);
             $givenUp->each(fn (Round $old) => $table->takeOver($old));
             $table->deal();
