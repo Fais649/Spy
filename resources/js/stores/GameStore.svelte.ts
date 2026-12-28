@@ -15,6 +15,7 @@ import {
 } from '@/services/api';
 import { rtc } from '@/services/WebRTCService';
 import { freePalette } from '@/spy/look';
+import { countWords, lengthRule, shapeAnswer } from '@/spy/words';
 
 // The game between the browsers. Phases and typing travel as websocket whispers between the devices (see
 // WebRTCService); the host repeats where the game stands every few seconds. What must be trusted and must not
@@ -109,6 +110,10 @@ export class GameEngine {
     answeredIds = $state<string[]>([]);
     /** The text of my own answer this round. */
     myAnswerText = $state<string | null>(null);
+    /** The server's word limit (5 to 10 words for people and the AI); off by default. */
+    wordLimit = $state(false);
+    /** Word counts of the answers people gave in this game (from the results): the AI keeps to that range. */
+    humanLengths = $state<number[]>([]);
     /** The winners the server named with the last result (more than one on a shared win). */
     winners = $state<string[]>([]);
 
@@ -170,6 +175,8 @@ export class GameEngine {
     private aiWritingRound: number | null = null;
     private capCheck: Promise<AiCapability> | null = null;
     private wasmWatch: ReturnType<typeof setInterval> | null = null;
+    /** The last round whose answers are in humanLengths. */
+    private lengthsRound = 0;
     /** The last round whose points are in the scores (so a result is never counted twice). */
     private scoredRound = 0;
     private seenAt: Record<string, number> = {};
@@ -791,15 +798,17 @@ export class GameEngine {
             return;
         const round = this.roundId;
         this.aiWritingRound = round;
-        let text: string;
-        try {
-            text =
-                (await ai.generateAnswer(question)).trim().slice(0, 190) ||
-                '...';
-        } catch (err) {
-            console.error('[GameStore] generateAiAnswer failed:', err);
-            text = 'honestly no idea';
-        }
+        // The same length rule as people (limit on), or the lengths people used in this game (limit off): counted
+        // here after each try, asked again up to twice, then cut or replaced by a stored answer.
+        const rule = lengthRule(this.wordLimit, this.humanLengths);
+        const shaped = await shapeAnswer(
+            (r) => ai.generateAnswer(question, r),
+            rule,
+        );
+        const text = shaped.text.slice(0, 190);
+        console.info(
+            `[GameStore] AI answer: ${shaped.words} words (range ${rule.min}-${rule.max}, ${shaped.tries} tries, ${shaped.source})`,
+        );
         try {
             await api.answer(round, text, true);
             if (round !== this.roundId) return;
@@ -1150,6 +1159,15 @@ export class GameEngine {
             this.scoredRound = result.round_id;
         }
         this.winners = result.winners ?? [];
+        if (result.round_id > this.lengthsRound) {
+            this.lengthsRound = result.round_id;
+            this.humanLengths = [
+                ...this.humanLengths,
+                ...result.answers
+                    .filter((a) => a.author_id !== 'AI')
+                    .map((a) => countWords(a.text)),
+            ];
+        }
         this.voted = result.guesses.map((g) => g.voter_id);
         this.phase = 'ROUND_RESULT';
         this.emit({ type: 'closed' });
@@ -1176,6 +1194,7 @@ export class GameEngine {
         this.localPlayer.score = 0;
         this.roundNumber = 0;
         this.winners = [];
+        this.humanLengths = [];
         this.phase = 'LOBBY';
         this.resetRound();
     }

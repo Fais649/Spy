@@ -172,7 +172,7 @@ class AIEngine {
         {
             role: 'system',
             content:
-                'You are a millennial texting friends. Max 10 words. Lowercase. Self-deprecating observational humor tied to the question. No emojis. Never mention AI.',
+                'You are a millennial texting friends. Lowercase. Self-deprecating observational humor tied to the question. No emojis. Never mention AI.',
         },
         { role: 'user', content: 'whats worse than trump' },
         {
@@ -326,22 +326,53 @@ class AIEngine {
         return (await hasWebGPU()) ? 'webgpu' : 'wasm';
     }
 
-    async generateAnswer(question: string): Promise<string> {
+    private fakeCalls = 0;
+
+    /** The chat for one answer: the base prompt with the length to keep to, the examples, the question. */
+    static messagesFor(
+        base: ChatMessage[],
+        question: string,
+        words?: { min: number; max: number; target: number },
+    ): ChatMessage[] {
+        const length = words
+            ? ` Answer in about ${words.target} words, never fewer than ${words.min} or more than ${words.max}.`
+            : '';
+        return [
+            { ...base[0], content: base[0].content + length },
+            ...base.slice(1),
+            { role: 'user', content: question },
+        ];
+    }
+
+    /** Room for the longest allowed answer and a little more (the caller counts and cuts). */
+    static maxTokens(words?: { max: number }): number {
+        return Math.min(60, (words?.max ?? 10) * 3 + 6);
+    }
+
+    async generateAnswer(
+        question: string,
+        words?: { min: number; max: number; target: number },
+    ): Promise<string> {
         if (this.fake) {
-            await new Promise((r) => setTimeout(r, 1500));
+            await new Promise((r) => setTimeout(r, 1200));
+            // Stand-in answers of different lengths, so the length rules get exercised in tests.
             const lines = [
                 'owning eleven plants and naming none of them',
-                'my biggest weakness is reading terms and conditions',
+                'my biggest weakness is reading terms and conditions every single time i sign up for anything new',
+                'jazz',
                 'pretending to like jazz at dinner parties',
+                'a nap',
+                'tea',
             ];
-            return lines[question.length % lines.length];
+            return lines[(question.length + this.fakeCalls++) % lines.length];
         }
-        const messages = [
-            ...this.history,
-            { role: 'user', content: question },
-        ] as ChatMessage[];
+        const messages = AIEngine.messagesFor(
+            this.history.length ? this.history : this.baseMessages,
+            question,
+            words,
+        );
         const options = {
-            max_new_tokens: 25,
+            max_new_tokens: AIEngine.maxTokens(words),
             temperature: 0.2 + Math.random() * 0.45,
             repetition_penalty: 1.1,
         };
@@ -359,11 +390,7 @@ class AIEngine {
         if (!this.generator) throw new Error('Model not loaded');
 
         try {
-            let result = await this.generator(messages, {
-                max_new_tokens: 25,
-                temperature: 0.2 + Math.random() * 0.45,
-                repetition_penalty: 1.1,
-            });
+            let result = await this.generator(messages, options);
             if (result && result.length > 0) {
                 const generated = result[0];
 
@@ -380,7 +407,6 @@ class AIEngine {
             throw new Error('No response from model');
         } catch (err) {
             console.error('[AiEngine] generator call failed:', err);
-            this.history.pop();
             throw err;
         }
     }
