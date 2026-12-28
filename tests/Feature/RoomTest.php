@@ -40,3 +40,10 @@ test('a code typed straight after the domain opens the room', function () {
     $this->get('/nd3n')->assertRedirect('/rooms/ND3N');
     $this->get('/ND3N')->assertRedirect('/rooms/ND3N');
 });
+
+test('the word limit is a server setting, off by default, and the room page gets it', function () {
+    $room = Room::create(['name' => 'KX7Q', 'slug' => 'kx7q', 'code' => 'KX7Q']);
+    $this->get('/rooms/KX7Q')->assertInertia(fn ($page) => $page->where('wordLimit', false));
+    config(['spy.word_limit' => true]);
+    $this->get('/rooms/KX7Q')->assertInertia(fn ($page) => $page->where('wordLimit', true));
+});

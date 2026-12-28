@@ -46,6 +46,7 @@ class RoomController extends Controller
         return Inertia::render('rooms/Show', [
             'room' => ['id' => $room->id, 'code' => $room->code],
             'guest' => Guest::issue(),
+            'wordLimit' => (bool) config('spy.word_limit'),
         ]);
     }
 }

@@ -20,10 +20,14 @@
     let {
         room,
         guest,
+        wordLimit = false,
     }: {
         room: { id: number; code: string };
         guest: { id: string; sig: string };
+        wordLimit?: boolean;
     } = $props();
+    // svelte-ignore state_referenced_locally
+    game.wordLimit = wordLimit;
 
     let joined = $state(false);
     let nameInput = $state((localStorage.getItem('displayName') || '').trim());
@@ -548,7 +552,9 @@
                 if (game.settings.ruleset === 'auto')
                     return 'A random question is coming.';
                 return game.isAsker
-                    ? 'You ask. Write a question of 5 to 10 words.'
+                    ? game.wordLimit
+                        ? 'You ask. Write a question of 5 to 10 words.'
+                        : 'You ask. Write a question.'
                     : `${asker?.name ?? 'Someone'} asks a question.`;
             case 'ANSWERING':
                 return game.roundTimer === 10
@@ -881,7 +887,10 @@
             {#if game.isAsker}
                 <p class="line">Ask the room.</p>
                 <WordEntry
-                    placeholder="Your question, 5 to 10 words"
+                    placeholder={wordLimit
+                        ? 'Your question, 5 to 10 words'
+                        : 'Your question'}
+                    limit={wordLimit}
                     label="Send question"
                     bind:value={question}
                     ontype={() => game.sendTyping()}
@@ -912,7 +921,10 @@
                 {@render countDots(answerers, game.answeredIds)}
             {:else}
                 <WordEntry
-                    placeholder="Your answer, 5 to 10 words"
+                    placeholder={wordLimit
+                        ? 'Your answer, 5 to 10 words'
+                        : 'Your answer'}
+                    limit={wordLimit}
                     label="Send answer"
                     bind:value={answer}
                     ontype={() => game.sendTyping()}
