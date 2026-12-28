@@ -1,16 +1,84 @@
 # Spy cards — balance simulation results
 
+## Corrections from independent check (`CHECK.md`)
+
+The independent check (`origin/feat/cards-sim-check`, `tools/cards-sim/CHECK.md`) found four model mistakes at `2393ca1`; all four are fixed here, each with a test (`node --test tools/cards-sim/`, **25 tests**):
+
+1. **Peek on a disguised target (finding 4).** Peek shows human answers only and no author/slot; peeking a disguised player reveals no human answer, so the two identical AI-text copies remain two anonymous copies and `P_AI` stays `P_AI(g,2)` instead of becoming 1.
+2. **Per-card win-rate gain (finding 2).** `winDelta` now compares the player's cards-on win rate (target 10) with cards-off games at the same target (10), not the target-5 cards-off baseline.
+3. **Auto/all random seeds (finding 6).** `auto` and `all` now use distinct per-game seeds (`one=0, auto=1, all=2`); before, both used index 1.
+4. **2-player `all` (finding 5).** `all` with 2 players now falls back to `one` and plays without cards (target 5), matching `Scoring::effectiveRuleset`.
+
+**Not modelled (no model requested):**
+- **Gag word counts (finding 1):** 5 words with the word limit on / at most 3 when off; metadata only, the voter model uses `GAG_WEIGHT_MULT` for any Gag.
+- **Swap preview (finding 3):** `swapPreview` is metadata only; no "answer already there" timing gate and voters see no names.
+
+**Which earlier numbers are replaced:**
+- Every per-card `winDelta` in earlier sections used the target-5 cards-off baseline. On the default final-cost run (seed 12345, 2000 games) the corrected values replace them, e.g. auto Second −0.016→+0.026, Swap +0.004→+0.030, Frame −0.015→+0.002, Pickpocket −0.020→−0.004, Peek −0.028→−0.013, Disguise +0.042→+0.061, Gag −0.030→−0.014; all Second −0.028→+0.019, Swap 0.000→+0.029, Frame −0.011→+0.007, Disguise +0.037→+0.053. Default sensible averages for seed 12345: auto 6.38 rounds, BG 0.550, LH 0.047 (unchanged to shown digits); all 6.39 rounds, BG 0.537 (was 0.530), LH 0.057 (was 0.056).
+- Every `all`-mode number in earlier tables came from the colliding seed and is superseded (small sampling shifts, as the all BG/LH example above). The Peek+Disguise fix also slightly changes defaults in both modes.
+- The single-seed D1E0T0/D1E0T1 rows in "Skill range, stronger T, and capped E" are pre-fix; the 3-seed table below replaces them for the stated skill ranges (0.1–0.9, 0.3–0.7, equal) under **starting costs + Peek 2 rare**. The mid 0.4–0.6 range, the final-cost rows and the other comeback grids were not rerun after the fixes; treat those earlier numbers as pre-correction.
+- No earlier table used N=2, so the 2-player `all` fallback changes no reported number there.
+
+### 3-seed rerun: last player (starting costs + Peek 2 rare)
+
+Setup: decided rules, prices `--setup=given-peek-rare` (the original starting costs with only Peek changed to cost 2 rare), sensible cards-on, modes `auto`/`all`, N=3..8, 2000 games/combo, seeds 12345, 23456, 34567, 3 workers. Scenarios as in the follow-up: `D1E0T0` = planned last-place draw 2 keep 1, no extra energy, no last-third bonus; `D1E0T1` = same with the last-third double (`T1`: last player's right guess counts 2 once the leader has 7 of 10). `LH/luck` = mean last-at-half win rate over N=3..8 divided by mean luck 0.203 from the same N; per-N = each N's last-at-half win rate divided by 1/N, min–max across N and the 3 seeds. BG = best guesser average win rate (n/a for equal skills).
+
+| Skills | Scenario | Mode | LH/luck mean (3-seed range) | per-N LH/luck (3-seed range) | BG mean (3-seed range) |
+|---|---|---|---:|---:|---:|
+| 0.1–0.9 (full) | D1E0T0 | auto | 0.231 (0.225–0.238) | 0.152–0.317 | 0.497 (0.494–0.500) |
+| 0.1–0.9 (full) | D1E0T0 | all | 0.233 (0.226–0.244) | 0.173–0.298 | 0.489 (0.486–0.492) |
+| 0.1–0.9 (full) | D1E0T1 | auto | 0.359 (0.351–0.366) | 0.230–0.501 | 0.488 (0.486–0.489) |
+| 0.1–0.9 (full) | D1E0T1 | all | 0.383 (0.367–0.394) | 0.289–0.454 | 0.477 (0.474–0.479) |
+| 0.3–0.7 (narrow) | D1E0T0 | auto | 0.364 (0.356–0.372) | 0.308–0.444 | 0.339 (0.336–0.344) |
+| 0.3–0.7 (narrow) | D1E0T0 | all | 0.349 (0.343–0.360) | 0.271–0.434 | 0.336 (0.335–0.338) |
+| 0.3–0.7 (narrow) | D1E0T1 | auto | 0.547 (0.530–0.561) | 0.470–0.622 | 0.337 (0.332–0.343) |
+| 0.3–0.7 (narrow) | D1E0T1 | all | 0.555 (0.538–0.565) | 0.467–0.679 | 0.334 (0.333–0.335) |
+| equal (0.5) | D1E0T0 | auto | 0.387 (0.378–0.394) | 0.336–0.459 | n/a |
+| equal (0.5) | D1E0T0 | all | 0.356 (0.347–0.369) | 0.314–0.404 | n/a |
+| equal (0.5) | D1E0T1 | auto | 0.572 (0.565–0.576) | 0.433–0.664 | n/a |
+| equal (0.5) | D1E0T1 | all | 0.574 (0.564–0.580) | 0.441–0.670 | n/a |
+
+Reading:
+- Base D1E0T0: full 0.231 auto / 0.233 all; narrow 0.364 / 0.349; equal 0.387 / 0.356. All well below half of luck.
+- **T1 (D1E0T1) still reaches half to two thirds of luck on average at narrow and equal skills**, for every one of the three seeds: narrow 0.547 auto (0.530–0.561) / 0.555 all (0.538–0.565); equal 0.572 auto (0.565–0.576) / 0.574 all (0.564–0.580). At full range 0.1–0.9 it does not: 0.359 auto (0.351–0.366) / 0.383 all (0.367–0.394).
+- Individual N still fall outside the band: narrow T1 per-N range 0.470–0.622 auto and 0.467–0.679 all; equal T1 0.433–0.664 auto / 0.441–0.670 all. Some table sizes stay below half of luck and some reach above 2/3.
+- Best guesser stays well above average luck 0.203 at full range (T1 0.488 auto / 0.477 all) and narrow (0.337 / 0.334); no BG for equal skills.
+- Compared with the pre-fix single-seed starting-cost numbers, the corrected means are lower for T1 at narrow (was 0.568 / 0.569), equal (was 0.595 / 0.597) and full (was 0.400 / 0.425); part of the difference is Peek changing from cost 1 common to cost 2 rare and part is the seed/Peek+Disguise fixes.
+
+### 3-seed rerun: win rate gain per card (starting costs + Peek 2 rare)
+
+Same setup (D1E0T0 full skills 0.1–0.9, sensible, N=3..8, 2000 games/combo, seeds 12345/23456/34567). `winDelta` = win rate of player-games where the player used the card (cards on, target 10) minus the same player's win rate in cards-off games at target 10. Uses include active plays and passive Shield/Mirror triggers; ratio = uses per game divided by average uses across the 10 cards.
+
+| Card | auto uses/g | auto uses ratio | auto winDelta mean (3-seed range) | all uses/g | all uses ratio | all winDelta mean (3-seed range) |
+|---|---:|---:|---:|---:|---:|---:|
+| peek | 1.93 | 0.88 | -0.009 (-0.012–-0.006) | 1.81 | 0.78 | -0.007 (-0.009–-0.005) |
+| second | 2.47 | 1.13 | 0.057 (0.055–0.059) | 2.80 | 1.22 | 0.047 (0.046–0.049) |
+| shield | 2.22 | 1.02 | 0.002 (0.002–0.003) | 2.38 | 1.03 | 0.003 (0.002–0.005) |
+| double | 4.25 | 1.94 | 0.016 (0.014–0.018) | 4.60 | 2.00 | 0.021 (0.021–0.023) |
+| gag | 2.11 | 0.96 | -0.009 (-0.010–-0.008) | 2.23 | 0.97 | -0.011 (-0.013–-0.008) |
+| pickpocket | 2.07 | 0.95 | -0.005 (-0.006–-0.003) | 2.15 | 0.93 | -0.004 (-0.004–-0.004) |
+| swap | 1.28 | 0.59 | 0.042 (0.038–0.047) | 1.11 | 0.48 | 0.050 (0.047–0.053) |
+| mirror | 0.86 | 0.39 | -0.042 (-0.046–-0.038) | 0.93 | 0.41 | -0.036 (-0.040–-0.028) |
+| disguise | 3.34 | 1.53 | 0.130 (0.128–0.133) | 3.23 | 1.40 | 0.113 (0.113–0.114) |
+| frame | 1.35 | 0.62 | 0.009 (0.005–0.015) | 1.78 | 0.77 | -0.002 (-0.004–0.000) |
+
+Reading:
+- With the corrected same-target baseline, **Disguise** has the largest gain at starting costs + Peek 2 rare: +0.130 auto / +0.113 all (above +0.08), then **Second guess** +0.057 / +0.047 and **Swap** +0.042 / +0.050; Frame is +0.009 / −0.002 and Pickpocket −0.005 / −0.004 near zero. Peek −0.009 / −0.007, Gag −0.009 / −0.011, Mirror −0.042 / −0.036.
+- Usage: Double is near twice average uses (ratio 1.94 / 2.00); Disguise 1.53 / 1.40, Second 1.13 / 1.22, Shield 1.02 / 1.03 (all passive triggers), Pickpocket 0.95 / 0.93, Gag 0.96 / 0.97, Peek 0.88 / 0.78, Frame 0.62 / 0.77, Swap 0.59 / 0.48, Mirror 0.39 / 0.41.
+- Win-delta seed ranges are narrow (at most 0.012 for any card; most 0.001–0.006), so the ordering/sign conclusions are stable across the three seeds.
+
 ## Decided rules
 
-Follow-up run after `DECIDED.md` (simulator commit `f326666`, then Peek rarity retuned below). Default run is now **decided rules + final costs**, 2000 games per combination, N=3..8, modes `auto` and `all`, conditions `none`/`sensible`/`random`, seed 12345, 3 worker threads, ~9 s. `node --test tools/cards-sim/` (20 tests) passes. Older sections further down were run before DECIDED.md; they use `--preset=legacy --setup=predecided` (see §7).
+Follow-up run after `DECIDED.md` (simulator commit `f326666`, then Peek rarity retuned below). Default run is now **decided rules + final costs**, 2000 games per combination, N=3..8, modes `auto` and `all`, conditions `none`/`sensible`/`random`, seed 12345, 3 worker threads, ~9 s. `node --test tools/cards-sim/` (25 tests) passes. Older sections further down were run before DECIDED.md; they use `--preset=legacy --setup=predecided` (see §7). Numbers from the pre-correction simulator and the replacement 3-seed reruns are listed at the top under "Corrections from independent check".
 
 Rules now modelled by default:
 - Cards on: target **10**; cards off: target 5. Energy starts at **2** (2,3,4,5,5), refilled each round.
 - Cards are off in `one`; the two card modes are:
   - `auto` (Nobody asks): N players answer plus AI, everyone votes, own answer excluded (N pickable options).
   - `all` (normal asker, everyone guesses): asker asks, N-1 players answer plus AI (N answers), **everyone votes** including the asker; asker has N pickable answers, every other voter has N-1 (own answer excluded). Scoring is the same as `Scoring::score()`; `all` needs 3+ players (`Scoring::effectiveRuleset`). Asker rotates round-robin.
-- Disguise: only from **4 players**, at most **one per round for the whole table** (first in seat order acts; later ones return to hand, no energy charged in this model). Disguise beats Gag.
-- Gag: 5 words with the word limit on, at most 3 when off (values kept in rule metadata; the abstract voter model still uses the same human-looking weight `GAG_WEIGHT_MULT` for any Gag). Swap preview kept in metadata; voters see no names in this model, so Swap target choice uses expected incoming writer weight and the preview does not change the vote model.
+- Disguise: only from **4 players**, at most **one per round for the whole table** (first in seat order acts; later ones return to hand, no energy charged in this model). Disguise beats Gag. Peek on a disguised player shows no human answer/slot and leaves the two identical copies as two anonymous copies.
+- **Not modelled — Gag word counts (finding 1):** 5 words with the word limit on, at most 3 when off, are metadata only; the abstract voter model still applies the same human-looking weight `GAG_WEIGHT_MULT` for any Gag.
+- **Not modelled — Swap preview (finding 3):** `swapPreview` is metadata only; there is no "answer already there" timing gate, voters see no names in this model, and Swap target choice uses expected incoming writer weight. No model for these two findings was requested now.
 - Shield and Mirror stay in hand and trigger automatically when an attack lands: Mirror before Shield, cost paid then from remaining energy, used up when it works; bounced attacks can be stopped by the attacker's Shield and never bounce again. Sensible bots reserve the cheapest held defensive card's cost; random bots do not reserve. Passive triggers count as card uses in the `ratioUses` column and in the win-delta used-game check.
 - Last-place draw 2 keep 1 is on by default; the three comeback additions in Part A below are off by default.
 
@@ -187,7 +255,7 @@ Full-range reference (same runs): base F 0.236 auto / 0.275 all, S 0.251 / 0.255
 
 **E alone with energy capped at 5** (D=1, no T): full range F 0.226 auto / 0.271 all (BG 0.543/0.531), S 0.254 / 0.275 (BG 0.482/0.472); narrow range F 0.403 / 0.413 (BG 0.365/0.367), S 0.348 / 0.381 (BG 0.329/0.327). E alone adds essentially nothing (and ET1 adds nothing over T1); every E run here is capped at 5.
 
-**Answer — smallest change reaching half to two thirds of luck at the 0.3–0.7 range:** **T1 alone with the planned draw2 (D1E0T1)**, i.e. keep the original last-third double (right guess counts 2 once the leader has two thirds of the target, 7 of 10), with **no extra last-place energy**. At narrow range it lands in the band for **both cost sets and both modes**: final 0.555 auto / 0.609 all, starting 0.568 auto / 0.569 all; the added `mid` 0.4–0.6 range gives the same answer (final 0.603 / 0.654, starting 0.611 / 0.598; base is only 0.439 / 0.427 final and 0.383 / 0.369 starting, ET1 0.602 / 0.657 final and 0.617 / 0.635 starting), with the all-mode final 0.654 close to the 2/3 upper edge. Both stronger T versions overshoot at 0.3–0.7 (T_half1 0.734–0.792 final / 0.767–0.769 starting; T_half2 ~1.0× luck), so they are too much. The skill range is clearly part of the earlier failure: at equal skills even the base is 0.44–0.45 final (0.36–0.38 starting) and T1 reaches 0.59–0.60; at 0.3–0.7 base is 0.41 final / 0.36 starting and T1 reaches the band; at 0.4–0.6 base is 0.43–0.44 final / 0.37–0.38 starting and T1 reaches the band; at full 0.1–0.9 T1 still only reaches 0.35–0.40 final (0.40–0.43 starting). Best guesser with narrow T1 stays above luck in every N (auto/all avg 0.369/0.365 final vs luck 0.203; 0.335/0.338 starting vs 0.203; per-N all above 1/N), and at mid T1 it is 0.297/0.287 final and 0.276/0.281 starting vs 0.203. Caveat: per-N spread at narrow T1 is still wide (auto 0.377–0.643 final, all 0.413–0.754 final), and mid T1 ranges 0.399–0.728 auto / 0.441–0.861 all final, so individual table sizes can sit just outside the band even when the average is inside; no best-guesser number exists for equal players.
+**Answer — smallest change reaching half to two thirds of luck at the 0.3–0.7 range:** **T1 alone with the planned draw2 (D1E0T1)**, i.e. keep the original last-third double (right guess counts 2 once the leader has two thirds of the target, 7 of 10), with **no extra last-place energy**. At narrow range it lands in the band for **both cost sets and both modes**: final 0.555 auto / 0.609 all, starting 0.568 auto / 0.569 all; the added `mid` 0.4–0.6 range gives the same answer (final 0.603 / 0.654, starting 0.611 / 0.598; base is only 0.439 / 0.427 final and 0.383 / 0.369 starting, ET1 0.602 / 0.657 final and 0.617 / 0.635 starting), with the all-mode final 0.654 close to the 2/3 upper edge. Both stronger T versions overshoot at 0.3–0.7 (T_half1 0.734–0.792 final / 0.767–0.769 starting; T_half2 ~1.0× luck), so they are too much. The skill range is clearly part of the earlier failure: at equal skills even the base is 0.44–0.45 final (0.36–0.38 starting) and T1 reaches 0.59–0.60; at 0.3–0.7 base is 0.41 final / 0.36 starting and T1 reaches the band; at 0.4–0.6 base is 0.43–0.44 final / 0.37–0.38 starting and T1 reaches the band; at full 0.1–0.9 T1 still only reaches 0.35–0.40 final (0.40–0.43 starting). Best guesser with narrow T1 stays above luck in every N (auto/all avg 0.369/0.365 final vs luck 0.203; 0.335/0.338 starting vs 0.203; per-N all above 1/N), and at mid T1 it is 0.297/0.287 final and 0.276/0.281 starting vs 0.203. Caveat: per-N spread at narrow T1 is still wide (auto 0.377–0.643 final, all 0.413–0.754 final), and mid T1 ranges 0.399–0.728 auto / 0.441–0.861 all final, so individual table sizes can sit just outside the band even when the average is inside; no best-guesser number exists for equal players. **Correction:** these single-seed pre-fix numbers are superseded for the last-player table and per-card gains by the 3-seed starting-costs + Peek 2 rare rerun under "Corrections from independent check" at the top of this file.
 
 ---
 
@@ -617,6 +685,12 @@ node tools/cards-sim/cards-sim.mjs                      # 2000 games/combo, seed
 node tools/cards-sim/cards-sim.mjs --seed=23456
 node tools/cards-sim/cards-sim.mjs --seed=34567
 node tools/cards-sim/cards-sim.mjs --setup=given         # decided rules with starting costs
+# CHECK.md correction rerun: starting costs with Peek 2 rare, sensible, 3 seeds
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given-peek-rare --modes=auto,all --conditions=sensible --seed=12345
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given-peek-rare --modes=auto,all --conditions=sensible --seed=23456
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given-peek-rare --modes=auto,all --conditions=sensible --seed=34567
+# D1E0T1 (T1) narrow skills; use --equal-skills=true for equal, omit for full 0.1-0.9:
+node tools/cards-sim/cards-sim.mjs --games=2000 --setup=given-peek-rare --modes=auto,all --conditions=sensible --seed=12345 --last-third-bonus=true --skill-min=0.3 --skill-max=0.7
 # Part A comeback grid (all 8 D/E/T combinations, sensible only):
 # e.g. D0 E0 T0:
 node tools/cards-sim/cards-sim.mjs --games=2000 --conditions=sensible --modes=auto,all --last-place-draw2=false --last-energy-bonus=false --last-third-bonus=false
@@ -637,4 +711,4 @@ node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto
 node tools/cards-sim/cards-sim.mjs --games=2000 --preset=legacy --modes=one,auto --setup=given --energy-start=2 --target-cards=10 --passive-defense=true --disguise-min=4 --disguise-once=true --cards-in-one=false
 ```
 
-Two consecutive default runs were diffed byte-for-byte identical. `--setup` accepts `given` (starting costs), `balanced` (final decided costs, default), or `predecided` (the §1-5 pre-DECIDED balanced set). `--preset=legacy` restores the pre-DECIDED rules. Optional `--override-file=path` (JSON `{ "cards": { ... }, "rules": { ... } }`) was used for tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers`, and the rule flags above are available (workers are capped at 3). Skill/comeback follow-up flags: `--skill-min=0.3 --skill-max=0.7`, `--equal-skills=true`, `--last-energy-cap=true`, `--last-threshold=half|twothirds`, `--last-third-extra=1|2` (e.g. narrow T1: `--games=2000 --conditions=sensible --modes=auto,all --skill-min=0.3 --skill-max=0.7 --last-third-bonus=true`).
+Two consecutive default runs were diffed byte-for-byte identical. `--setup` accepts `given` (starting costs), `given-peek-rare` (starting costs with Peek 2 rare), `balanced` (final decided costs, default), or `predecided` (the §1-5 pre-DECIDED balanced set). `--preset=legacy` restores the pre-DECIDED rules. Optional `--override-file=path` (JSON `{ "cards": { ... }, "rules": { ... } }`) was used for tuning trials; `--games`, `--players`, `--modes`, `--conditions`, `--workers`, and the rule flags above are available (workers are capped at 3). Skill/comeback follow-up flags: `--skill-min=0.3 --skill-max=0.7`, `--equal-skills=true`, `--last-energy-cap=true`, `--last-threshold=half|twothirds`, `--last-third-extra=1|2` (e.g. narrow T1: `--games=2000 --conditions=sensible --modes=auto,all --skill-min=0.3 --skill-max=0.7 --last-third-bonus=true`).

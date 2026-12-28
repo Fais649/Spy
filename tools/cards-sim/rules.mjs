@@ -22,12 +22,14 @@
 //   P(human i) = (1 - P_AI) * weight(i) / sum(weight)          (no cards)
 //
 // Peek: voter removes the peeked player's human answer from their candidate set
-//   (they know it is human), reducing M (or the AI-copy group size K) by 1.
+//   (they know it is human), reducing M by 1. Peeking a disguised player reveals
+//   no human answer and no slot/author, so the identical AI-text copies stay as
+//   they are (no removal from the group).
 //
 // Disguise: a disguised player's answer is the AI's text word for word. Let
 //   C = 1 + number of disguised players be the identical AI-text copies. A voter
 //   knows the AI is one of the pickable copies in that group:
-//   K = pickable AI-text copies (excludes voter's own answer, aliases from Peek);
+//   K = pickable AI-text copies (excludes voter's own answer);
 //   P_AI(g, K) = 1/K + g * (1 - 1/K); every other copy in K gets the rest equally.
 //   A disguised voter therefore knows their own text is the AI's and only has
 //   the other copies in the group to consider (K = C - 1; with one disguise K=1).
@@ -50,10 +52,10 @@
 //     + real self-vote rule). Double wrong: voter -1 (author still +1).
 //   - totals are clamped to >= 0 after the round (mockup rule for Double loss).
 //   - game ends when max total >= target; all players tied at highest win (Scoring::winners).
-//     Default target 5; rule switch targetCards can set 10 when cards are on.
+//     Default target 10 with cards on, 5 with cards off (Scoring::DEFAULT_TARGET = 5).
 //
 // Energy: round r gives min(energyStart + (r-1)*energyStep, energyMax), refilled each
-// round; default 1,2,3,4,5 (option energyStart=2 gives 2,3,4,5,5). Hand limit
+// round; default 2,3,4,5,5 (option energyStart=1 gives 1,2,3,4,5). Hand limit
 // HAND_LIMIT = 4. One card drawn per round; from round 2, players at the lowest total
 // (and not when everyone is level) draw 2 candidates and keep 1.
 // Rule switches: see DEFAULT_RULE_OPTIONS (energy, targets, max cost, passive
@@ -100,6 +102,13 @@ export const GIVEN_CARDS = {
   frame: { cost: 4, rare: true },
 };
 
+// Starting costs with Peek changed to cost 2 rare (the one change made by the
+// decided-rules pass; Double and Disguise remain at starting values).
+export const GIVEN_PEEK_RARE_CARDS = {
+  ...GIVEN_CARDS,
+  peek: { cost: 2, rare: true },
+};
+
 // Rule switches (all values overridable from JSON/CLI). Defaults = DECIDED.md.
 export const DEFAULT_RULE_OPTIONS = {
   energyStart: 2,
@@ -142,6 +151,19 @@ export const LEGACY_RULE_OPTIONS = {
   cardsInOne: true,
   swapPreview: false,
 };
+
+// Scoring::effectiveRuleset: 'all' needs 3+ players; with 2 it falls back to
+// 'one' (where cards are off unless cardsInOne is enabled).
+export function effectiveRuleset(mode, n) {
+  return mode === 'all' && n < 3 ? 'one' : mode;
+}
+
+export function cardsOnFor(mode, n, condition, rules = DEFAULT_RULE_OPTIONS) {
+  return (
+    condition !== 'none' &&
+    !(effectiveRuleset(mode, n) === 'one' && !rules.cardsInOne)
+  );
+}
 
 export const ALL_CARDS = [
   'peek',
@@ -227,6 +249,12 @@ function hashString(s) {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
+}
+
+export const MODE_ORDER = { one: 0, auto: 1, all: 2 };
+
+export function gameSeedFor(seed, n, mode, conditionIndex, gameIndex) {
+  return hashSeed(seed, n, MODE_ORDER[mode], conditionIndex, gameIndex);
 }
 
 export function shuffle(arr, rng) {
@@ -540,7 +568,11 @@ export function distributionFor(ctx, voterId) {
     pickable = pickable.filter((a) => a !== voterId);
   }
   const peeked = ctx.peekByVoter ? ctx.peekByVoter.get(voterId) : null;
-  if (peeked !== null && peeked !== undefined) {
+  if (
+    peeked !== null &&
+    peeked !== undefined &&
+    !ctx.disguised.has(peeked)
+  ) {
     pickable = pickable.filter((a) => a !== peeked);
   }
 
