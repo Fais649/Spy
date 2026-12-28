@@ -91,6 +91,10 @@
             };
         }
 
+        if (game.timeUp) {
+            return { why: 'Time is up', automatic: false, targets: null };
+        }
+
         return { why: d.why, automatic: d.automatic, targets: d.targets };
     }
     async function play(card: Card, target: string | null): Promise<boolean> {
