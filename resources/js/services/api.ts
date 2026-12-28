@@ -81,6 +81,10 @@ export interface RoundProgress {
     mine_text: string | null;
     answer_seconds_left: number;
     voting: boolean;
+    /** Whose device writes the AI's answer (older servers do not say). */
+    ai_device?: string | null;
+    /** Nobody has that job, or its device is gone or too slow: another device may take it. */
+    ai_free?: boolean;
 }
 
 export type RoundState = { closed: true; result: RoundResult } | RoundProgress;
@@ -114,6 +118,7 @@ export const api = {
         question: string | null,
         ruleset: string,
         players: string[],
+        aiDevice: string | null,
     ) =>
         call<{
             round_id: number;
@@ -121,7 +126,14 @@ export const api = {
             fell_back: boolean;
             question: string;
             voters: string[];
-        }>('POST', `/rooms/${code}/rounds`, { question, ruleset, players }),
+        }>('POST', `/rooms/${code}/rounds`, {
+            question,
+            ruleset,
+            players,
+            ai_device: aiDevice,
+        }),
+    claimAi: (round: number) =>
+        call<{ yours: boolean }>('POST', `/rounds/${round}/ai`),
     answer: (
         round: number,
         text: string,

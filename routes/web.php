@@ -36,6 +36,7 @@ Route::middleware('throttle:rounds')->withoutMiddleware([
     Route::post('/rooms/{room:code}/games', [RoundController::class, 'game'])->name('rooms.game');
     Route::get('/rounds/{round}', [RoundController::class, 'show'])->name('rounds.show');
     Route::post('/rounds/{round}/answers', [RoundController::class, 'answer'])->name('rounds.answer');
+    Route::post('/rounds/{round}/ai', [RoundController::class, 'claimAi'])->name('rounds.ai');
     Route::post('/rounds/{round}/reveal', [RoundController::class, 'reveal'])->name('rounds.reveal');
     Route::post('/rounds/{round}/voting', [RoundController::class, 'voting'])->name('rounds.voting');
     Route::post('/rounds/{round}/guesses', [RoundController::class, 'guess'])->name('rounds.guess');
