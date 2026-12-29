@@ -8,6 +8,7 @@ import { keepModel, keptModel } from '@/services/aiChoice';
 import {
     api,
     ApiError,
+    lettersTaken,
     setGuest,
     type AiLoadReport,
     type RoundProgress,
@@ -17,6 +18,7 @@ import {
 import { rtc } from '@/services/WebRTCService';
 import type { CardRules, CardState } from '@/spy/cards';
 import { aiJob } from '@/stores/AiJob.svelte';
+import { lettersOf, shownLetters } from '@/spy/letters';
 import { freePalette } from '@/spy/look';
 import { aiTries, countWords, lengthRule, shapeAnswer } from '@/spy/words';
 
@@ -27,13 +29,14 @@ import { aiTries, countWords, lengthRule, shapeAnswer } from '@/spy/words';
 
 export interface Player {
     id: string;
+    /** Three letters, as the server says (see spy/letters.ts). */
     name: string;
     isHost: boolean;
     score: number;
     modelReady: boolean;
     /** The model could not load on this device: plays as a human, never writes the AI's answer. */
     modelFailed?: boolean;
-    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 with the cards, 5 with the time to choose, 6 since one device per room runs the AI, and it asks for a reload itself. */
+    /** Page version: 2 since 2026-12-26 (no WebRTC, phones without the model), 3 since 2026-12-28 (server order, Nobody asks), 4 with the cards, 5 with the time to choose, 6 since one device per room runs the AI, and it asks for a reload itself, 8 with names of three letters. */
     ver?: number;
     /** What the device can do with the model (pages from version 2 on). */
     cap?: AiCapability;
@@ -43,8 +46,8 @@ export interface Player {
     away?: boolean;
 }
 
-/** Raise it together with App\Game\PageVersion::NEWEST. 7: the points of a player in Disguise have a new reason. */
-export const PAGE_VERSION = 7;
+/** Raise it together with App\Game\PageVersion::NEWEST. 8: names are three letters. */
+export const PAGE_VERSION = 8;
 /** Where a page leaves the game for itself when its player loads it again (see reloadPage). */
 const BACK_KEY = 'spyBack';
 const BACK_MS = 120_000;
@@ -167,12 +170,14 @@ export class GameEngine {
     maxPlayers = $state(8);
     /** The server refused me: the room is full. 'lost': I played here and was away too long. */
     full = $state<false | 'new' | 'lost'>(false);
+    /** Somebody else has got my letters while I was away: the ones I had. */
+    lostLetters = $state<string | null>(null);
     /** Just joined a room with others in it: the room's state is on its way (at most a few seconds). */
     catchingUp = $state(false);
 
     localPlayer = $state<Player>({
         id: '',
-        name: localStorage.getItem('displayName') || '',
+        name: lettersOf(localStorage.getItem('displayName')) ?? '',
         isHost: false,
         score: 0,
         modelReady: false,
@@ -302,8 +307,11 @@ export class GameEngine {
                 if (this.full) return;
                 // My seat, every 10 s: the server gives on only seats that are quiet and not connected.
                 if (tick % 8 === 0)
-                    api.seat(this.roomCode)
-                        .then((r) => (this.newestPage = r.page ?? 0))
+                    api.seat(this.roomCode, this.localPlayer.name)
+                        .then((r) => {
+                            this.newestPage = r.page ?? 0;
+                            this.named(r.letters);
+                        })
                         .catch(() => {});
                 if (this.localPlayer.isHost && tick % 4 === 0)
                     rtc.broadcast('SYNC_STATE', this.getSnapshot());
@@ -389,13 +397,24 @@ export class GameEngine {
         const again = setInterval(() => {
             // A forgotten tab in the background does not take a seat.
             if (document.hidden) return;
-            api.seat(this.roomCode)
-                .then(() => {
-                    clearInterval(again);
-                    location.reload();
-                })
-                .catch(() => {});
+            const enter = () => {
+                clearInterval(again);
+                location.reload();
+            };
+            api.seat(this.roomCode, this.localPlayer.name)
+                .then(enter)
+                // A seat is free, but somebody has my letters: the page asks for others when it is loaded again.
+                .catch((e) => lettersTaken(e) && enter());
         }, 4000);
+    }
+    /** My letters as the server has them: always mine from joining on, except after I was away for long. */
+    named(letters: string | null | undefined) {
+        if (!letters || letters === this.localPlayer.name) return;
+        if (this.localPlayer.name) {
+            this.lostLetters = this.localPlayer.name;
+            setTimeout(() => (this.lostLetters = null), 20_000);
+        }
+        this.localPlayer.name = letters;
     }
 
     /** Nobody hosts (the host's page is old or gone): the lowest id with this page version takes over, the same on every device. */
@@ -613,12 +632,14 @@ export class GameEngine {
     // ---------- players ----------
     addPlayer(player: Player) {
         if (player.id === this.localPlayer.id) return;
+        const name = shownLetters(player.name);
         const known = this.players.find((p) => p.id === player.id);
         if (!known) {
             const back = this.pastScores[player.id];
             this.seenAt[player.id] = Date.now();
             this.players.push({
                 ...player,
+                name,
                 score: back ?? player.score,
                 away: false,
             });
@@ -628,11 +649,10 @@ export class GameEngine {
             known.away = false;
             if (player.ver !== undefined) {
                 // A device tells its card: the presence list only knew the name.
-                Object.assign(known, {
-                    name: player.name || known.name,
-                    ver: player.ver,
-                    cap: player.cap,
-                });
+                Object.assign(known, { ver: player.ver, cap: player.cap });
+            } else {
+                // The presence list has it from the server; what a page says about its own name does not count.
+                known.name = name;
             }
         }
         if (player.ver !== undefined)
@@ -1462,10 +1482,13 @@ export class GameEngine {
                 // Only players the presence channel knows: the host's list can still hold someone who just left.
                 if (!rtc.members.has(hp.id)) continue;
                 this.seenAt[hp.id] = Date.now();
-                this.players.push({ ...hp, away: hp.away ?? false });
+                this.players.push({
+                    ...hp,
+                    name: shownLetters(hp.name),
+                    away: hp.away ?? false,
+                });
             } else {
                 p.isHost = !!hp.isHost;
-                if (hp.name) p.name = hp.name;
                 if (hp.ver !== undefined && p.ver === undefined)
                     Object.assign(p, {
                         ver: hp.ver,

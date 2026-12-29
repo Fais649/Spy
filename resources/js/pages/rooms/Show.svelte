@@ -1,33 +1,42 @@
 <script lang="ts">
     // A room: the matrix in the middle, the players' orbs around it, one panel under it per phase.
-    import { onDestroy, onMount, untrack } from 'svelte';
+    import { onDestroy, onMount, tick } from 'svelte';
     import { availableModels } from '@/services/AiEngine';
-    import { api } from '@/services/api';
+    import { api, lettersTaken, setGuest } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
     import AiState from '@/spy/AiState.svelte';
-    import { aiSpoken } from '@/spy/aiText';
+    import { aiLine, aiSpoken, smallerLine } from '@/spy/aiText';
     import CardGallery from '@/spy/CardGallery.svelte';
     import type { CardRules } from '@/spy/cards';
     import CardShow from '@/spy/CardShow.svelte';
-    import CardSwitch from '@/spy/CardSwitch.svelte';
     import CardTable from '@/spy/CardTable.svelte';
     import type { Asking, Opened } from '@/spy/CardTable.svelte';
     import Connection from '@/spy/Connection.svelte';
+    import { ART } from '@/spy/dotArt';
+    import DotArt from '@/spy/DotArt.svelte';
+    import { fit } from '@/spy/fit';
     import { Fx } from '@/spy/fx';
     import type { Hand } from '@/spy/hand';
+    import HowToPlay from '@/spy/HowToPlay.svelte';
     import Icon from '@/spy/Icon.svelte';
+    import { LETTERS, lettersOf, onlyLetters } from '@/spy/letters';
     import { lookFor, PALETTES } from '@/spy/look';
     import type { Matrix } from '@/spy/matrix';
     import Orb from '@/spy/Orb.svelte';
     import type { OrbState } from '@/spy/Orb.svelte';
+    import RoomHub from '@/spy/RoomHub.svelte';
+    import { NEEDS_THREE, roomSettings } from '@/spy/roomSettings';
+    import type { Option, SettingKey } from '@/spy/roomSettings';
     import { angleAt, assignSeats, MAX_PLAYERS } from '@/spy/seats';
     import type { SeatView } from '@/spy/seats';
+    import SettingsBox from '@/spy/SettingsBox.svelte';
     import Stage from '@/spy/Stage.svelte';
+    import StartButton from '@/spy/StartButton.svelte';
     import type { Choice, Table } from '@/spy/table.svelte';
     import WordEntry from '@/spy/WordEntry.svelte';
     import { aiJob } from '@/stores/AiJob.svelte';
     import { game, MIN_PLAYERS_ALL, TARGETS } from '@/stores/GameStore.svelte';
-    import type { Player } from '@/stores/GameStore.svelte';
+    import type { Player, Ruleset } from '@/stores/GameStore.svelte';
 
     let {
         room,
@@ -54,13 +63,20 @@
     game.maxPlayers = maxPlayers;
 
     let joined = $state(false);
-    let nameInput = $state((localStorage.getItem('displayName') || '').trim());
+    /** A longer name from before the three letters gives its first three; with fewer the page asks. */
+    const saved = lettersOf(localStorage.getItem('displayName'));
+    let nameInput = $state(saved ?? '');
+    /** The page asks for the letters; else it is on its way in with the saved ones. */
+    let asksName = $state(saved === null);
+    let entering = $state(false);
+    /** Letters somebody else in this room has. */
+    let takenName = $state('');
+    let nameField = $state<HTMLInputElement>();
     let matrix: Matrix | null = $state(null);
     let question = $state('');
     let answer = $state('');
     let selected = $state<number | null>(null);
     let showScores = $state(false);
-    let copied = $state(false);
     let now = $state(Date.now());
     let seatMap = $state<Record<string, number>>({});
 
@@ -75,6 +91,9 @@
     /** What the orbs show at the end of a round with cards. */
     let cardStep = $state<'show' | 'gain' | 'total'>('show');
     let gallery = $state(false);
+    let rules = $state(false);
+    /** How large the room is shown: it shrinks until it fits the screen. */
+    let scale = $state(1);
     let lost = $state(false);
     /** Who has just left, for a few seconds. */
     let leftName = $state('');
@@ -177,22 +196,6 @@
 
         return `${text} win together, ${pts} points each.`;
     });
-    const modeNote = $derived.by(() => {
-        if (game.settings.ruleset === 'all' && !canAll) {
-            return 'Everyone guesses needs 3 players.';
-        }
-
-        if (game.settings.ruleset === 'all') {
-            return "Everyone picks the AI's answer.";
-        }
-
-        if (game.settings.ruleset === 'auto') {
-            return 'Nobody asks: a random question each round.';
-        }
-
-        return "The asker picks the AI's answer.";
-    });
-    let startTried = $state(false);
     let tapHint = $state('');
     let tapHintTimer: ReturnType<typeof setTimeout> | undefined;
     function flashHint(text: string) {
@@ -209,47 +212,84 @@
     };
     const ai = $derived(aiJob.status);
     const spokenAi = $derived(aiSpoken(ai, me.id, (id) => nameOf(id)));
-    const aiShare = $derived(
-        ai?.state === 'ready' || ai?.state === 'starting'
-            ? 1
-            : ai?.state === 'loading'
-              ? (ai.percent ?? 0) / 100
-              : 0,
+    /** In the room, before a game. */
+    const lobby = $derived(
+        joined && !game.full && !game.catchingUp && game.phase === 'LOBBY',
     );
-    /** What the start button waits for. */
-    const lobbyWait = $derived(
-        game.players.length < 2
-            ? 'waiting for a second player'
-            : game.aiReady
-              ? ''
-              : ai?.state === 'none'
-                ? 'waiting for a computer'
-                : 'waiting for the AI',
+    /** Before a game, from the question for the letters on: the page looks as the start page does. */
+    const front = $derived(!game.full && (lobby || !joined || game.catchingUp));
+    const aiLoads = $derived(
+        ai?.state === 'loading' || ai?.state === 'starting',
     );
-    const lobbyLine = $derived.by(() => {
-        const away = game.players.filter((p) => p.away);
-        const awayNote = away.length
-            ? ` ${names(away)} ${away.length === 1 ? 'is' : 'are'} away.`
-            : '';
+    const canStart = $derived(
+        me.isHost && game.aiReady && game.players.length >= 2,
+    );
+    const startWord = $derived(
+        canStart
+            ? 'START'
+            : !aiLoads
+              ? 'WAITING'
+              : ai?.state === 'loading' && ai.percent !== null
+                ? `LOADING ${ai.percent}%`
+                : 'LOADING',
+    );
+    /** What the start button waits for, in full: a line and what goes with it. */
+    const waiting = $derived.by((): [string, string] => {
+        if (aiLoads) {
+            return [
+                aiLine(ai, me.id, (id) => nameOf(id)),
+                ai?.device === me.id ? '' : 'You have nothing to load.',
+            ];
+        }
 
         if (game.players.length < 2) {
-            return 'Share the code to invite players.';
+            return [
+                'Waiting for a second player',
+                'Share the code to invite someone',
+            ];
         }
 
-        if (!me.isHost) {
-            return awayNote.trim();
+        if (!game.aiReady) {
+            return [
+                ai?.state === 'none'
+                    ? 'Waiting for a computer'
+                    : 'Waiting for the AI',
+                me.isHost
+                    ? 'You can start when a device here has the AI.'
+                    : `${hostName} starts when a device here has the AI.`,
+            ];
         }
 
-        // The words about the AI stand right above: said again only to somebody who pressed start too early.
-        const wait = !startTried
-            ? ''
-            : ai?.state === 'failed' || ai?.state === 'none'
-              ? 'You can start when a device here has the AI.'
-              : 'You can start as soon as the AI is ready.';
-
-        return ((game.aiReady ? '' : wait) + awayNote).trim();
+        return [`Waiting for ${hostName}`, `${hostName} starts the game.`];
     });
+    const waitingSpoken = $derived(
+        waiting
+            .filter(Boolean)
+            .map((line) => (/[.…]$/.test(line) ? line : `${line}.`))
+            .join(' '),
+    );
     const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
+    const settings = $derived(
+        roomSettings({
+            settings: game.settings,
+            models: availableModels,
+            targets: TARGETS,
+            cardModes: cardRules?.modes ?? null,
+            canAll,
+            host: me.isHost ? null : hostName,
+        }),
+    );
+    function pickSetting(key: SettingKey, id: Option['id']) {
+        if (key === 'model') {
+            game.setModel(id as string);
+        } else if (key === 'ruleset') {
+            game.setRuleset(id as Ruleset);
+        } else if (key === 'target') {
+            game.setTarget(id as number);
+        } else if (id !== game.settings.cards) {
+            game.setCards(id as boolean);
+        }
+    }
     // The answers exactly as the server ordered them (the same on every device, after a reload too). Before the
     // result only my own is marked; with the result each has its author. Ids here are slots in that order.
     type Shown = {
@@ -390,7 +430,7 @@
             seatMap = map;
         }
     });
-    /** Who sits on the ring, in its order. In the lobby everybody has one of the free places; in the game they share it. */
+    /** Who sits on the ring, in its order; they share it evenly. */
     const ring = $derived(
         [...game.players, ...game.departed]
             .filter(
@@ -412,15 +452,8 @@
                         .filter((id) => id !== 'AI'),
                 ]).size > 6),
     );
-    const angleOf = (id?: string) => {
-        const seat = (id && seatMap[id]) || 0;
-
-        if (!joined || game.phase === 'LOBBY') {
-            return angleAt(seat, Math.max(maxPlayers, ring.length));
-        }
-
-        return angleAt(Math.max(0, ring.indexOf(id ?? '')), ring.length);
-    };
+    const angleOf = (id?: string) =>
+        angleAt(Math.max(0, ring.indexOf(id ?? '')), ring.length);
     const tablePlayers = $derived(
         ring.map((id) => ({
             id,
@@ -431,16 +464,11 @@
     );
 
     function orbState(p: Player): OrbState {
-        if (p.away && game.phase !== 'GAME_OVER') {
+        if (p.away && game.phase !== 'GAME_OVER' && game.phase !== 'LOBBY') {
             return 'out';
         }
 
         switch (game.phase) {
-            case 'LOBBY':
-                return p.id === ai?.device &&
-                    (ai.state === 'loading' || ai.state === 'starting')
-                    ? 'loading'
-                    : 'idle';
             case 'QUESTION':
                 return p.id === game.askerId && isTyping(p.id)
                     ? 'typing'
@@ -478,23 +506,11 @@
     const seats = $derived.by(() => {
         const list: SeatView[] = [];
 
-        if (!joined || (game.phase === 'LOBBY' && !game.full)) {
-            for (let i = 0; i < maxPlayers; i++) {
-                if (!joined ? i > 0 : !Object.values(seatMap).includes(i)) {
-                    list.push({
-                        key: `free${i}`,
-                        angle: angleAt(i, Math.max(maxPlayers, ring.length)),
-                        state: 'empty',
-                        label: 'free seat',
-                    });
-                }
-            }
-        }
-
         if (!joined) {
             const l = lookFor(nameInput || '?', undefined);
             list.push({
                 key: 'me',
+                letters: nameInput,
                 angle: angleAt(0, 1),
                 colors: l.colors,
                 seed: l.seed,
@@ -569,11 +585,11 @@
                 ring: aimed?.id === p.id ? look(aimed.by).ring : null,
                 pick: choice?.find((t) => t.id === p.id) ?? null,
                 name: p.name,
+                letters: game.phase === 'LOBBY' ? p.name : '',
+                dim: game.phase === 'LOBBY' && p.away,
                 colors: l.colors,
                 seed: l.seed,
                 state: wins && !winner ? 'chosen' : st,
-                progress:
-                    game.phase === 'LOBBY' && st === 'loading' ? aiShare : null,
                 badge:
                     game.phase !== 'LOBBY' &&
                     game.phase !== 'GAME_OVER' &&
@@ -607,10 +623,12 @@
         return list;
     });
     const stageSize = $derived.by(() => {
+        if (!joined || (game.phase === 'LOBBY' && !game.full)) {
+            return 'room' as const;
+        }
+
         if (
-            !joined ||
             game.full ||
-            game.phase === 'LOBBY' ||
             game.phase === 'GAME_OVER' ||
             (game.phase === 'ROUND_RESULT' && showScores)
         ) {
@@ -625,25 +643,13 @@
     });
 
     // ---------- the matrix follows the game ----------
-    /** The circle of the lobby shows what the start waits for: the AI, then a second player (the code), then nothing. */
-    const lobbyShows = $derived(
-        ai?.state === 'loading' || ai?.state === 'starting'
-            ? 'loading'
-            : ai?.state === 'failed' || ai?.state === 'none'
-              ? ai.state
-              : game.players.length < 2 || !ai
-                ? 'code'
-                : 'eye',
-    );
-    let filled = false;
-    let codeTimer: ReturnType<typeof setTimeout> | undefined;
     const matrixKey = $derived.by(() => {
-        if (!joined) {
-            return 'scan';
-        }
-
         if (game.full) {
             return 'full';
+        }
+
+        if (!joined || game.catchingUp) {
+            return 'scan';
         }
 
         if (game.phase === 'ROUND_RESULT') {
@@ -656,10 +662,6 @@
                     : 'away';
         }
 
-        if (game.phase === 'LOBBY') {
-            return `LOBBY ${lobbyShows}`;
-        }
-
         return game.phase;
     });
     $effect(() => {
@@ -669,8 +671,6 @@
             return;
         }
 
-        clearTimeout(codeTimer);
-
         switch (matrixKey) {
             case 'scan':
                 m.show('scan');
@@ -678,38 +678,6 @@
             case 'full':
                 m.show('text', { text: 'FULL', ring: 1 });
                 break;
-            case 'LOBBY loading':
-                m.gaze(null);
-                m.show('fill', { fill: 0, lid: true });
-                break;
-            case 'LOBBY none':
-                m.show('fill', { fill: 0, lid: true });
-                break;
-            case 'LOBBY failed':
-                m.show('text', { text: '!' });
-                break;
-            case 'LOBBY code':
-            case 'LOBBY eye': {
-                const code = () => m.show('text', { text: room.code });
-
-                if (matrixKey === 'LOBBY code' && !filled) {
-                    code();
-                    break;
-                }
-
-                // It has loaded: the eye opens.
-                m.show('eye', { open: 1, wake: filled });
-
-                if (filled) {
-                    m.pulse(0, 0, 0.9);
-                }
-
-                if (matrixKey === 'LOBBY code') {
-                    codeTimer = setTimeout(code, 2600);
-                }
-
-                break;
-            }
             case 'QUESTION':
                 m.show('text', { text: '?', breathe: true });
                 break;
@@ -748,27 +716,6 @@
                 m.show('text', { text: ' ', ring: 1 });
                 m.flash();
                 break;
-        }
-    });
-    $effect(() => {
-        const percent = ai?.state === 'loading' ? ai.percent : null;
-
-        if (matrixKey !== 'LOBBY loading') {
-            filled = false;
-
-            return;
-        }
-
-        filled = true;
-        matrix?.set({
-            fill: aiShare,
-            percent,
-            lid: percent === null,
-        });
-
-        // It comes from the player whose device loads.
-        if (percent !== null && percent % 4 === 0) {
-            untrack(() => matrix?.pulseAngle(angleOf(ai?.device ?? ''), 0.4));
         }
     });
     $effect(() => {
@@ -818,19 +765,53 @@
     }
 
     // ---------- joining and leaving ----------
-    function enter() {
-        const name = nameInput.trim().slice(0, 16);
+    /** Takes a seat with my letters, then joins. `typed`: they were just typed, not saved from before. */
+    async function enter(typed: boolean) {
+        const letters = lettersOf(nameInput);
 
-        if (!name) {
+        if (!letters || entering) {
             return;
         }
 
+        entering = true;
+        const mine = tabGuest();
+        setGuest(mine.id, mine.sig);
+        let name = letters;
+
+        try {
+            name = (await api.join(room.code, letters, typed)).letters ?? name;
+        } catch (e) {
+            if (lettersTaken(e)) {
+                entering = false;
+                asksName = true;
+                takenName = letters;
+                nameInput = '';
+                void tick().then(() => nameField?.focus());
+
+                return;
+            }
+            // A full room, or no reply: the websocket channel says the same, and there the page has its words for it.
+        }
+
+        entering = false;
         localStorage.setItem('displayName', name);
         document.cookie = `displayName=${encodeURIComponent(name)}; path=/; max-age=31536000`;
         game.localPlayer.name = name;
-        game.initRoom(room, tabGuest());
+        game.initRoom(room, mine);
         rtc.joinSignalingChannel(room.id);
         joined = true;
+    }
+    function typedName(e: Event) {
+        const field = e.currentTarget as HTMLInputElement;
+        nameInput = field.value = onlyLetters(field.value);
+        matrix?.pulse(0, 0, 0.5);
+    }
+    function sendName() {
+        if (nameInput.length === LETTERS) {
+            void enter(true);
+        } else {
+            flashHint('Type three letters, A to Z.');
+        }
     }
     /** The same guest id for this tab and room across reloads and tab restarts, so a player comes back as themselves. */
     function tabGuest(): { id: string; sig: string } {
@@ -865,32 +846,14 @@
 
         window.location.href = '/';
     }
-    async function share() {
-        const url = `${location.origin}/rooms/${room.code}`;
-
-        try {
-            if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-                await navigator.share({ title: 'Spy', url });
-            } else {
-                await navigator.clipboard.writeText(url);
-            }
-
-            copied = true;
-            matrix?.flash();
-            setTimeout(() => (copied = false), 1500);
-        } catch {
-            /* closed the share sheet */
-        }
-    }
-
     let off: (() => void) | undefined;
     let clock: ReturnType<typeof setInterval>;
     let leftTimer: ReturnType<typeof setTimeout> | undefined;
     onMount(() => {
         document.title = `Spy · ${room.code}`;
 
-        if (nameInput) {
-            enter();
+        if (saved) {
+            void enter(false);
         }
 
         off = game.on((e) => {
@@ -974,7 +937,7 @@
 
     const status = $derived.by(() => {
         if (!joined) {
-            return 'Type your name.';
+            return asksName ? 'Type your name: three letters.' : '';
         }
 
         if (game.full) {
@@ -1083,6 +1046,19 @@
     </p>
 {/snippet}
 
+{#snippet renamed()}
+    <p class="note" role="status">
+        Somebody else took {game.lostLetters} while you were away. You are {me.name}
+        now.
+    </p>
+{/snippet}
+{#snippet hub()}
+    <RoomHub
+        code={room.code}
+        players={game.players.length}
+        places={maxPlayers}
+    />
+{/snippet}
 {#snippet countDots(ids: string[], done: string[])}
     <div
         class="count"
@@ -1098,8 +1074,9 @@
 <main
     class="col"
     class:table={onTable}
-    class:lobby={joined && game.phase === 'LOBBY'}
+    class:lounge={front}
     class:lost-room={lost}
+    use:fit={{ on: front, shows: lobby, onscale: (n) => (scale = n) }}
 >
     <Stage
         {seats}
@@ -1108,35 +1085,48 @@
             ? { m: table.m, o: table.o, cx: table.cx, cy: table.cy }
             : null}
         onpick={(id) => hand?.pick(id)}
+        hub={lobby ? hub : undefined}
         bind:matrix
     />
     <div class="panel" class:away={cardUp && !asking} bind:this={panel}>
         {#if !joined}
-            <p class="line">Your name</p>
-            <label class="field" style="max-width:300px">
-                <input
-                    maxlength="16"
-                    placeholder="name"
-                    aria-label="Your name"
-                    autocomplete="nickname"
-                    bind:value={nameInput}
-                    oninput={() => matrix?.pulse(0, 0, 0.5)}
-                    onkeydown={(e) => e.key === 'Enter' && enter()}
-                />
-                <button
-                    class="circ s solid"
-                    class:wait={!nameInput.trim()}
-                    type="button"
-                    aria-label="Enter the room"
-                    title="Enter the room"
-                    aria-disabled={!nameInput.trim()}
-                    onclick={() =>
-                        nameInput.trim()
-                            ? enter()
-                            : flashHint('Type your name first.')}
-                    ><Icon name="arrow" /></button
-                >
-            </label>
+            <div class="entry">
+                {#if asksName}
+                    <p role={takenName ? 'alert' : undefined}>
+                        {takenName
+                            ? `${takenName} is already in this room. Pick other letters.`
+                            : 'Your name, in 3 letters'}
+                    </p>
+                    <div class="hb">
+                        <input
+                            maxlength={LETTERS}
+                            placeholder="abc"
+                            aria-label="Your name, three letters from A to Z"
+                            autocomplete="off"
+                            autocapitalize="characters"
+                            spellcheck="false"
+                            enterkeyhint="go"
+                            value={nameInput}
+                            bind:this={nameField}
+                            oninput={typedName}
+                            onkeydown={(e) => e.key === 'Enter' && sendName()}
+                        />
+                        {#if nameInput.length === LETTERS}<button
+                                type="button"
+                                aria-label="Enter the room"
+                                title="Enter the room"
+                                aria-disabled={entering}
+                                onclick={sendName}
+                                ><DotArt art={ART.arrow} pitch={3.2} /></button
+                            >{/if}
+                    </div>
+                    {#if tapHint}<p class="note" role="alert">
+                            {tapHint}
+                        </p>{/if}
+                {:else}
+                    <p role="status">Joining the room…</p>
+                {/if}
+            </div>
         {:else if game.full}
             <div class="grp" role="status">
                 <h2>This room is full.</h2>
@@ -1160,218 +1150,74 @@
                 ><Icon name="leave" />Start page</button
             >
         {:else if game.catchingUp}
-            <p class="line" role="status">Joining the room…</p>
+            <div class="entry"><p role="status">Joining the room…</p></div>
         {:else if game.phase === 'LOBBY'}
-            <button
-                class="pill codepill"
-                type="button"
-                onclick={share}
-                aria-label="Share invite link for room {room.code
-                    .split('')
-                    .join(' ')}"
-                title="Share invite link"
-            >
-                <Icon name={copied ? 'check' : 'share'} />{room.code}
-            </button>
-            <div class="grp">
-                <div
-                    class="seg"
-                    role="group"
-                    aria-label="AI model, chosen by the host"
-                    aria-disabled={!me.isHost}
-                >
-                    {#each availableModels as m, i (m.id)}
-                        <button
-                            type="button"
-                            aria-pressed={game.settings.model === m.id}
-                            aria-label="{i === 0
-                                ? 'Small'
-                                : 'Large'} AI model, {m.name}, {m.size} download"
-                            title={m.name}
-                            class:off={!me.isHost}
-                            aria-disabled={!me.isHost}
-                            onclick={() =>
-                                me.isHost
-                                    ? game.setModel(m.id)
-                                    : flashHint(
-                                          `${hostName} picks the AI model.`,
-                                      )}
-                            ><Icon dots={i === 0 ? 2 : 3} /><span class="mb"
-                                >{m.size.replace(' MB', '')}</span
-                            >MB</button
-                        >
-                    {/each}
-                </div>
-                <div
-                    class="seg"
-                    role="group"
-                    aria-label="Who guesses, chosen by the host"
-                    aria-disabled={!me.isHost}
-                >
-                    <button
-                        type="button"
-                        aria-pressed={game.settings.ruleset === 'one'}
-                        aria-label="One guesses: the asker picks the AI's answer"
-                        title="One guesses"
-                        class:off={!me.isHost}
-                        aria-disabled={!me.isHost}
-                        onclick={() =>
-                            me.isHost
-                                ? game.setRuleset('one')
-                                : flashHint(`${hostName} picks who guesses.`)}
-                        ><Icon name="eye" /></button
-                    >
-                    <button
-                        type="button"
-                        aria-pressed={game.settings.ruleset === 'all'}
-                        aria-label="Everyone guesses: all players pick the AI's answer{canAll
-                            ? ''
-                            : ', needs 3 players'}"
-                        title="Everyone guesses"
-                        class:off={!me.isHost || !canAll}
-                        aria-disabled={!me.isHost || !canAll}
-                        onclick={() =>
-                            !me.isHost
-                                ? flashHint(`${hostName} picks who guesses.`)
-                                : !canAll
-                                  ? flashHint(
-                                        'Everyone guesses needs 3 players.',
-                                    )
-                                  : game.setRuleset('all')}
-                        ><Icon name="eyes" /></button
-                    >
-                    <button
-                        type="button"
-                        aria-pressed={game.settings.ruleset === 'auto'}
-                        aria-label="Nobody asks: a random question each round, everyone answers and picks the AI's answer"
-                        title="Nobody asks"
-                        class:off={!me.isHost}
-                        aria-disabled={!me.isHost}
-                        onclick={() =>
-                            me.isHost
-                                ? game.setRuleset('auto')
-                                : flashHint(`${hostName} picks who guesses.`)}
-                        ><Icon name="draw" /></button
-                    >
-                </div>
-                <div
-                    class="seg target"
-                    role="group"
-                    aria-label="Points to win, chosen by the host"
-                    aria-disabled={!me.isHost}
-                >
-                    {#each TARGETS as t (t)}
-                        <button
-                            type="button"
-                            aria-pressed={game.settings.target === t}
-                            aria-label="First to {t} points wins"
-                            title="First to {t} points"
-                            class:off={!me.isHost}
-                            aria-disabled={!me.isHost}
-                            onclick={() =>
-                                me.isHost
-                                    ? game.setTarget(t)
-                                    : flashHint(
-                                          `${hostName} picks the points to win.`,
-                                      )}>{t}</button
-                        >
-                    {/each}
-                </div>
-                {#if cardRules}
-                    <div class="row">
-                        <CardSwitch
-                            rules={cardRules}
-                            on={game.settings.cards && game.cardsAllowed}
-                            off={!me.isHost || !game.cardsAllowed}
-                            label="Play with cards"
-                            ontoggle={() =>
-                                !me.isHost
-                                    ? flashHint(
-                                          `${hostName} picks if you play with cards.`,
-                                      )
-                                    : !game.cardsAllowed
-                                      ? flashHint(
-                                            'No cards in One guesses: only one player picks.',
-                                        )
-                                      : game.setCards(!game.settings.cards)}
-                        />
-                        {#if game.settings.cards && game.cardsAllowed}<button
-                                class="circ s"
-                                type="button"
-                                aria-label="See all cards"
-                                title="See all cards"
-                                onclick={() => (gallery = true)}
-                                ><Icon name="cards" /></button
-                            >{/if}
-                    </div>
-                {/if}
-                <p class="note">
-                    {modeNote} First to {game.settings.target} points wins.
-                </p>
-            </div>
-            <div class="start">
+            <SettingsBox
+                {settings}
+                {scale}
+                onpick={pickSetting}
+                oncards={cardRules && game.settings.cards && game.cardsAllowed
+                    ? () => (gallery = true)
+                    : null}
+            />
+            <div class="go-row">
                 {@render outOfDate()}
-                <AiState me={me.id} {nameOf} {look} />
-                <div class="row">
-                    <button
-                        class="circ s"
-                        type="button"
-                        aria-label="Leave room"
-                        title="Leave room"
-                        onclick={leave}><Icon name="leave" /></button
-                    >
-                    {#if me.isHost}
-                        {@const ok =
-                            game.aiReady &&
-                            game.players.length >= 2 &&
-                            !game.starting}
-                        <!-- It says itself what it waits for, and fills with the AI. -->
-                        <button
-                            class="pill go solid"
-                            class:wait={!ok}
-                            type="button"
-                            style:--share="{aiShare * 100}%"
-                            aria-disabled={!ok}
-                            aria-label={ok
-                                ? 'Start the round'
-                                : `Start the round (${lobbyWait || 'starting'})`}
-                            onclick={() =>
-                                ok
-                                    ? game.startGame()
-                                    : (game.reportStartWaiting(),
-                                      (startTried = true))}
-                        >
-                            <Icon name={ok ? 'play' : 'wait'} />{ok
-                                ? 'Start'
-                                : lobbyWait
-                                  ? lobbyWait[0].toUpperCase() +
-                                    lobbyWait.slice(1)
-                                  : 'Starting'}
-                        </button>
-                    {:else}
-                        <span class="pill go wait still"
-                            ><Icon name="wait" />{game.players.some(
-                                (p) => p.isHost,
-                            )
-                                ? hostName
-                                : 'The host'} starts</span
-                        >
-                    {/if}
-                </div>
+                {#if ai?.state === 'failed' || ai?.state === 'none'}<AiState
+                        me={me.id}
+                        {nameOf}
+                        {look}
+                    />{:else if aiJob.smaller}<p class="note">
+                        {smallerLine(ai, me.id, nameOf)}
+                    </p>{/if}
                 {#if game.reloadPlayers.length}<p class="err" role="status">
                         Ask {names(game.reloadPlayers)} to reload the page: {game
                             .reloadPlayers.length === 1
                             ? 'their page is'
                             : 'their pages are'} out of date.
                     </p>{/if}
-                {#if lobbyLine}<p
-                        class="line"
-                        class:hint={startTried &&
-                            !(game.aiReady && game.players.length >= 2)}
-                        role={startTried ? 'alert' : undefined}
+                {#if game.players.length === 2 && game.settings.ruleset === 'all'}<p
+                        class="note"
                     >
-                        {lobbyLine}
+                        {NEEDS_THREE} With 2, only the asker guesses.
                     </p>{/if}
+                {#if game.lostLetters}{@render renamed()}{/if}
+                {#if game.error}<p class="err" role="alert">
+                        {game.error}
+                    </p>{/if}
+                <StartButton
+                    text={startWord}
+                    ready={canStart}
+                    label={canStart
+                        ? 'Start the round'
+                        : `${me.isHost ? 'Start the round: ' : ''}${waitingSpoken}`}
+                    onpress={() =>
+                        canStart
+                            ? void game.startGame()
+                            : me.isHost && game.reportStartWaiting()}
+                    ><b>{waiting[0]}</b>{waiting[1]}</StartButton
+                >
+                <div class="icons">
+                    <button
+                        class="ib"
+                        type="button"
+                        aria-label="Leave room"
+                        title="Leave room"
+                        onclick={leave}
+                        ><DotArt art={ART.leave} r={0.43} /></button
+                    >
+                    <button
+                        class="ib"
+                        type="button"
+                        aria-label="How to play"
+                        title="How to play"
+                        onclick={() => (rules = true)}
+                        ><DotArt
+                            art={ART.question}
+                            pitch={3.6}
+                            r={0.43}
+                        /></button
+                    >
+                </div>
             </div>
         {:else if game.phase === 'QUESTION' && game.settings.ruleset === 'auto'}
             <p class="line">A random question is coming.</p>
@@ -1399,7 +1245,9 @@
                     onsend={(t) => game.submitQuestion(t)}
                 />
             {:else}
-                <p class="line">{asker?.name ?? 'Someone'} asks a question.</p>
+                <p class="line">
+                    {asker?.name ?? 'Someone'} asks a question.
+                </p>
             {/if}
             {#if game.settings.ruleset === 'all' && !canAll}<p class="note">
                     Two players: only the asker guesses this round.
@@ -1838,12 +1686,17 @@
             >
                 No AI answer came this round: the device writing it dropped out.
             </p>{/if}
-        {#if leftName && game.phase !== 'LOBBY'}<p class="note" role="status">
-                {leftName} left. The game goes on.
-            </p>{/if}
-        {#if game.phase !== 'LOBBY'}{@render outOfDate()}{/if}
-        {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
-        {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
+        {#if joined && (game.phase !== 'LOBBY' || game.full)}
+            {#if leftName}<p class="note" role="status">
+                    {leftName} left. The game goes on.
+                </p>{/if}
+            {@render outOfDate()}
+            {#if game.lostLetters}{@render renamed()}{/if}
+            {#if game.error}<p class="err" role="alert">
+                    {game.error}
+                </p>{/if}
+            {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
+        {/if}
     </div>
     {#if onTable && cardRules && panel}
         <CardTable
@@ -1859,6 +1712,7 @@
         />
     {/if}
 </main>
+{#if rules}<HowToPlay onclose={() => (rules = false)} />{/if}
 {#if gallery && cardRules}<CardGallery
         rules={cardRules}
         onclose={() => (gallery = false)}

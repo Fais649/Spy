@@ -1,11 +1,12 @@
 <script lang="ts">
-    // Start: the eye, an empty table, a new room or a code.
+    // Start: the eye, a new room or a code, and how to play.
     import { page } from '@inertiajs/svelte';
     import { onMount } from 'svelte';
-    import Icon from '@/spy/Icon.svelte';
+    import { ART } from '@/spy/dotArt';
+    import DotArt from '@/spy/DotArt.svelte';
+    import { fit } from '@/spy/fit';
+    import HowToPlay from '@/spy/HowToPlay.svelte';
     import type { Matrix } from '@/spy/matrix';
-    import { angleAt, MAX_PLAYERS } from '@/spy/seats';
-    import type { SeatView } from '@/spy/seats';
     import Stage from '@/spy/Stage.svelte';
 
     const ALPHABET = /[^ACDEFGHJKLMNPQRTUVWXY34679]/;
@@ -16,19 +17,14 @@
 
     let matrix: Matrix | null = $state(null);
     let code = $state('');
-    let form: HTMLFormElement;
+    let rules = $state(false);
     const csrf =
         document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')
             ?.content || '';
     const notice = $derived(
         NOTES[(page.props as any).notice as string] ?? null,
     );
-    const seats: SeatView[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
-        key: `e${i}`,
-        angle: angleAt(i, MAX_PLAYERS),
-        state: 'empty',
-        label: 'free seat',
-    }));
+    const nothing = () => {};
 
     $effect(() => {
         matrix?.show('eye', { open: 1 });
@@ -53,43 +49,48 @@
     }
 </script>
 
-<main class="col">
-    <Stage {seats} spin bind:matrix />
-    <div class="panel">
+<main class="col lounge start-page" use:fit={{ on: true, onscale: nothing }}>
+    <Stage size="room" bind:matrix />
+    <div class="entry">
         <h1>Spy</h1>
         <p class="line">One answer is not human.</p>
         {#if notice}<p class="err" role="status">{notice}</p>{/if}
-        <form bind:this={form} method="post" action="/rooms">
+        <form method="post" action="/rooms">
             <input type="hidden" name="_token" value={csrf} />
-            <button class="pill solid wide" type="submit"
-                ><Icon name="plus" />New room</button
+            <button class="hb solid" type="submit"
+                ><DotArt art={ART.plus} pitch={2.8} r={0.43} />New room</button
             >
         </form>
-        <div class="row">
-            <label class="field code wide">
-                <input
-                    maxlength="4"
-                    autocomplete="off"
-                    autocapitalize="characters"
-                    spellcheck="false"
-                    placeholder="code"
-                    aria-label="Room code"
-                    value={code}
-                    oninput={typed}
-                    onkeydown={(e) => e.key === 'Enter' && join()}
-                />
-                <button
-                    class="circ s solid"
+        <div class="hb">
+            <input
+                maxlength="4"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                enterkeyhint="go"
+                placeholder="code"
+                aria-label="Room code"
+                value={code}
+                oninput={typed}
+                onkeydown={(e) => e.key === 'Enter' && join()}
+            />
+            {#if code.length === 4}<button
                     type="button"
                     aria-label="Join room"
                     title="Join room"
-                    disabled={code.length < 4}
-                    onclick={join}><Icon name="arrow" /></button
-                >
-            </label>
+                    onclick={join}
+                    ><DotArt art={ART.arrow} pitch={3.2} r={0.43} /></button
+                >{/if}
         </div>
-        {#if code.length === 4 && ALPHABET.test(code)}<p class="note">
+        {#if code.length === 4 && ALPHABET.test(code)}<p
+                class="note"
+                role="status"
+            >
                 Codes never use 0 O 1 I 5 S 2 Z 8 B.
             </p>{/if}
+        <button class="ht" type="button" onclick={() => (rules = true)}
+            ><DotArt art={ART.question} pitch={2.4} r={0.43} />How to play</button
+        >
     </div>
 </main>
+{#if rules}<HowToPlay onclose={() => (rules = false)} />{/if}

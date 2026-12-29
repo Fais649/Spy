@@ -1,8 +1,8 @@
 <script lang="ts">
-    // How far the room's one AI device is, in words, and "Try again" when it failed. Used in the lobby above the start
-    // button and on the results while the next round waits. Everything there is to show is in aiJob.status (AiStatus in
-    // aiText.ts: device, state, percent, seconds_left, before, why); the sentences are aiLine() there. The circle of the
-    // lobby shows the same (matrix.ts, `fill`).
+    // How far the room's one AI device is, in words, and "Try again" when it failed. Used in the room above the start
+    // button when there is no AI, and on the results while the next round waits. Everything there is to show is in aiJob.status (AiStatus in
+    // aiText.ts: device, state, percent, seconds_left, before, why); the sentences are aiLine() there. While it loads, the
+    // start button of the room shows the percentage.
     import { aiJob } from '@/stores/AiJob.svelte';
     import { aiLine, smallerLine } from './aiText';
     import Icon from './Icon.svelte';

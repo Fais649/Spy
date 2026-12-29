@@ -1,12 +1,14 @@
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
+import { lettersOf } from '@/spy/letters';
 
 window.Pusher = Pusher;
 
 const tabGuestId = 'usr_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
 window.__GUEST_ID__ = tabGuestId;
 
-const displayName = localStorage.getItem('displayName') || '';
+// A longer name from before the three letters: its first three (the room page asks when there are fewer).
+const displayName = lettersOf(localStorage.getItem('displayName')) ?? '';
 if (displayName) {
     document.cookie = `displayName=${encodeURIComponent(displayName)}; path=/; max-age=31536000`;
 }

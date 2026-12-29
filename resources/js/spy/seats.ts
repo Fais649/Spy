@@ -82,6 +82,10 @@ export type SeatView = {
     key: string;
     angle: number;
     name?: string;
+    /** The name in dots on the orb (before a game). */
+    letters?: string;
+    /** Not connected right now (before a game). */
+    dim?: boolean;
     colors?: string[];
     seed?: number;
     /** The ink on this orb. */

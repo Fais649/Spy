@@ -134,8 +134,7 @@ export function glyphDots(str: string) {
     return { dots, width, height: 7 };
 }
 
-export type Shape =
-    'eye' | 'text' | 'timer' | 'lock' | 'noise' | 'scan' | 'fill';
+export type Shape = 'eye' | 'text' | 'timer' | 'lock' | 'noise' | 'scan';
 const all = new Set<Matrix>();
 export class Matrix {
     [key: string]: any;
@@ -159,8 +158,6 @@ export class Matrix {
         this.pointer = null;
         this.blink = 1;
         this.nextBlink = 3;
-        this.level = 0;
-        this.wake = 1;
         const h = (n - 1) / 2;
         this.cell = 1 / h;
         const xs: number[] = [],
@@ -241,44 +238,17 @@ export class Matrix {
         ticker.wake();
     }
     show(shape: Shape, p: Record<string, any> = {}) {
-        if (shape === 'fill' && this.shape !== 'fill') this.level = 0;
-        // `wake`: the eye opens slowly instead of being there.
-        this.wake = p.wake && !RM.matches ? 0 : 1;
         this.shape = shape;
         this.p = p;
         this.glyph = p.text != null ? this.layout(p.text) : null;
-        this.number(p.percent);
         this.dirty = true;
         ticker.wake();
     }
     set(p: Record<string, any>) {
         Object.assign(this.p, p);
         if (p.text != null) this.glyph = this.layout(p.text);
-        if ('percent' in p) this.number(p.percent);
         this.dirty = true;
         ticker.wake();
-    }
-    /** The percent in the middle of `fill`: large digits, a small sign, and an empty dot all round so they can be read. */
-    number(percent?: number | null) {
-        this.digits = this.moat = null;
-        if (percent == null) return;
-        const g = glyphDots(String(percent)),
-            sign = glyphDots('%').dots;
-        const wide = g.width * 2 + 7,
-            ox = Math.round((this.n - wide) / 2),
-            oy = Math.round((this.n - 14) / 2);
-        const on = new Set<number>(),
-            near = new Set<number>();
-        const put = (x: number, y: number) => on.add(y * this.n + x);
-        for (const [x, y] of g.dots)
-            for (const a of [0, 1])
-                for (const b of [0, 1]) put(ox + x * 2 + a, oy + y * 2 + b);
-        for (const [x, y] of sign) put(ox + g.width * 2 + 2 + x, oy + y);
-        for (const k of on)
-            for (const a of [-1, 0, 1])
-                for (const b of [-1, 0, 1]) near.add(k + a + b * this.n);
-        this.digits = on;
-        this.moat = near;
     }
     layout(text: string) {
         // Short words and numbers at double size, so a timer or a count reads from across the table.
@@ -331,7 +301,7 @@ export class Matrix {
         const r = Math.hypot(x, y);
         switch (this.shape) {
             case 'eye': {
-                const open = (p.open ?? 1) * this.blink * this.wake,
+                const open = (p.open ?? 1) * this.blink,
                     w = 0.9;
                 let v = 0;
                 if (Math.abs(x) < w + cell) {
@@ -389,40 +359,6 @@ export class Matrix {
                     v = Math.max(v, 1);
                 return v;
             }
-            case 'fill': {
-                // Loading: dots rise from below round the number; `lid`: the eye is still shut.
-                const at = this.gj[k] * this.n + this.gi[k];
-                if (this.digits?.has(at)) return 1;
-                if (p.lid) {
-                    const u = Math.min(1, Math.abs(x) / 0.72),
-                        d = Math.abs(y - 0.2 * (1 - u * u));
-                    if (Math.abs(x) < 0.74 && d < cell * 0.8) return 1;
-                    // Lashes, so that it reads as a shut eye.
-                    for (const a of [-0.46, 0, 0.46]) {
-                        const low = y - 0.2 * (1 - (a / 0.72) ** 2);
-                        if (low > 0 && low < cell * 4.4) {
-                            const off = Math.abs(x - a * (1 + low * 0.7));
-                            if (off < cell * 0.55) return 1;
-                            if (off < cell * 1.6) return 0;
-                        }
-                    }
-                    if (Math.abs(x) < 0.84 && d < cell * 2.2) return 0;
-                }
-                if (this.moat?.has(at) || this.level <= 0.002) return 0;
-                const calm = Math.min(1, 6 * this.level * (1 - this.level));
-                const top =
-                    1 -
-                    2 * this.level +
-                    calm *
-                        (0.035 * Math.sin(x * 4.2 + t * 1.7) +
-                            0.02 * Math.sin(x * 8.3 - t * 1.1));
-                const deep = y - top;
-                if (deep < 0) return 0;
-                return (
-                    (deep < cell * 1.4 && this.level < 0.995 ? 0.62 : 0.3) +
-                    0.07 * Math.sin(x * 3 + y * 5 - t * 1.4)
-                );
-            }
             case 'noise': {
                 // The machine: a slow interference pattern.
                 const s =
@@ -451,7 +387,7 @@ export class Matrix {
     }
     animated() {
         return (
-            ['eye', 'noise', 'scan', 'lock', 'fill'].includes(this.shape) ||
+            ['eye', 'noise', 'scan', 'lock'].includes(this.shape) ||
             (this.shape === 'timer' && this.p.frac < 1 / 6) ||
             (this.shape === 'text' && this.p.breathe)
         );
@@ -500,13 +436,6 @@ export class Matrix {
             this.blink = 1;
             this.pupil = this.lookAt ? { ...this.lookAt } : { x: 0, y: 0 };
         }
-
-        // The level follows the percent calmly, also when that comes only every few seconds.
-        if (this.shape === 'fill')
-            this.level +=
-                ((this.p.fill ?? 0) - this.level) *
-                (still ? 1 : 1 - Math.exp(-dt / 0.6));
-        if (this.wake < 1) this.wake = Math.min(1, this.wake + dt / 0.9);
 
         const ease = still ? 1 : 1 - Math.exp(-dt / 0.09);
         for (const rp of this.ripples as any[]) rp.age += dt;

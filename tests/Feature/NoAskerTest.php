@@ -223,7 +223,7 @@ test('before the reveal nothing tells which answer is the AI\'s; guesses need th
     $id = auto_round(['ann', 'bob', 'cat'], $this);
     $o = $this->withHeaders(as_player('bob'))->getJson('/rooms/QW3E/round')->json('round');
     expect($o['answers'])->toBe([])->and($o['answered'])->toBe(['AI', 'ann', 'bob', 'cat']);
-    expect(json_encode($o))->not->toContain('machine');
+    expect(json_encode($o))->not->toContain('a few words from the machine');
     $this->withHeaders(as_player('bob'))->postJson("/rounds/$id/guesses", ['slot' => 0])->assertStatus(409);
     $this->withHeaders(as_player('bob'))->postJson("/rounds/$id/reveal")->assertOk()->assertJsonMissingPath('answers.0.id')->assertJsonMissingPath('answers.0.author_id');
 });

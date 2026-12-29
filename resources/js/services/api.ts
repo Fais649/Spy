@@ -29,6 +29,12 @@ export class ApiError extends Error {
     }
 }
 
+/** The server refused a seat because somebody else in the room has these three letters. */
+export const lettersTaken = (e: unknown) =>
+    e instanceof ApiError &&
+    e.status === 409 &&
+    e.body?.message === 'letters_taken';
+
 async function call<T = any>(
     method: 'GET' | 'POST' | 'DELETE',
     url: string,
@@ -172,6 +178,8 @@ export interface AiLoadReport {
     reason?: string;
 }
 
+export type Seat = { ok: true; page?: number; letters?: string | null };
+
 export const api = {
     /** How far the AI is on this device; the answer says which device of the room has the job, and how far that is. */
     ai: (code: string, report: AiReport) =>
@@ -181,9 +189,21 @@ export const api = {
     /** This page closes; still sent while it does. */
     aiClosing: (code: string, page: string) =>
         call('POST', `/rooms/${code}/ai`, { page, closing: true }, true),
-    /** Keeps my seat in the room, or asks for one (409 when the room is full). `page`: the number of the newest page. */
-    seat: (code: string) =>
-        regular<{ ok: true; page?: number }>('POST', `/rooms/${code}/seat`),
+    /**
+     * Keeps my seat in the room, or asks for one (409 when the room is full or somebody has my letters). `page`: the
+     * number of the newest page, `letters`: the ones I have.
+     */
+    seat: (code: string, letters: string) =>
+        regular<Seat>('POST', `/rooms/${code}/seat`, { letters }),
+    /** Before joining: a seat with these letters. `typed`: just now, by hand; else saved ones, and those of my seat win. */
+    join: (code: string, letters: string, typed: boolean) =>
+        call<Seat>(
+            'POST',
+            `/rooms/${code}/seat`,
+            { letters, typed },
+            false,
+            AbortSignal.timeout(8000),
+        ),
     /** Gives my seat back; still sent while the page is closing. */
     leaveSeat: (code: string) =>
         call<{ ok: true }>('DELETE', `/rooms/${code}/seat`, undefined, true),
