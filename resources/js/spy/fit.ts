@@ -40,8 +40,8 @@ export function fit(
         seen.disconnect();
 
         if (on) {
-            // Its parts, not itself: shrinking it changes its own size.
-            [...node.children].forEach((child) => seen.observe(child));
+            // Its size after a measurement is the one of the same content, shrunk by the same: it settles at once.
+            seen.observe(node);
         }
 
         measure();

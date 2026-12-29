@@ -155,6 +155,7 @@ describe('the ripple', () => {
         const r = each[0];
         const a = r.lit(200, 40, 30, 0);
         expect(r.lit(200, 40, 30, 70)).toBeLessThan(a);
+
         for (const { end } of each) {
             expect(end).toBeGreaterThan(700);
             expect(end).toBeLessThan(1100);
@@ -177,11 +178,13 @@ describe('the ripple', () => {
         }
     });
     test('the dots stay separate: none is larger than its place', () => {
-        for (const v of [0, 0.4, 0.55, 0.9, 1])
-            for (const f of [0, 0.3, 1])
+        for (const v of [0, 0.4, 0.55, 0.9, 1]) {
+            for (const f of [0, 0.3, 1]) {
                 expect(
                     dotLook(v, f, false, { rest: 0.13, glow: 0.34 }).r,
                 ).toBeLessThanOrEqual(2.2);
+            }
+        }
     });
 });
 

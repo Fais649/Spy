@@ -18,8 +18,17 @@ describe('letters', () => {
         expect(lettersOf('Özgür')).toBe('ZGR');
     });
     test('with fewer than three left the page asks', () => {
-        for (const name of ['', null, undefined, 'Jo', 'محمد', '李小龙', '123'])
+        for (const name of [
+            '',
+            null,
+            undefined,
+            'Jo',
+            'محمد',
+            '李小龙',
+            '123',
+        ]) {
             expect(lettersOf(name)).toBeNull();
+        }
     });
     test('other players always show three letters, whatever their page sends', () => {
         expect(shownLetters('Christina')).toBe('CHR');

@@ -128,7 +128,8 @@ function away(x: number, y: number, box: Box) {
     const b = Math.abs(y - box.y) - box.h;
 
     return (
-        Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0)
+        Math.sqrt(Math.max(a, 0) ** 2 + Math.max(b, 0) ** 2) +
+        Math.min(Math.max(a, b), 0)
     );
 }
 const farthest = (box: Box) =>
@@ -244,13 +245,16 @@ export function dotLook(
         a: v > 0.05 ? 0.35 + 0.65 * v : glow ? faint.glow : faint.rest,
     };
 }
-/** Steps of size and of strength: every dot there is, drawn once and then only copied. */
+/** Steps of size and of strength: every dot there is, made once and then only copied. */
 const SIZES = 16;
 const TONES = 32;
 
 export class SettingsGrid {
     private ctx: CanvasRenderingContext2D;
-    private stamps: HTMLCanvasElement | null = null;
+    /** What the canvas shows, as pixels: copying dots into it is much faster than thousands of canvas calls a frame. */
+    private image!: ImageData;
+    private pixels!: Uint32Array;
+    private stamps: Uint32Array | null = null;
     /** Pixels of the canvas from dot to dot. */
     private cell = 0;
     private from: Float32Array;
@@ -287,6 +291,8 @@ export class SettingsGrid {
         if (cell !== this.cell) {
             this.cell = cell;
             this.canvas.width = this.canvas.height = cell * GRID;
+            this.image = new ImageData(cell * GRID, cell * GRID);
+            this.pixels = new Uint32Array(this.image.data.buffer);
             this.recolour();
         }
     }
@@ -295,26 +301,33 @@ export class SettingsGrid {
         this.shown.fill(-1);
         this.wake();
     };
+    /** The pixels of every dot, one after the other: `SIZES` rows of `TONES`. */
     private stamp() {
         const { cell } = this;
-        const stamps = document.createElement('canvas');
-        stamps.width = TONES * cell;
-        stamps.height = SIZES * cell;
-        const ctx = stamps.getContext('2d')!;
-        ctx.fillStyle = getComputedStyle(this.canvas).color;
+        const stamps = new Uint32Array(SIZES * TONES * cell * cell);
+        const bytes = new Uint8Array(stamps.buffer);
+        const ink = (getComputedStyle(this.canvas).color.match(/[\d.]+/g) ?? [])
+            .slice(0, 3)
+            .map(Number);
+        const middle = (cell - 1) / 2;
+        let at = 0;
 
         for (let s = 0; s < SIZES; s++) {
+            const r = ((0.7 + (1.5 * s) / (SIZES - 1)) * cell) / PITCH;
+
             for (let a = 0; a < TONES; a++) {
-                ctx.globalAlpha = a / (TONES - 1);
-                ctx.beginPath();
-                ctx.arc(
-                    (a + 0.5) * cell,
-                    (s + 0.5) * cell,
-                    ((0.7 + (1.5 * s) / (SIZES - 1)) * cell) / PITCH,
-                    0,
-                    Math.PI * 2,
-                );
-                ctx.fill();
+                for (let y = 0; y < cell; y++) {
+                    for (let x = 0; x < cell; x++, at += 4) {
+                        // The edge of the dot is as strong as the part of the pixel that it covers.
+                        const over = clamp(
+                            r + 0.5 - Math.hypot(x - middle, y - middle),
+                        );
+                        bytes.set(ink, at);
+                        bytes[at + 3] = Math.round(
+                            (255 * over * a) / (TONES - 1),
+                        );
+                    }
+                }
             }
         }
 
@@ -383,7 +396,7 @@ export class SettingsGrid {
     private draw = () => {
         this.raf = 0;
         const now = performance.now();
-        const { ctx, cell, glow, shown } = this;
+        const { cell, glow, shown, pixels } = this;
         let splash = this.splash;
         let t = splash ? now - splash.since : 0;
 
@@ -407,6 +420,9 @@ export class SettingsGrid {
             ? { rest: 0.13, glow: 0.34 }
             : { rest: 0.17, glow: 0.42 };
         const stamps = (this.stamps ??= this.stamp());
+        const row = cell * GRID;
+        let first = GRID;
+        let last = -1;
 
         for (let y = 0, k = 0; y < GRID; y++) {
             for (let x = 0; x < GRID; x++, k++) {
@@ -441,19 +457,30 @@ export class SettingsGrid {
                 }
 
                 shown[k] = stamp;
-                ctx.clearRect(x * cell, y * cell, cell, cell);
-                ctx.drawImage(
-                    stamps,
-                    tone * cell,
-                    size * cell,
-                    cell,
-                    cell,
-                    x * cell,
-                    y * cell,
-                    cell,
-                    cell,
-                );
+                first = Math.min(first, y);
+                last = y;
+                let from = stamp * cell * cell;
+
+                for (let j = 0; j < cell; j++) {
+                    let to = (y * cell + j) * row + x * cell;
+
+                    for (let i = 0; i < cell; i++) {
+                        pixels[to++] = stamps[from++];
+                    }
+                }
             }
+        }
+
+        if (last >= 0) {
+            this.ctx.putImageData(
+                this.image,
+                0,
+                0,
+                0,
+                first * cell,
+                row,
+                (last - first + 1) * cell,
+            );
         }
 
         if (this.splash || now - this.since < 900) {

@@ -6,8 +6,8 @@
     import { onDestroy, onMount } from 'svelte';
     import type { Snippet } from 'svelte';
     import { backOut } from 'svelte/easing';
-    import DotArt from './DotArt.svelte';
     import { word } from './dotArt';
+    import DotArt from './DotArt.svelte';
     import DotMatrix from './DotMatrix.svelte';
     import { RM } from './matrix';
     import type { Matrix } from './matrix';
