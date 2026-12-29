@@ -98,8 +98,9 @@
         return `rotate(${a}deg) translateY(${R}px) rotate(${-a}deg)`;
     };
     /** Somebody comes or leaves before a game: the orb grows out of nothing, or shrinks back. */
-    const pop = (_: Element, { out = false } = {}) => ({
-        duration: size === 'room' && !RM.matches ? 400 : 0,
+    const pop = (_: Element, { out = false, center = false } = {}) => ({
+        // The one in the middle goes at once: the page's own circle comes in its place.
+        duration: size === 'room' && !RM.matches && !(out && center) ? 400 : 0,
         easing: out ? undefined : backOut,
         css: (t: number) =>
             `scale: ${Math.max(0, t)}; opacity: ${Math.min(1, Math.max(0, t) * 1.3)}`,
@@ -146,7 +147,7 @@
             aria-disabled={s.pick ? !can : undefined}
             onclick={() => s.pick && onpick?.(s.key)}
             in:pop
-            out:pop={{ out: true }}
+            out:pop={{ out: true, center: s.center }}
             onkeydown={(e) => {
                 if (s.pick && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();

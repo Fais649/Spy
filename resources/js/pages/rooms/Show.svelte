@@ -262,6 +262,12 @@
 
         return [`Waiting for ${hostName}`, `${hostName} starts the game.`];
     });
+    const waitingSpoken = $derived(
+        waiting
+            .filter(Boolean)
+            .map((line) => (/[.…]$/.test(line) ? line : `${line}.`))
+            .join(' '),
+    );
     const canAll = $derived(game.players.length >= MIN_PLAYERS_ALL);
     const settings = $derived(
         roomSettings({
@@ -1183,7 +1189,7 @@
                     ready={canStart}
                     label={canStart
                         ? 'Start the round'
-                        : `${me.isHost ? 'Start the round: ' : ''}${waiting.join('. ')}`}
+                        : `${me.isHost ? 'Start the round: ' : ''}${waitingSpoken}`}
                     onpress={() =>
                         canStart
                             ? void game.startGame()
