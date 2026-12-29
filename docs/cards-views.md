@@ -18,7 +18,7 @@ Card keys: `peek second shield double gag pickpocket swap mirror disguise frame`
 
 **`CardRules`** (page prop `cardRules`, the same for everybody, does not change during a game): `names`, `texts`, `costs`
 (each by card key), `rare` (keys), `modes` (rulesets that can have cards), `target`, `boost_from` (points of the leader
-from which the last place scores more, in a game to `target`; null = off), `boost_text` (the line when that begins), `start_energy`, `max_energy`,
+from which the last place scores more, in a game to `target`; null = off), `boost_text` (the line when that begins), `disguise_no_guess_point` (in Disguise a right guess gives nothing), `start_energy`, `max_energy`,
 `hand_limit`, `automatic` (Shield and Mirror work by themselves), `swap_preview`.
 
 **`CardState`** (`game.cards`, only mine, new with every reply and every 2.5 s). `null` or missing: no cards in this
@@ -34,14 +34,14 @@ round, or I am not in it.
 | `counts` | player id → number of face-down cards. Cards played on me are not counted for me. All that is known of others |
 | `gag` | null, or `words`, `exact`, `text` ("exactly 5 words") |
 | `disguised` | my answer will be the AI's |
-| `boost` | player ids whose right guess gives more this round, the same list for everybody; empty = nobody |
-| `boost_from` | two thirds of the goal, rounded up; as in CardRules, for the goal of this game |
+| `boost` | player ids whose right guess gives more this round; empty = nobody. The same list for everybody, only a player in Disguise is not in their own list |
+| `boost_from` | half of the goal, rounded up; as in CardRules, for the goal of this game |
 | `news[]` | Pickpocket last round: `kind` (`took`, `lost`), `player`, `card` |
 | `second` | null, or `yours`, `seconds_left`, `counts` (votes per answer slot) and `pick` (both null unless `yours`) |
 
 **`CardResult`** (`result.cards`, the same for everybody, only after the vote): `plays[]` (`id`, `by`, `card`, `target`,
 `automatic`, `status`, `reason`, `against`, `changed`, `from` = Second guess: answer slot of the first vote), `names`, `framed`, `gagged`, `disguised`, `reasons` (player id →
-why they got points; the extra point of the last place is its own entry, `last_right`), `boost`. `status`: `ok`, `stopped`, `bounced`, `bounced_stopped`, `nothing`. Turn it into sentences with
+why they got points; the extra point of the last place is its own entry, `last_right`; `disguised`: found the AI, 0 points because of Disguise), `boost`. `status`: `ok`, `stopped`, `bounced`, `bounced_stopped`, `nothing`. Turn it into sentences with
 `stepsOf()`.
 
 `nameOf(id)` gives a name, `look(id)` the `colors` and `seed` of that player's orb.

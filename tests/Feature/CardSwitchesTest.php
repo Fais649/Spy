@@ -106,33 +106,33 @@ function lead(mixed $test, string $winner, int $points): void
     }
 }
 
-test('from 7 of 10 points on, a right guess of the last places gives one point more, with Double 3', function (bool $on) {
+test('from 5 of 10 points on, a right guess of the last places gives one point more, with Double 3', function (bool $on) {
     config(['cards.last_third_bonus' => $on]);
     card_game($this);
-    lead($this, 'ann', 6);
+    lead($this, 'ann', 4);
     $id = card_round($this);
-    expect(cards_of($this, $id, 'ann')['boost'])->toBe([]);   // 6 points: not yet
+    expect(cards_of($this, $id, 'ann')['boost'])->toBe([]);   // 4 points: not yet
     write_as($this, $id, FOUR);
     write_ai($this, $id);
-    vote_all($this, $id, ['ann' => 'AI', 'bob' => 'cat', 'cat' => 'dan', 'dan' => 'AI']);   // ann 7, bob 0, cat 1, dan 2
+    vote_all($this, $id, ['ann' => 'AI', 'bob' => 'cat', 'cat' => 'dan', 'dan' => 'AI']);   // ann 5, bob 0, cat 1, dan 2
     $id = card_round($this, ['bob' => ['double']]);
     $boost = $on ? ['bob'] : [];
     foreach (FOUR as $p) {
-        expect(cards_of($this, $id, $p))->toMatchArray(['boost' => $boost, 'boost_from' => $on ? 7 : null]);
+        expect(cards_of($this, $id, $p))->toMatchArray(['boost' => $boost, 'boost_from' => $on ? 5 : null]);
     }
     play_card($this, $id, 'bob', 'double')->assertOk();
     write_as($this, $id, FOUR);
     write_ai($this, $id);
     $res = vote_all($this, $id, ['ann' => 'dan', 'bob' => 'AI', 'cat' => 'AI', 'dan' => 'cat']);
-    expect($res['points'])->toEqual(['bob' => $on ? 3 : 2, 'cat' => 2, 'dan' => 1])->and($res['totals'])->toEqual(['ann' => 7, 'bob' => $on ? 3 : 2, 'cat' => 3, 'dan' => 3]);
+    expect($res['points'])->toEqual(['bob' => $on ? 3 : 2, 'cat' => 2, 'dan' => 1])->and($res['totals'])->toEqual(['ann' => 5, 'bob' => $on ? 3 : 2, 'cat' => 3, 'dan' => 3]);
     expect($res['cards']['boost'])->toBe($boost)->and(array_column($res['cards']['reasons']['bob'], 'points', 'kind'))->toBe($on ? ['double_right' => 2, 'last_right' => 1] : ['double_right' => 2]);
 })->with(['on' => true, 'off' => false]);
 
-test('who gets the bonus: shared last places all, level nobody, all five goals begin at two thirds', function () {
-    expect(Deck::boosted(['a' => 7, 'b' => 1, 'c' => 1, 'd' => 4], 10))->toBe(['b', 'c'])
+test('who gets the bonus: shared last places all, level nobody, all five goals begin at half of the points', function () {
+    expect(Deck::boosted(['a' => 5, 'b' => 1, 'c' => 1, 'd' => 4], 10))->toBe(['b', 'c'])
         ->and(Deck::boosted(['a' => 8, 'b' => 8], 10))->toBe([])
-        ->and(Deck::boosted(['a' => 6, 'b' => 1], 10))->toBe([])
-        ->and(array_map(Deck::boostFrom(...), [3, 5, 7, 10, 15]))->toBe([2, 4, 5, 7, 10]);
+        ->and(Deck::boosted(['a' => 4, 'b' => 1], 10))->toBe([])
+        ->and(array_map(Deck::boostFrom(...), [3, 5, 7, 10, 15]))->toBe([2, 3, 4, 5, 8]);
     foreach (Scoring::TARGETS as $target) {
         $from = Deck::boostFrom($target);
         expect(Deck::boosted(['a' => $from - 1, 'b' => 0], $target))->toBe([])
@@ -140,6 +140,42 @@ test('who gets the bonus: shared last places all, level nobody, all five goals b
     }
     config(['cards.last_third_bonus' => false]);
     expect(Deck::boosted(['a' => 9, 'b' => 1], 10))->toBe([])->and(CardTable::pageRules()['boost_from'])->toBeNull();
+});
+
+test('who is in Disguise gets no point for a right guess, also not as the last place, and nobody hears of it before the reveal', function (bool $on) {
+    config(['cards.disguise_no_guess_point' => $on]);
+    expect(CardTable::pageRules()['disguise_no_guess_point'])->toBe($on)
+        ->and(CardTable::pageRules()['texts']['disguise'])->toBe("Your answer is the AI's.".($on ? ' Your own guess gives no point this round.' : ''));
+    card_game($this);
+    lead($this, 'ann', 5);
+    $id = card_round($this, ['bob' => ['disguise']]);
+    expect(cards_of($this, $id, 'bob')['boost'])->toBe(['bob', 'cat', 'dan']);
+    play_card($this, $id, 'bob', 'disguise')->assertOk()->assertJsonPath('cards.boost', $on ? ['cat', 'dan'] : ['bob', 'cat', 'dan']);
+    write_as($this, $id, FOUR);
+    write_ai($this, $id);
+    call_as($this, 'ann', 'POST', "/rounds/$id/voting")->assertOk();
+    foreach (['ann', 'cat', 'dan'] as $p) {
+        $state = cards_of($this, $id, $p);
+        expect($state['boost'])->toBe(['bob', 'cat', 'dan'])->and($state['disguised'])->toBeFalse()->and(json_encode($state))->not->toContain('"disguise"');
+    }
+    $res = vote_all($this, $id, ['ann' => 'bob', 'bob' => 'AI', 'cat' => 'AI', 'dan' => 'ann']);
+    // bob: the vote of ann counts, the own right guess (1, and 1 for the last place) only without the rule.
+    expect($res['points'])->toEqual(['ann' => 1, 'bob' => $on ? 1 : 3, 'cat' => 2])->and($res['found'])->toBe(2)
+        ->and(array_column($res['cards']['reasons']['bob'], 'points', 'kind'))->toEqual($on ? ['taken' => 1, 'disguised' => 0] : ['taken' => 1, 'found' => 1, 'last_right' => 1])
+        ->and($res['cards']['boost'])->toBe($on ? ['cat', 'dan'] : ['bob', 'cat', 'dan']);
+})->with(['on' => true, 'off' => false]);
+
+test('a Disguise that was refused or came back does not take the point of a right guess', function () {
+    card_game($this);
+    $id = card_round($this, ['ann' => ['disguise'], 'bob' => ['disguise'], 'cat' => ['disguise']]);
+    $play = play_card($this, $id, 'cat', 'disguise')->json('cards.played.0.id');
+    call_as($this, 'cat', 'POST', "/rounds/$id/cards/back", ['play' => $play])->assertOk();
+    play_card($this, $id, 'ann', 'disguise')->assertOk();
+    play_card($this, $id, 'bob', 'disguise')->assertStatus(409)->assertJson(['error' => 'disguise_taken']);
+    write_as($this, $id, FOUR);
+    write_ai($this, $id);
+    $res = vote_all($this, $id, ['ann' => 'AI', 'bob' => 'AI', 'cat' => 'AI', 'dan' => 'cat']);
+    expect($res['points'])->toEqual(['bob' => 1, 'cat' => 2])->and($res['found'])->toBe(3)->and($res['cards']['disguised'])->toBe(['ann']);
 });
 
 test('Disguise counts the players who are still there when it is played', function () {
@@ -161,7 +197,7 @@ test('a Disguise that was played stays when somebody leaves after it', function 
     write_as($this, $id, ['bob', 'cat']);
     write_ai($this, $id, 'bob');
     $res = vote_all($this, $id, ['ann' => 'AI', 'bob' => 'ann', 'cat' => 'ann']);
-    expect(array_column($res['answers'], 'text', 'author_id')['ann'])->toBe('the AI wrote this')->and($res['points'])->toEqual(['ann' => 3]);
+    expect(array_column($res['answers'], 'text', 'author_id')['ann'])->toBe('the AI wrote this')->and($res['points'])->toEqual(['ann' => 2]);
 });
 
 test('others see a player in Disguise as still writing until the answers close', function () {

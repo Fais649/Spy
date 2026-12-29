@@ -142,7 +142,7 @@ test('500 random rounds keep the invariants', function () {
         $secondInput['random'] = cardsSimRandom($round * 7919);
         expect(Resolver::resolve($secondInput))->toBe($result);
 
-        // Every point is explained by votes and Double or nothing.
+        // Every point is explained by votes, Double or nothing and Disguise.
         $authors = [];
         foreach ($answers as $answer) {
             $authors[$answer['id']] = $answer['author'];
@@ -156,7 +156,7 @@ test('500 random rounds keep the invariants', function () {
                 continue;
             }
             if ($author === 'AI') {
-                $expected += $double ? 2 : 1;
+                $expected += in_array($voter, $result['disguised'], true) ? 0 : ($double ? 2 : 1);
 
                 continue;
             }

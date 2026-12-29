@@ -165,7 +165,7 @@ test('Disguise: the answer becomes the text of the AI when the answers close', f
     expect(call_as($this, 'ann', 'GET', "/rounds/$id")->getContent())->not->toContain('the AI wrote this');
     $res = vote_all($this, $id, ['ann' => 'AI', 'bob' => 'ann', 'cat' => 'ann', 'dan' => 'AI']);
     $texts = array_column($res['answers'], 'text', 'author_id');
-    expect($texts['ann'])->toBe('the AI wrote this')->and($res['points'])->toEqual(['ann' => 3, 'dan' => 1]);
+    expect($texts['ann'])->toBe('the AI wrote this')->and($res['points'])->toEqual(['ann' => 2, 'dan' => 1]);
 });
 
 test('a reply that began before the answers closed never carries the text of the AI to the disguised player', function () {

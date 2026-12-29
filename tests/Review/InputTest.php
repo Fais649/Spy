@@ -64,6 +64,8 @@ test('I3 the points of Double come from the config', function () {
 });
 
 test('I4 the message that the round is closed fits into what Reverb takes (10,000 bytes), with 8 players', function (bool $cards, string $text) {
+    // Enough energy for the three cards of everybody, whatever they cost.
+    config(['cards.energy.start' => 9, 'cards.energy.max' => 9]);
     $eight = array_map(fn ($i) => 'usr_abcdefghij'.$i.$i, range(1, 8));
     rv_game($cards);
     $id = rv_round(array_fill_keys($eight, ['double', 'second', 'pickpocket']), $eight);

@@ -28,6 +28,8 @@ export interface CardRules {
     boost_from?: number | null;
     /** The line to show when that begins. */
     boost_text?: string;
+    /** Who is in Disguise gets no point for their own right guess. */
+    disguise_no_guess_point?: boolean;
     start_energy: number;
     max_energy: number;
     hand_limit: number;
@@ -116,6 +118,7 @@ export interface PointReason {
         | 'double_wrong'
         | 'last_right'
         | 'taken'
+        | 'disguised'
         | 'self';
     voter: string;
     author: string | null;
@@ -250,7 +253,7 @@ export function stepsOf(
                         break;
                     case 'disguise':
                         step(
-                            `${Nm(p.by)} played Disguise: ${poss(p.by)} answer was the AI's, word for word.`,
+                            `${Nm(p.by)} played Disguise: ${poss(p.by)} answer was the AI's, word for word.${(result.reasons[p.by] ?? []).some((r) => r.kind === 'disguised') ? ` ${Nm(p.by)} found the AI, but got no point for it in Disguise.` : ''}`,
                         );
                         break;
                     case 'swap':
@@ -308,6 +311,8 @@ export function reasonText(
             return 'Double or nothing, wrong pick';
         case 'last_right':
             return 'right guess from last place';
+        case 'disguised':
+            return 'found the AI, but no point: disguised';
         case 'self':
             return `no point for ${owner === me ? 'your' : 'their'} own vote`;
         case 'taken': {

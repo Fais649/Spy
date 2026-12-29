@@ -1480,7 +1480,7 @@
                                     ? `You took ${cardRules.names[n.card]} from ${nameOf(n.player)}.`
                                     : `${nameOf(n.player)} took your ${cardRules.names[n.card]}.`}
                             </p>{/each}
-                        {#if boosted.length && !game.hasAnswered(me.id) && cardRules.boost_text}<p
+                        {#if boosted.length && !game.hasAnswered(me.id) && cardRules.boost_text && !(game.cards?.disguised && cardRules.disguise_no_guess_point)}<p
                                 class="note"
                             >
                                 {cardRules.boost_text}

@@ -599,16 +599,23 @@ export class Reveal {
             }
             case 'double': {
                 const o = this.voteOf(p.by);
-                const points = (r.reasons[p.by] ?? []).find((q) =>
-                    q.kind.startsWith('double'),
+                // In Disguise a right guess gives nothing, also with this card: a 0 says so.
+                const points = (r.reasons[p.by] ?? []).find(
+                    (q) =>
+                        q.kind.startsWith('double') || q.kind === 'disguised',
                 )?.points;
 
-                if (!o || !points) {
+                if (!o || points === undefined) {
                     break;
                 }
 
                 const n = o.lastChild as HTMLElement;
-                n.textContent = points > 0 ? `+${points}` : `−${-points}`;
+                n.textContent =
+                    points > 0
+                        ? `+${points}`
+                        : points < 0
+                          ? `−${-points}`
+                          : '0';
                 n.style.color = T.who(p.by).look.ink;
                 o.classList.add('twice');
                 break;

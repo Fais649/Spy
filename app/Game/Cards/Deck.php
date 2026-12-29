@@ -61,7 +61,7 @@ final class Deck
         return $atLow;
     }
 
-    /** Points from which the leader starts the last third of a game to `target`; null when that rule is off. */
+    /** The leader's points from which the last places score more, in a game to `target` (half of it, rounded up); null when that rule is off. */
     public static function boostFrom(int $target): ?int
     {
         if (! config('cards.last_third_bonus')) {

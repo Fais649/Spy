@@ -23,6 +23,9 @@ return [
     // True: one Disguise per round for the whole table. Who plays it first has it; a second one is refused (card and
     // energy stay). Its fewest players are in its own line below.
     'disguise_once_per_round' => true,
+    // True: who is in Disguise gets no point for their own right guess in that round, also not the extra ones of Double
+    // or nothing and of the last place. A wrong guess with Double or nothing still costs; votes on them count as always.
+    'disguise_no_guess_point' => true,
     // How a gagged player must answer, with the word limit (SPY_WORD_LIMIT) on and off.
     'gag' => [
         'word_limit_on' => ['words' => 5, 'exact' => true],
@@ -34,11 +37,11 @@ return [
     // True: Swap shows the other answer (people's only, already written) before the player decides; one look per card
     // and round.
     'swap_preview' => true,
-    // True: near the end a right guess of the last player (all of them on a shared last place, nobody when all are level)
-    // gives last_third_points more in that round. It begins once somebody starts a round with last_third_from (a
-    // fraction: 2 of 3) of the points to win, rounded up: 7 of 10.
+    // True: in the second half of a game a right guess of the last player (all of them on a shared last place, nobody
+    // when all are level) gives last_third_points more in that round. It begins once somebody starts a round with
+    // last_third_from (a fraction: 1 of 2) of the points to win, rounded up: 5 of 10.
     'last_third_bonus' => true,
-    'last_third_from' => [2, 3],
+    'last_third_from' => [1, 2],
     'last_third_points' => 1,
     // How long Second guess may look at the votes once everyone has voted.
     'second_guess_seconds' => 10,
@@ -76,7 +79,7 @@ return [
         ],
         'double' => [
             'name' => 'Double or nothing',
-            'cost' => 2,
+            'cost' => 3,
             'weight' => 3,
             'needs_target' => false,
             'rulesets' => ['all', 'auto'],
