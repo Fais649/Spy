@@ -1074,7 +1074,7 @@
 <main
     class="col"
     class:table={onTable}
-    class:front
+    class:lounge={front}
     class:lost-room={lost}
     use:fit={{ on: front, shows: lobby, onscale: (n) => (scale = n) }}
 >
@@ -1090,7 +1090,7 @@
     />
     <div class="panel" class:away={cardUp && !asking} bind:this={panel}>
         {#if !joined}
-            <div class="side">
+            <div class="entry">
                 {#if asksName}
                     <p role={takenName ? 'alert' : undefined}>
                         {takenName
@@ -1150,7 +1150,7 @@
                 ><Icon name="leave" />Start page</button
             >
         {:else if game.catchingUp}
-            <div class="side"><p role="status">Joining the room…</p></div>
+            <div class="entry"><p role="status">Joining the room…</p></div>
         {:else if game.phase === 'LOBBY'}
             <SettingsBox
                 {settings}

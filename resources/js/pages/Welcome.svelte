@@ -49,9 +49,9 @@
     }
 </script>
 
-<main class="col front start-page" use:fit={{ on: true, onscale: nothing }}>
+<main class="col lounge start-page" use:fit={{ on: true, onscale: nothing }}>
     <Stage size="room" bind:matrix />
-    <div class="side">
+    <div class="entry">
         <h1>Spy</h1>
         <p class="line">One answer is not human.</p>
         {#if notice}<p class="err" role="status">{notice}</p>{/if}
