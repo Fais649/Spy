@@ -506,7 +506,7 @@ body:has(.front) { display: grid; place-items: center; min-height: 100svh; paddi
 /* The start page, and the question for the letters. */
 .side { grid-area: side; width: 307px; display: flex; flex-direction: column; align-items: center; }
 .start-page h1 { font-size: 92px; line-height: 1; letter-spacing: 0; margin: 0; }
-.side > p { margin: 0 0 22px; }
+.side > p { margin: 0 0 22px; text-align: center; text-wrap: balance; }
 .start-page .side > p.line { margin-top: 30px; font-size: inherit; letter-spacing: .02em; }
 .side form { margin: 0; }
 .hb { position: relative; width: 240px; height: 52px; padding: 0; margin: 0 0 14px; border: var(--hair); border-radius: 26px; background: none; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; letter-spacing: .02em; }
@@ -531,6 +531,7 @@ body:has(.front) { display: grid; place-items: center; min-height: 100svh; paddi
 @media (orientation: landscape) and (min-width: 560px) {
   .col.front { grid-template-areas: 'circle side' 'go go'; align-items: center; padding-top: 32px; }
   .front .stage { margin: 0 8.5px; }
+  .go-row { max-width: 560px; }
   .col.start-page { padding: 62px 0 46px; }
   .rules > div { width: min(560px, 100%); }
   .rules ol { grid-template-columns: 1fr 1fr; gap: 20px 26px; }
