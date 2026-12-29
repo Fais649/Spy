@@ -43,8 +43,8 @@ export interface Player {
     away?: boolean;
 }
 
-/** Raise it together with App\Game\PageVersion::NEWEST. */
-export const PAGE_VERSION = 6;
+/** Raise it together with App\Game\PageVersion::NEWEST. 7: the points of a player in Disguise have a new reason. */
+export const PAGE_VERSION = 7;
 /** Where a page leaves the game for itself when its player loads it again (see reloadPage). */
 const BACK_KEY = 'spyBack';
 const BACK_MS = 120_000;
