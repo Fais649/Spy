@@ -27,12 +27,14 @@ For each config/seed three runs are needed: `full`, `excl-disguise`, `excl-doubl
 Fair comparison = paired same-seed game indexes from those files (10 point target for both
 sides; no cards-off 5-point baseline used).
 
-Phases:
-1. a-f, seed 12345, narrow skills.
-2. three seeds and full skill range for the two best and for a.
-3. best config also with Double 2 (no double override; setup=given-peek-rare; add its
-   Disguise override/rule flags) and Double 4 (double-4.json; if 4 rare use combined
-   4-rare+4) for the seeds/ranges as above.
+Phases (all completed 29 Dec; outputs were in the session scratchpad `finalcost`):
+1. a-f, seed 12345, narrow skills (18 jobs) — selected e and f plus baseline a.
+2. three seeds and both skill ranges for a, e, f (45 jobs; a/e/f narrow seed 12345 reused).
+3. best config e with Double 2 (`e2`: `--disguise-no-own-point=true --last-threshold=half`,
+   no Double override, setup `given-peek-rare`) and Double 4 (`e4`: add
+   `--override-file=tools/cards-sim/overrides/double-4.json`) for 3 seeds and both skill
+   ranges (36 jobs).
 
-Commands used in this session are in `tools/cards-sim/COSTS.md` (final report); temporary
-driver scripts were in the session scratchpad.
+Final correct-simulator results and the decision are in `tools/cards-sim/COSTS.md`. The
+pre-fix `2393ca1` results were discarded; corrected simulator commit `dafc515` was merged
+at `216a0d8`, switch/rule changes at `dec6b2c` (then the report commit).
