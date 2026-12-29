@@ -410,7 +410,10 @@ export class GameEngine {
     /** My letters as the server has them: always mine from joining on, except after I was away for long. */
     named(letters: string | null | undefined) {
         if (!letters || letters === this.localPlayer.name) return;
-        if (this.localPlayer.name) this.lostLetters = this.localPlayer.name;
+        if (this.localPlayer.name) {
+            this.lostLetters = this.localPlayer.name;
+            setTimeout(() => (this.lostLetters = null), 20_000);
+        }
         this.localPlayer.name = letters;
     }
 

@@ -197,7 +197,13 @@ export const api = {
         regular<Seat>('POST', `/rooms/${code}/seat`, { letters }),
     /** Before joining: a seat with these letters. `typed`: just now, by hand; else saved ones, and those of my seat win. */
     join: (code: string, letters: string, typed: boolean) =>
-        call<Seat>('POST', `/rooms/${code}/seat`, { letters, typed }),
+        call<Seat>(
+            'POST',
+            `/rooms/${code}/seat`,
+            { letters, typed },
+            false,
+            AbortSignal.timeout(8000),
+        ),
     /** Gives my seat back; still sent while the page is closing. */
     leaveSeat: (code: string) =>
         call<{ ok: true }>('DELETE', `/rooms/${code}/seat`, undefined, true),

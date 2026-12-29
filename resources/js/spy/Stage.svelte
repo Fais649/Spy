@@ -1,9 +1,15 @@
 <script lang="ts">
     // The stage: the dot matrix in the middle, the players' orbs on a circle just outside its hairline. In a game with
-    // cards the table says where it stands and how large it is (`fit`); else it stands in the column of the page.
+    // cards the table says where it stands and how large it is (`fit`); else it stands in the column of the page. Before
+    // a game (`room`) the orbs carry the letters and slide round the circle, and the page puts its own circle (`hub`)
+    // in the place of the matrix.
     import { onDestroy, onMount } from 'svelte';
+    import type { Snippet } from 'svelte';
+    import { backOut } from 'svelte/easing';
+    import DotArt from './DotArt.svelte';
+    import { word } from './dotArt';
     import DotMatrix from './DotMatrix.svelte';
-    import { RM, ticker } from './matrix';
+    import { RM } from './matrix';
     import type { Matrix } from './matrix';
     import Orb from './Orb.svelte';
     import { isUp } from './seats';
@@ -13,14 +19,14 @@
         seats = [],
         size = '',
         fit = null,
-        spin = false,
+        hub,
         matrix = $bindable(null),
         onpick,
     }: {
         seats?: SeatView[];
-        size?: '' | 'mid' | 'small';
+        size?: '' | 'mid' | 'small' | 'room';
         fit?: { m: number; o: number; cx: number; cy: number } | null;
-        spin?: boolean;
+        hub?: Snippet;
         matrix?: Matrix | null;
         onpick?: (key: string) => void;
     } = $props();
@@ -29,7 +35,6 @@
     let W = $state(340),
         orbPx = $state(48),
         m = $state(180),
-        turn = $state(0),
         page = $state(innerWidth);
     function measure() {
         if (!stage) {
@@ -44,10 +49,12 @@
     }
     const side = $derived(fit ? fit.m + 2 * fit.o + 76 : W);
     const R = $derived(
-        fit ? fit.m / 2 + 24 + fit.o / 2 : m / 2 + 24 + orbPx / 2,
+        fit
+            ? fit.m / 2 + 24 + fit.o / 2
+            : m / 2 + (size === 'room' ? 20 : 24) + orbPx / 2,
     );
     const pos = (angle: number) => {
-        const a = angle + turn;
+        const a = angle;
         const x = Math.cos(a) * R;
         const room = 2 * (Math.min(page, 720) / 2 - Math.abs(x)) - 6;
         const apart =
@@ -69,27 +76,11 @@
         };
     };
     let ro: ResizeObserver;
-    const spinTick = (dt: number) => {
-        if (!spin || RM.matches) {
-            return false;
-        }
-
-        turn += dt * 0.06;
-
-        return true;
-    };
     $effect(() => {
         void size;
         void fit;
         setTimeout(measure, 0);
         setTimeout(measure, 520);
-    });
-    $effect(() => {
-        if (spin) {
-            ticker.add(spinTick);
-        } else {
-            ticker.remove(spinTick);
-        }
     });
     onMount(() => {
         ro = new ResizeObserver(measure);
@@ -98,22 +89,37 @@
     });
     onDestroy(() => {
         ro?.disconnect();
-        ticker.remove(spinTick);
     });
     const px = (n: number) => `${n.toFixed(1)}px`;
+    /** Before a game: the way round the circle, so that somebody who moves up slides along it. */
+    const round = (angle: number) => {
+        const a = ((angle * 180) / Math.PI - 90).toFixed(2);
+
+        return `rotate(${a}deg) translateY(${R}px) rotate(${-a}deg)`;
+    };
+    /** Somebody comes or leaves before a game: the orb grows out of nothing, or shrinks back. */
+    const pop = (_: Element, { out = false } = {}) => ({
+        duration: size === 'room' && !RM.matches ? 400 : 0,
+        easing: out ? undefined : backOut,
+        css: (t: number) =>
+            `scale: ${Math.max(0, t)}; opacity: ${Math.min(1, Math.max(0, t) * 1.3)}`,
+    });
+    /** Three letters across an orb: 3 px from dot to dot, less for a wide one. */
+    const pitch = (width: number, orb: number) =>
+        Math.min(orb * 0.06, (orb * 0.76) / width);
 </script>
 
 <div
     bind:this={stage}
     class="stage {size}"
     class:fit={!!fit}
-    class:spin
     style:--m={fit ? px(fit.m) : null}
     style:--orb={fit ? px(fit.o) : null}
     style:left={fit ? px(fit.cx - side / 2) : null}
     style:top={fit ? px(fit.cy - side / 2) : null}
 >
     <DotMatrix bind:matrix />
+    {@render hub?.()}
     {#each seats as s (s.key)}
         {@const p = pos(s.angle)}
         {@const can = !!s.pick && !s.pick.why}
@@ -125,15 +131,22 @@
             class:out={s.state === 'out'}
             class:can
             class:cannot={!!s.pick?.why}
+            class:away={s.dim}
+            class:arc={size === 'room' && !s.center}
             data-id={s.key}
-            style:left={s.center ? '50%' : px(p.left)}
-            style:top={s.center ? '50%' : px(p.top)}
+            style:left={s.center || size === 'room' ? '50%' : px(p.left)}
+            style:top={s.center || size === 'room' ? '50%' : px(p.top)}
+            style:transform={size === 'room' && !s.center
+                ? round(s.angle)
+                : null}
             style:--nm={px(p.name)}
             role={s.pick ? 'button' : 'img'}
             tabindex={can ? 0 : undefined}
             aria-label={s.pick?.why ? `${s.label}: ${s.pick.why}` : s.label}
             aria-disabled={s.pick ? !can : undefined}
             onclick={() => s.pick && onpick?.(s.key)}
+            in:pop
+            out:pop={{ out: true }}
             onkeydown={(e) => {
                 if (s.pick && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
@@ -148,12 +161,21 @@
                 progress={s.progress ?? null}
                 badge={s.badge ?? null}
             />
+            {#if s.letters}{@const art = word(s.letters)}
+                <span class="ltr" aria-hidden="true"
+                    ><DotArt
+                        {art}
+                        pitch={pitch(art[0].length, s.center ? 92 : orbPx)}
+                    /></span
+                >{/if}
             <span class="aim" class:on={!!s.ring} style:--by={s.ring}></span>
             {#if s.boost}<span class="boost" aria-hidden="true">×2</span>{/if}
             <span class="sc" class:on={!!s.score} style:color={s.ink}
                 >{s.score ?? ''}</span
             >
-            <span class="nm">{s.center ? '' : (s.name ?? '')}</span>
+            <span class="nm"
+                >{s.center || size === 'room' ? '' : (s.name ?? '')}</span
+            >
         </div>
     {/each}
 </div>

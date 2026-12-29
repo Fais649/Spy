@@ -10,7 +10,7 @@ calls one of the actions below. It never works out if a card may be played, what
 | Sentences of the reveal steps and of the points | `stepsOf()`, `reasonText()` in `resources/js/spy/cards.ts` |
 | Types of all data below | `resources/js/spy/cards.ts` |
 | Icons, one per card key | `resources/js/spy/look.ts` |
-| Styles | `resources/css/spy.css`, from the comment "Cards (a lobby switch)" |
+| Styles | `resources/css/spy.css`, from the comment "Cards" |
 
 Card keys: `peek second shield double gag pickpocket swap mirror disguise frame`.
 
@@ -98,7 +98,7 @@ why they got points; the extra point of the last place is its own entry, `last_r
 - A seat (`SeatView` in `seats.ts`) has `played` (face-down cards) and `marked` (part of the step being shown).
 
 ### In `pages/rooms/Show.svelte` itself
-- Lobby: the switch, `game.setCards(on)`. Shown to all, only the host can change it. Off and with a reason in a ruleset
+- Before a game: the setting Cards in the box (`SettingsBox.svelte`, `roomSettings.ts`), `game.setCards(on)`. Shown to all, only the host can change it. Off and with a reason in a ruleset
   that is not in `rules.modes`.
 - "Your cards are coming" while `game.cards` is not there yet.
 - Gag line and the answer field; Disguise with "Done" instead of the answer field; what Peek showed.

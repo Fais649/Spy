@@ -215,6 +215,17 @@ $cases = [
 
         return Round::whereHas('room', fn ($q) => $q->where('code', $code))->count() === 1;
     },
+    'letters: six people join with the same letters at once: one has them, the others are asked for other ones' => function () {
+        $code = room();
+        $who = array_map(fn ($i) => "new$i", range(1, 6));
+        $all = at_once(array_map(fn ($p) => [$p, 'POST', "/rooms/$code/seat", ['letters' => 'MAX', 'typed' => true]], $who));
+        $asked = array_filter($all, fn ($r) => $r['status'] === 409 && $r['body']['message'] === 'letters_taken');
+        $again = at_once(array_map(fn ($p, $i) => [$p, 'POST', "/rooms/$code/seat", ['letters' => 'MA'.chr(65 + $i), 'typed' => true]], $who, array_keys($who)));
+        $sits = DB::table('room_seats')->where('room_id', Room::where('code', $code)->value('id'));
+
+        return count(array_filter($all, fn ($r) => $r['status'] === 200)) === 1 && count($asked) === 5
+            && count(array_filter($again, fn ($r) => $r['status'] === 200)) === 6 && $sits->count() === 6 && $sits->distinct()->count('letters') === 6;
+    },
 ];
 
 echo 'database: '.DB::connection()->getDriverName().' '.DB::selectOne('select sqlite_version() v')->v.', journal '.DB::selectOne('pragma journal_mode')->journal_mode."\n";
