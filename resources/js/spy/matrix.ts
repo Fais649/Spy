@@ -134,8 +134,7 @@ export function glyphDots(str: string) {
     return { dots, width, height: 7 };
 }
 
-export type Shape =
-    'eye' | 'text' | 'timer' | 'lock' | 'noise' | 'scan';
+export type Shape = 'eye' | 'text' | 'timer' | 'lock' | 'noise' | 'scan';
 const all = new Set<Matrix>();
 export class Matrix {
     [key: string]: any;

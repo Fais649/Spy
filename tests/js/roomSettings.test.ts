@@ -45,7 +45,10 @@ describe('what can be picked', () => {
         ]);
         expect(
             labels(
-                box({}, { model: 'l', ruleset: 'all', target: 15, cards: true }),
+                box(
+                    {},
+                    { model: 'l', ruleset: 'all', target: 15, cards: true },
+                ),
             ),
         ).toEqual(['859 MB', 'Everyone', 'First to 15', 'Cards']);
     });
@@ -129,12 +132,7 @@ describe('the ripple', () => {
     const each = box().flatMap((s, k) =>
         s.options.map(
             (o, i) =>
-                new Ripple(
-                    o.art,
-                    spots(s.options.length)[i],
-                    home(k),
-                    late,
-                ),
+                new Ripple(o.art, spots(s.options.length)[i], home(k), late),
         ),
     );
     const dots = Array.from({ length: GRID * GRID }, (_, k) => [
@@ -188,9 +186,11 @@ describe('the ripple', () => {
 });
 
 test('words in dots: one empty dot between the letters, unknown signs left out', () => {
-    expect(word('FAI')[0].map((v) => (v ? '#' : '.')).join('')).toBe(
-        '###.###.###',
-    );
+    expect(
+        word('FAI')[0]
+            .map((v) => (v ? '#' : '.'))
+            .join(''),
+    ).toBe('###.###.###');
     expect(word('LOADING 42%')).toHaveLength(7);
     expect(word('é')).toEqual(word(''));
 });

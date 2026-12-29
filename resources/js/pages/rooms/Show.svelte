@@ -217,9 +217,7 @@
         joined && !game.full && !game.catchingUp && game.phase === 'LOBBY',
     );
     /** Before a game, from the question for the letters on: the page looks as the start page does. */
-    const front = $derived(
-        !game.full && (lobby || !joined || game.catchingUp),
-    );
+    const front = $derived(!game.full && (lobby || !joined || game.catchingUp));
     const aiLoads = $derived(
         ai?.state === 'loading' || ai?.state === 'starting',
     );
@@ -1074,577 +1072,597 @@
     class:lost-room={lost}
     use:fit={{ on: front, onscale: (n) => (scale = n) }}
 >
-        <Stage
-            {seats}
-            size={stageSize}
-            fit={onTable && table
-                ? { m: table.m, o: table.o, cx: table.cx, cy: table.cy }
-                : null}
-            onpick={(id) => hand?.pick(id)}
-            hub={lobby ? hub : undefined}
-            bind:matrix
-        />
-        <div class="panel" class:away={cardUp && !asking} bind:this={panel}>
-            {#if !joined}
-                <div class="side">
-                    {#if asksName}
-                        <p role={takenName ? 'alert' : undefined}>
-                            {takenName
-                                ? `${takenName} is already in this room. Pick other letters.`
-                                : 'Your name, in 3 letters'}
-                        </p>
-                        <div class="hb">
-                            <input
-                                maxlength={LETTERS}
-                                placeholder="abc"
-                                aria-label="Your name, three letters from A to Z"
-                                autocomplete="off"
-                                autocapitalize="characters"
-                                spellcheck="false"
-                                enterkeyhint="go"
-                                value={nameInput}
-                                bind:this={nameField}
-                                oninput={typedName}
-                                onkeydown={(e) =>
-                                    e.key === 'Enter' && sendName()}
-                            />
-                            {#if nameInput.length === LETTERS}<button
-                                    type="button"
-                                    aria-label="Enter the room"
-                                    title="Enter the room"
-                                    aria-disabled={entering}
-                                    onclick={sendName}
-                                    ><DotArt
-                                        art={ART.arrow}
-                                        pitch={3.2}
-                                    /></button
-                                >{/if}
-                        </div>
-                        {#if tapHint}<p class="note" role="alert">
-                                {tapHint}
-                            </p>{/if}
-                    {:else}
-                        <p role="status">Joining the room…</p>
-                    {/if}
-                </div>
-            {:else if game.full}
-                <div class="grp" role="status">
-                    <h2>This room is full.</h2>
-                    <p class="line">
-                        {game.full === 'lost'
-                            ? `You were away for a while and somebody else has your seat in ${room.code}.`
-                            : `${maxPlayers} people are playing in ${room.code}. There is no free seat right now.`}
+    <Stage
+        {seats}
+        size={stageSize}
+        fit={onTable && table
+            ? { m: table.m, o: table.o, cx: table.cx, cy: table.cy }
+            : null}
+        onpick={(id) => hand?.pick(id)}
+        hub={lobby ? hub : undefined}
+        bind:matrix
+    />
+    <div class="panel" class:away={cardUp && !asking} bind:this={panel}>
+        {#if !joined}
+            <div class="side">
+                {#if asksName}
+                    <p role={takenName ? 'alert' : undefined}>
+                        {takenName
+                            ? `${takenName} is already in this room. Pick other letters.`
+                            : 'Your name, in 3 letters'}
                     </p>
-                    <p class="note">
-                        Keep this page open: when somebody leaves, you come in
-                        by yourself.
-                    </p>
-                </div>
-                <form method="post" action="/rooms">
-                    <input type="hidden" name="_token" value={csrf} />
-                    <button class="pill solid wide" type="submit"
-                        ><Icon name="plus" />New room</button
-                    >
-                </form>
-                <button class="pill wide" type="button" onclick={leave}
-                    ><Icon name="leave" />Start page</button
-                >
-            {:else if game.catchingUp}
-                <div class="side"><p role="status">Joining the room…</p></div>
-            {:else if game.phase === 'LOBBY'}
-                <SettingsBox
-                    {settings}
-                    {scale}
-                    onpick={pickSetting}
-                    oncards={cardRules &&
-                    game.settings.cards &&
-                    game.cardsAllowed
-                        ? () => (gallery = true)
-                        : null}
-                />
-                <div class="go-row">
-                    {@render outOfDate()}
-                    {#if ai?.state === 'failed' || ai?.state === 'none'}<AiState
-                            me={me.id}
-                            {nameOf}
-                            {look}
-                        />{:else if aiJob.smaller}<p class="note">
-                            {smallerLine(ai, me.id, nameOf)}
-                        </p>{/if}
-                    {#if game.reloadPlayers.length}<p class="err" role="status">
-                            Ask {names(game.reloadPlayers)} to reload the page: {game
-                                .reloadPlayers.length === 1
-                                ? 'their page is'
-                                : 'their pages are'} out of date.
-                        </p>{/if}
-                    {#if game.players.length === 2 && game.settings.ruleset === 'all'}<p
-                            class="note"
-                        >
-                            {NEEDS_THREE} With 2, only the asker guesses.
-                        </p>{/if}
-                    {#if game.lostLetters}{@render renamed()}{/if}
-                    {#if game.error}<p class="err" role="alert">
-                            {game.error}
-                        </p>{/if}
-                    <StartButton
-                        text={startWord}
-                        ready={canStart}
-                        label={canStart
-                            ? 'Start the round'
-                            : `${me.isHost ? 'Start the round: ' : ''}${waiting.join('. ')}`}
-                        onpress={() =>
-                            canStart
-                                ? void game.startGame()
-                                : me.isHost && game.reportStartWaiting()}
-                        ><b>{waiting[0]}</b>{waiting[1]}</StartButton
-                    >
-                    <div class="icons">
-                        <button
-                            class="ib"
-                            type="button"
-                            aria-label="Leave room"
-                            title="Leave room"
-                            onclick={leave}
-                            ><DotArt art={ART.leave} r={0.43} /></button
-                        >
-                        <button
-                            class="ib"
-                            type="button"
-                            aria-label="How to play"
-                            title="How to play"
-                            onclick={() => (rules = true)}
-                            ><DotArt
-                                art={ART.question}
-                                pitch={3.6}
-                                r={0.43}
-                            /></button
-                        >
-                    </div>
-                </div>
-            {:else if game.phase === 'QUESTION' && game.settings.ruleset === 'auto'}
-                <p class="line">A random question is coming.</p>
-                {#if me.isHost && game.error}
-                    <button
-                        class="circ l solid"
-                        type="button"
-                        aria-label="Draw the question again"
-                        title="Try again"
-                        onclick={() => game.openDrawnRound()}
-                        ><Icon name="retry" /></button
-                    >
-                {/if}
-            {:else if game.phase === 'QUESTION'}
-                {#if game.isAsker}
-                    <p class="line">Ask the room.</p>
-                    <WordEntry
-                        placeholder={wordLimit
-                            ? 'Your question, 5 to 10 words'
-                            : 'Your question'}
-                        limit={wordLimit}
-                        label="Send question"
-                        bind:value={question}
-                        ontype={() => game.sendTyping()}
-                        onsend={(t) => game.submitQuestion(t)}
-                    />
-                {:else}
-                    <p class="line">
-                        {asker?.name ?? 'Someone'} asks a question.
-                    </p>
-                {/if}
-                {#if game.settings.ruleset === 'all' && !canAll}<p class="note">
-                        Two players: only the asker guesses this round.
-                    </p>{/if}
-            {:else if game.phase === 'ANSWERING'}
-                {@const answerers =
-                    game.noAsker && game.voters.length
-                        ? game.voters
-                        : others.map((p) => p.id)}
-                <!-- When the time is up only the last place still writes: its clock stood while it chose a card. -->
-                {@const lowest = Math.min(...game.players.map((p) => p.score))}
-                {@const missing = game.players.filter(
-                    (p) =>
-                        answerers.includes(p.id) &&
-                        !game.hasAnswered(p.id) &&
-                        !p.away &&
-                        (!game.timeUp ||
-                            (p.id !== me.id && p.score === lowest)),
-                )}
-                {#if choose === 'keep'}
-                    <p class="q">
-                        Last place draws {game.cards?.draw?.cards.length === 2
-                            ? 'two'
-                            : 'more'}.
-                    </p>
-                    <p class="line">Keep one.</p>
-                    <div class="two" data-two></div>
-                {:else if game.timeUp && !game.isAsker && !game.sittingOut && !game.hasAnswered(me.id)}
-                    <p class="q">{game.currentQuestion}</p>
-                    <p class="line" role="status">
-                        Time is up. Waiting for {missing.length
-                            ? names(missing)
-                            : 'the others'}.
-                    </p>
-                {:else if asking && cardRules}
-                    <p class="q">Change names with {nameOf(asking.target)}?</p>
-                    {@render wrote(asking.target, asking.text)}
-                    <div class="row">
-                        <button
-                            class="pill"
-                            type="button"
-                            onclick={() => asking?.answer(false)}
-                            >Not now</button
-                        >
-                        <button
-                            class="pill solid"
-                            type="button"
-                            onclick={() => asking?.answer(true)}
-                            >{cardRules.names.swap} names</button
-                        >
-                    </div>
-                {:else if opened}
-                    <p class="line">
-                        You played <b>{opened.name}</b>{opened.target
-                            ? ` on ${nameOf(opened.target)}`
-                            : ''}.
-                    </p>
-                    <div class="row">
-                        <button
-                            class="pill"
-                            type="button"
-                            onclick={opened.close}
-                            >{opened.back ? 'Leave it' : 'Back'}</button
-                        >
-                        {#if opened.back}<button
-                                class="pill solid"
+                    <div class="hb">
+                        <input
+                            maxlength={LETTERS}
+                            placeholder="abc"
+                            aria-label="Your name, three letters from A to Z"
+                            autocomplete="off"
+                            autocapitalize="characters"
+                            spellcheck="false"
+                            enterkeyhint="go"
+                            value={nameInput}
+                            bind:this={nameField}
+                            oninput={typedName}
+                            onkeydown={(e) => e.key === 'Enter' && sendName()}
+                        />
+                        {#if nameInput.length === LETTERS}<button
                                 type="button"
-                                onclick={opened.back}>Take it back</button
+                                aria-label="Enter the room"
+                                title="Enter the room"
+                                aria-disabled={entering}
+                                onclick={sendName}
+                                ><DotArt art={ART.arrow} pitch={3.2} /></button
                             >{/if}
                     </div>
-                {:else}
-                    <p class="q">{game.currentQuestion}</p>
-                    {#if choose === 'drop'}
-                        <p class="line" role="status">
-                            Your hand is full. Put one card away.
-                        </p>
-                    {:else}
-                        {#if cardRules}
-                            {#each game.cards?.news ?? [] as n, i (i)}<p
-                                    class="note"
-                                >
-                                    {n.kind === 'took'
-                                        ? `You took ${cardRules.names[n.card]} from ${nameOf(n.player)}.`
-                                        : `${nameOf(n.player)} took your ${cardRules.names[n.card]}.`}
-                                </p>{/each}
-                            {#if boosted.length && !game.hasAnswered(me.id) && cardRules.boost_text && !(game.cards?.disguised && cardRules.disguise_no_guess_point)}<p
-                                    class="note"
-                                >
-                                    {cardRules.boost_text}
-                                </p>{/if}
-                            {#each game.cards?.played.filter((p) => p.peek) ?? [] as p (p.id)}
-                                {@render wrote(p.target, p.peek?.text ?? null)}
-                            {/each}
-                        {/if}
-                        {#if game.isAsker}
-                            <p class="line">
-                                Everyone answers. So does the AI.
-                            </p>
-                        {:else if game.sittingOut}
-                            <p class="line">
-                                You joined during this round: you play from the
-                                next one.
-                            </p>
-                        {:else if game.cards?.disguised && cardRules}
-                            {#if game.hasAnswered(me.id)}
-                                <p class="quote">
-                                    The AI answers for you. You see it at the
-                                    vote.
-                                </p>
-                            {:else}
-                                <button
-                                    class="pill solid"
-                                    type="button"
-                                    onclick={() => game.submitDisguise(answer)}
-                                    >The AI answers for you</button
-                                >
-                            {/if}
-                        {:else if myAnswer}
-                            <p class="quote">{myAnswer.text}</p>
-                        {:else}
-                            {@const gag = game.cards?.gag}
-                            {#if gag}<p class="hint" role="alert">
-                                    Somebody gagged you: {gag.text}.
-                                </p>{/if}
-                            <WordEntry
-                                placeholder={gag
-                                    ? `Your answer, ${gag.text}`
-                                    : wordLimit
-                                      ? 'Your answer, 5 to 10 words'
-                                      : 'Your answer'}
-                                limit={wordLimit || !!gag}
-                                min={gag ? (gag.exact ? gag.words : 1) : 5}
-                                max={gag ? gag.words : 10}
-                                label="Send answer"
-                                bind:value={answer}
-                                ontype={() => game.sendTyping()}
-                                onsend={(t) => game.submitAnswer(t)}
-                            />
-                        {/if}
-                        {#if game.isAsker || game.sittingOut || game.hasAnswered(me.id)}
-                            {@render countDots(answerers, game.answeredIds)}
-                            <p class="note" role="status">
-                                {missing.length
-                                    ? `Waiting for ${names(missing)}.`
-                                    : 'Waiting for the AI.'}
-                            </p>
-                        {/if}
-                    {/if}
-                {/if}
-                {#if game.cardError}<p class="hint" role="alert">
-                        {game.cardError}
-                    </p>{/if}
-                {#if game.fellBack}<p class="note">
-                        Two players: only the asker guesses this round.
-                    </p>{/if}
-            {:else if game.phase === 'REVEAL'}
-                <p class="line">One of these is the AI.</p>
-                {#if game.currentQuestion && game.noAsker}<p class="note">
-                        {game.currentQuestion}
-                    </p>{/if}
-                {@render answerPills(false)}
-            {:else if game.phase === 'GUESSING' && secondNow?.counts}
-                {@const counts = secondNow.counts}
-                {@const mine = secondNow.pick}
-                {@const chosen = secondPick ?? mine}
-                <p class="line">
-                    The votes are open: keep yours, or tap another.
-                    {secondNow.seconds_left} seconds.
-                </p>
-                <ul class="answers">
-                    {#each ordered as a (a.id)}
-                        <li style="display:contents">
-                            <button
-                                class="ans"
-                                class:own={a.mine}
-                                style="animation:none"
-                                type="button"
-                                disabled={a.mine}
-                                aria-pressed={chosen === a.id}
-                                aria-label="{a.text}{a.mine
-                                    ? ' (your answer)'
-                                    : ''}, {counts[a.id] ?? 0} {counts[a.id] ===
-                                1
-                                    ? 'vote'
-                                    : 'votes'} from others{mine === a.id
-                                    ? ', your vote'
-                                    : ''}"
-                                onclick={() => (secondPick = a.id)}
-                                >{a.text}<span class="tally" aria-hidden="true"
-                                    >{#each Array.from( { length: counts[a.id] ?? 0 } ) as _, i (i)}<i
-                                        ></i>{/each}</span
-                                ></button
-                            >
-                        </li>
-                    {/each}
-                </ul>
-                <div class="row wrap">
-                    <button
-                        class="pill"
-                        type="button"
-                        onclick={() => game.secondGuess(null)}
-                        >Keep my vote</button
-                    >
-                    <button
-                        class="pill solid"
-                        class:wait={chosen === mine}
-                        type="button"
-                        aria-disabled={chosen === mine}
-                        onclick={() =>
-                            chosen === mine || chosen === null
-                                ? flashHint('Tap another answer first.')
-                                : game.secondGuess(chosen)}
-                        ><Icon name="eye" />Change to this</button
-                    >
-                </div>
-                {#if game.cardError}<p class="hint" role="alert">
-                        {game.cardError}
-                    </p>{/if}
-            {:else if game.phase === 'GUESSING'}
-                {#if game.iGuess}
-                    <p class="line">
-                        {game.myGuess !== null
-                            ? 'Waiting for the others.'
-                            : selected !== null
-                              ? 'Sure? Press the eye.'
-                              : 'Which one is the AI?'}
-                    </p>
-                    {@render answerPills(true)}
-                    {#if game.cardError}<p class="hint" role="alert">
-                            {game.cardError}
+                    {#if tapHint}<p class="note" role="alert">
+                            {tapHint}
                         </p>{/if}
-                    {#if game.roundRuleset !== 'one' && !onTable}{@render countDots(
-                            game.voters.length
-                                ? game.voters
-                                : game.players.map((p) => p.id),
-                            game.voted,
-                        )}{/if}
                 {:else}
-                    <p class="line">
-                        {game.noAsker
-                            ? 'The others are choosing. You play from the next round.'
-                            : `${asker?.name ?? 'The asker'} is choosing.`}
-                    </p>
-                    {@render answerPills(false)}
+                    <p role="status">Joining the room…</p>
                 {/if}
-            {:else if game.phase === 'ROUND_RESULT' && onTable && result?.cards && cardRules && table}
-                {#key result.round_id}
-                    <CardShow
-                        {result}
-                        rules={cardRules}
-                        {table}
-                        {nameOf}
-                        {hostName}
-                        onstep={(step) => (cardStep = step)}
-                        onnext={() =>
-                            game.winners.length || game.aiReady
-                                ? game.advanceAfterResult()
-                                : flashHint('The next round waits for the AI.')}
-                    />
-                {/key}
-                {#if !game.winners.length && !game.aiReady}<AiState
+            </div>
+        {:else if game.full}
+            <div class="grp" role="status">
+                <h2>This room is full.</h2>
+                <p class="line">
+                    {game.full === 'lost'
+                        ? `You were away for a while and somebody else has your seat in ${room.code}.`
+                        : `${maxPlayers} people are playing in ${room.code}. There is no free seat right now.`}
+                </p>
+                <p class="note">
+                    Keep this page open: when somebody leaves, you come in by
+                    yourself.
+                </p>
+            </div>
+            <form method="post" action="/rooms">
+                <input type="hidden" name="_token" value={csrf} />
+                <button class="pill solid wide" type="submit"
+                    ><Icon name="plus" />New room</button
+                >
+            </form>
+            <button class="pill wide" type="button" onclick={leave}
+                ><Icon name="leave" />Start page</button
+            >
+        {:else if game.catchingUp}
+            <div class="side"><p role="status">Joining the room…</p></div>
+        {:else if game.phase === 'LOBBY'}
+            <SettingsBox
+                {settings}
+                {scale}
+                onpick={pickSetting}
+                oncards={cardRules && game.settings.cards && game.cardsAllowed
+                    ? () => (gallery = true)
+                    : null}
+            />
+            <div class="go-row">
+                {@render outOfDate()}
+                {#if ai?.state === 'failed' || ai?.state === 'none'}<AiState
                         me={me.id}
                         {nameOf}
                         {look}
-                    />{/if}
-            {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
-                <div class="grp">
-                    <h2>
-                        {noAi
-                            ? 'No AI this round.'
-                            : found
-                              ? 'Found.'
-                              : 'Got away.'}
-                    </h2>
-                    <p class="line">
-                        {#if noAi}
-                            The device writing its answer dropped out. Points
-                            only for answers taken for the AI.
-                        {:else if result.ruleset !== 'one'}
-                            {result.found} of {result.voters.length} found the AI.
-                        {:else if askerGuess === null}
-                            No guess this round.
-                        {:else if found}
-                            {game.askerId === me.id
-                                ? 'You'
-                                : (asker?.name ?? 'The asker')} found the AI.
-                        {:else}
-                            {nameOf(game.askerId)} picked {nameOf(
-                                scorerOne,
-                                'you',
-                            )}. {scorerOne === me.id
-                                ? 'You score'
-                                : `${nameOf(scorerOne)} scores`}.
-                        {/if}
-                    </p>
+                    />{:else if aiJob.smaller}<p class="note">
+                        {smallerLine(ai, me.id, nameOf)}
+                    </p>{/if}
+                {#if game.reloadPlayers.length}<p class="err" role="status">
+                        Ask {names(game.reloadPlayers)} to reload the page: {game
+                            .reloadPlayers.length === 1
+                            ? 'their page is'
+                            : 'their pages are'} out of date.
+                    </p>{/if}
+                {#if game.players.length === 2 && game.settings.ruleset === 'all'}<p
+                        class="note"
+                    >
+                        {NEEDS_THREE} With 2, only the asker guesses.
+                    </p>{/if}
+                {#if game.lostLetters}{@render renamed()}{/if}
+                {#if game.error}<p class="err" role="alert">
+                        {game.error}
+                    </p>{/if}
+                <StartButton
+                    text={startWord}
+                    ready={canStart}
+                    label={canStart
+                        ? 'Start the round'
+                        : `${me.isHost ? 'Start the round: ' : ''}${waiting.join('. ')}`}
+                    onpress={() =>
+                        canStart
+                            ? void game.startGame()
+                            : me.isHost && game.reportStartWaiting()}
+                    ><b>{waiting[0]}</b>{waiting[1]}</StartButton
+                >
+                <div class="icons">
+                    <button
+                        class="ib"
+                        type="button"
+                        aria-label="Leave room"
+                        title="Leave room"
+                        onclick={leave}
+                        ><DotArt art={ART.leave} r={0.43} /></button
+                    >
+                    <button
+                        class="ib"
+                        type="button"
+                        aria-label="How to play"
+                        title="How to play"
+                        onclick={() => (rules = true)}
+                        ><DotArt
+                            art={ART.question}
+                            pitch={3.6}
+                            r={0.43}
+                        /></button
+                    >
                 </div>
-                <ul
-                    class="answers reveal"
-                    class:named
-                    use:flyVotes={game.resultLive}
-                >
-                    {#each ordered as a (a.id)}
-                        {@const isAi = a.authorId === 'AI'}
-                        {@const picked =
-                            result.ruleset === 'one' &&
-                            a.answerId === askerGuess}
-                        {@const voters = result.guesses
-                            .map((g, n) => ({ ...g, n }))
-                            .filter((g) =>
-                                g.slot !== null && g.slot !== undefined
-                                    ? g.slot === a.id
-                                    : g.answer_id === a.answerId,
-                            )}
-                        {@const author =
-                            game.players.find((p) => p.id === a.authorId) ??
-                            game.departed.find((p) => p.id === a.authorId)}
-                        <li
-                            class="ans"
-                            class:ai={isAi}
-                            class:picked
-                            style="animation:none;--votes:{Math.min(
-                                voters.length,
-                                4,
-                            )}"
-                            data-author={isAi ? 'ai' : 'player'}
-                        >
-                            <span class="who">
-                                {#if isAi}<Orb ai label="the AI" />{:else}<Orb
-                                        colors={look(a.authorId).colors}
-                                        seed={look(a.authorId).seed}
-                                        label={author?.name ??
-                                            'a player who left'}
-                                    />{/if}
-                            </span>
-                            <span class="said">
-                                {#if named}<b class="by"
-                                        >{isAi
-                                            ? 'The AI'
-                                            : author
-                                              ? nameOf(a.authorId)
-                                              : 'A player who left'}</b
-                                    >{/if}
-                                {a.text}
-                            </span>
-                            {#if voters.length}
-                                <span class="votes">
-                                    {#if named}<span class="lead"
-                                            >Picked by</span
-                                        >{/if}
-                                    {#each voters as v (v.voter_id)}<span
-                                            class="pick"
-                                            ><span class="vote" data-n={v.n}
-                                                ><Orb
-                                                    colors={look(v.voter_id)
-                                                        .colors}
-                                                    seed={look(v.voter_id).seed}
-                                                    label="{nameOf(
-                                                        v.voter_id,
-                                                    )} picked this"
-                                                /></span
-                                            >{#if named}<span
-                                                    class="pn"
-                                                    aria-hidden="true"
-                                                    >{nameOf(v.voter_id)}</span
-                                                >{/if}</span
-                                        >{/each}
-                                </span>
-                            {/if}
-                        </li>
-                    {/each}
-                </ul>
+            </div>
+        {:else if game.phase === 'QUESTION' && game.settings.ruleset === 'auto'}
+            <p class="line">A random question is coming.</p>
+            {#if me.isHost && game.error}
                 <button
-                    class="circ solid"
+                    class="circ l solid"
                     type="button"
-                    aria-label="Show scores"
-                    title="Show scores"
-                    onclick={() => (showScores = true)}
-                    ><Icon name="arrow" /></button
+                    aria-label="Draw the question again"
+                    title="Try again"
+                    onclick={() => game.openDrawnRound()}
+                    ><Icon name="retry" /></button
                 >
-            {:else if game.phase === 'ROUND_RESULT'}
-                <p class="line">First to {game.target} points wins.</p>
-                {#if !game.aiReady}<AiState me={me.id} {nameOf} {look} />{/if}
+            {/if}
+        {:else if game.phase === 'QUESTION'}
+            {#if game.isAsker}
+                <p class="line">Ask the room.</p>
+                <WordEntry
+                    placeholder={wordLimit
+                        ? 'Your question, 5 to 10 words'
+                        : 'Your question'}
+                    limit={wordLimit}
+                    label="Send question"
+                    bind:value={question}
+                    ontype={() => game.sendTyping()}
+                    onsend={(t) => game.submitQuestion(t)}
+                />
+            {:else}
+                <p class="line">
+                    {asker?.name ?? 'Someone'} asks a question.
+                </p>
+            {/if}
+            {#if game.settings.ruleset === 'all' && !canAll}<p class="note">
+                    Two players: only the asker guesses this round.
+                </p>{/if}
+        {:else if game.phase === 'ANSWERING'}
+            {@const answerers =
+                game.noAsker && game.voters.length
+                    ? game.voters
+                    : others.map((p) => p.id)}
+            <!-- When the time is up only the last place still writes: its clock stood while it chose a card. -->
+            {@const lowest = Math.min(...game.players.map((p) => p.score))}
+            {@const missing = game.players.filter(
+                (p) =>
+                    answerers.includes(p.id) &&
+                    !game.hasAnswered(p.id) &&
+                    !p.away &&
+                    (!game.timeUp || (p.id !== me.id && p.score === lowest)),
+            )}
+            {#if choose === 'keep'}
+                <p class="q">
+                    Last place draws {game.cards?.draw?.cards.length === 2
+                        ? 'two'
+                        : 'more'}.
+                </p>
+                <p class="line">Keep one.</p>
+                <div class="two" data-two></div>
+            {:else if game.timeUp && !game.isAsker && !game.sittingOut && !game.hasAnswered(me.id)}
+                <p class="q">{game.currentQuestion}</p>
+                <p class="line" role="status">
+                    Time is up. Waiting for {missing.length
+                        ? names(missing)
+                        : 'the others'}.
+                </p>
+            {:else if asking && cardRules}
+                <p class="q">Change names with {nameOf(asking.target)}?</p>
+                {@render wrote(asking.target, asking.text)}
+                <div class="row">
+                    <button
+                        class="pill"
+                        type="button"
+                        onclick={() => asking?.answer(false)}>Not now</button
+                    >
+                    <button
+                        class="pill solid"
+                        type="button"
+                        onclick={() => asking?.answer(true)}
+                        >{cardRules.names.swap} names</button
+                    >
+                </div>
+            {:else if opened}
+                <p class="line">
+                    You played <b>{opened.name}</b>{opened.target
+                        ? ` on ${nameOf(opened.target)}`
+                        : ''}.
+                </p>
+                <div class="row">
+                    <button class="pill" type="button" onclick={opened.close}
+                        >{opened.back ? 'Leave it' : 'Back'}</button
+                    >
+                    {#if opened.back}<button
+                            class="pill solid"
+                            type="button"
+                            onclick={opened.back}>Take it back</button
+                        >{/if}
+                </div>
+            {:else}
+                <p class="q">{game.currentQuestion}</p>
+                {#if choose === 'drop'}
+                    <p class="line" role="status">
+                        Your hand is full. Put one card away.
+                    </p>
+                {:else}
+                    {#if cardRules}
+                        {#each game.cards?.news ?? [] as n, i (i)}<p
+                                class="note"
+                            >
+                                {n.kind === 'took'
+                                    ? `You took ${cardRules.names[n.card]} from ${nameOf(n.player)}.`
+                                    : `${nameOf(n.player)} took your ${cardRules.names[n.card]}.`}
+                            </p>{/each}
+                        {#if boosted.length && !game.hasAnswered(me.id) && cardRules.boost_text && !(game.cards?.disguised && cardRules.disguise_no_guess_point)}<p
+                                class="note"
+                            >
+                                {cardRules.boost_text}
+                            </p>{/if}
+                        {#each game.cards?.played.filter((p) => p.peek) ?? [] as p (p.id)}
+                            {@render wrote(p.target, p.peek?.text ?? null)}
+                        {/each}
+                    {/if}
+                    {#if game.isAsker}
+                        <p class="line">Everyone answers. So does the AI.</p>
+                    {:else if game.sittingOut}
+                        <p class="line">
+                            You joined during this round: you play from the next
+                            one.
+                        </p>
+                    {:else if game.cards?.disguised && cardRules}
+                        {#if game.hasAnswered(me.id)}
+                            <p class="quote">
+                                The AI answers for you. You see it at the vote.
+                            </p>
+                        {:else}
+                            <button
+                                class="pill solid"
+                                type="button"
+                                onclick={() => game.submitDisguise(answer)}
+                                >The AI answers for you</button
+                            >
+                        {/if}
+                    {:else if myAnswer}
+                        <p class="quote">{myAnswer.text}</p>
+                    {:else}
+                        {@const gag = game.cards?.gag}
+                        {#if gag}<p class="hint" role="alert">
+                                Somebody gagged you: {gag.text}.
+                            </p>{/if}
+                        <WordEntry
+                            placeholder={gag
+                                ? `Your answer, ${gag.text}`
+                                : wordLimit
+                                  ? 'Your answer, 5 to 10 words'
+                                  : 'Your answer'}
+                            limit={wordLimit || !!gag}
+                            min={gag ? (gag.exact ? gag.words : 1) : 5}
+                            max={gag ? gag.words : 10}
+                            label="Send answer"
+                            bind:value={answer}
+                            ontype={() => game.sendTyping()}
+                            onsend={(t) => game.submitAnswer(t)}
+                        />
+                    {/if}
+                    {#if game.isAsker || game.sittingOut || game.hasAnswered(me.id)}
+                        {@render countDots(answerers, game.answeredIds)}
+                        <p class="note" role="status">
+                            {missing.length
+                                ? `Waiting for ${names(missing)}.`
+                                : 'Waiting for the AI.'}
+                        </p>
+                    {/if}
+                {/if}
+            {/if}
+            {#if game.cardError}<p class="hint" role="alert">
+                    {game.cardError}
+                </p>{/if}
+            {#if game.fellBack}<p class="note">
+                    Two players: only the asker guesses this round.
+                </p>{/if}
+        {:else if game.phase === 'REVEAL'}
+            <p class="line">One of these is the AI.</p>
+            {#if game.currentQuestion && game.noAsker}<p class="note">
+                    {game.currentQuestion}
+                </p>{/if}
+            {@render answerPills(false)}
+        {:else if game.phase === 'GUESSING' && secondNow?.counts}
+            {@const counts = secondNow.counts}
+            {@const mine = secondNow.pick}
+            {@const chosen = secondPick ?? mine}
+            <p class="line">
+                The votes are open: keep yours, or tap another.
+                {secondNow.seconds_left} seconds.
+            </p>
+            <ul class="answers">
+                {#each ordered as a (a.id)}
+                    <li style="display:contents">
+                        <button
+                            class="ans"
+                            class:own={a.mine}
+                            style="animation:none"
+                            type="button"
+                            disabled={a.mine}
+                            aria-pressed={chosen === a.id}
+                            aria-label="{a.text}{a.mine
+                                ? ' (your answer)'
+                                : ''}, {counts[a.id] ?? 0} {counts[a.id] === 1
+                                ? 'vote'
+                                : 'votes'} from others{mine === a.id
+                                ? ', your vote'
+                                : ''}"
+                            onclick={() => (secondPick = a.id)}
+                            >{a.text}<span class="tally" aria-hidden="true"
+                                >{#each Array.from( { length: counts[a.id] ?? 0 } ) as _, i (i)}<i
+                                    ></i>{/each}</span
+                            ></button
+                        >
+                    </li>
+                {/each}
+            </ul>
+            <div class="row wrap">
+                <button
+                    class="pill"
+                    type="button"
+                    onclick={() => game.secondGuess(null)}>Keep my vote</button
+                >
+                <button
+                    class="pill solid"
+                    class:wait={chosen === mine}
+                    type="button"
+                    aria-disabled={chosen === mine}
+                    onclick={() =>
+                        chosen === mine || chosen === null
+                            ? flashHint('Tap another answer first.')
+                            : game.secondGuess(chosen)}
+                    ><Icon name="eye" />Change to this</button
+                >
+            </div>
+            {#if game.cardError}<p class="hint" role="alert">
+                    {game.cardError}
+                </p>{/if}
+        {:else if game.phase === 'GUESSING'}
+            {#if game.iGuess}
+                <p class="line">
+                    {game.myGuess !== null
+                        ? 'Waiting for the others.'
+                        : selected !== null
+                          ? 'Sure? Press the eye.'
+                          : 'Which one is the AI?'}
+                </p>
+                {@render answerPills(true)}
+                {#if game.cardError}<p class="hint" role="alert">
+                        {game.cardError}
+                    </p>{/if}
+                {#if game.roundRuleset !== 'one' && !onTable}{@render countDots(
+                        game.voters.length
+                            ? game.voters
+                            : game.players.map((p) => p.id),
+                        game.voted,
+                    )}{/if}
+            {:else}
+                <p class="line">
+                    {game.noAsker
+                        ? 'The others are choosing. You play from the next round.'
+                        : `${asker?.name ?? 'The asker'} is choosing.`}
+                </p>
+                {@render answerPills(false)}
+            {/if}
+        {:else if game.phase === 'ROUND_RESULT' && onTable && result?.cards && cardRules && table}
+            {#key result.round_id}
+                <CardShow
+                    {result}
+                    rules={cardRules}
+                    {table}
+                    {nameOf}
+                    {hostName}
+                    onstep={(step) => (cardStep = step)}
+                    onnext={() =>
+                        game.winners.length || game.aiReady
+                            ? game.advanceAfterResult()
+                            : flashHint('The next round waits for the AI.')}
+                />
+            {/key}
+            {#if !game.winners.length && !game.aiReady}<AiState
+                    me={me.id}
+                    {nameOf}
+                    {look}
+                />{/if}
+        {:else if game.phase === 'ROUND_RESULT' && result && !showScores}
+            <div class="grp">
+                <h2>
+                    {noAi
+                        ? 'No AI this round.'
+                        : found
+                          ? 'Found.'
+                          : 'Got away.'}
+                </h2>
+                <p class="line">
+                    {#if noAi}
+                        The device writing its answer dropped out. Points only
+                        for answers taken for the AI.
+                    {:else if result.ruleset !== 'one'}
+                        {result.found} of {result.voters.length} found the AI.
+                    {:else if askerGuess === null}
+                        No guess this round.
+                    {:else if found}
+                        {game.askerId === me.id
+                            ? 'You'
+                            : (asker?.name ?? 'The asker')} found the AI.
+                    {:else}
+                        {nameOf(game.askerId)} picked {nameOf(
+                            scorerOne,
+                            'you',
+                        )}. {scorerOne === me.id
+                            ? 'You score'
+                            : `${nameOf(scorerOne)} scores`}.
+                    {/if}
+                </p>
+            </div>
+            <ul
+                class="answers reveal"
+                class:named
+                use:flyVotes={game.resultLive}
+            >
+                {#each ordered as a (a.id)}
+                    {@const isAi = a.authorId === 'AI'}
+                    {@const picked =
+                        result.ruleset === 'one' && a.answerId === askerGuess}
+                    {@const voters = result.guesses
+                        .map((g, n) => ({ ...g, n }))
+                        .filter((g) =>
+                            g.slot !== null && g.slot !== undefined
+                                ? g.slot === a.id
+                                : g.answer_id === a.answerId,
+                        )}
+                    {@const author =
+                        game.players.find((p) => p.id === a.authorId) ??
+                        game.departed.find((p) => p.id === a.authorId)}
+                    <li
+                        class="ans"
+                        class:ai={isAi}
+                        class:picked
+                        style="animation:none;--votes:{Math.min(
+                            voters.length,
+                            4,
+                        )}"
+                        data-author={isAi ? 'ai' : 'player'}
+                    >
+                        <span class="who">
+                            {#if isAi}<Orb ai label="the AI" />{:else}<Orb
+                                    colors={look(a.authorId).colors}
+                                    seed={look(a.authorId).seed}
+                                    label={author?.name ?? 'a player who left'}
+                                />{/if}
+                        </span>
+                        <span class="said">
+                            {#if named}<b class="by"
+                                    >{isAi
+                                        ? 'The AI'
+                                        : author
+                                          ? nameOf(a.authorId)
+                                          : 'A player who left'}</b
+                                >{/if}
+                            {a.text}
+                        </span>
+                        {#if voters.length}
+                            <span class="votes">
+                                {#if named}<span class="lead">Picked by</span
+                                    >{/if}
+                                {#each voters as v (v.voter_id)}<span
+                                        class="pick"
+                                        ><span class="vote" data-n={v.n}
+                                            ><Orb
+                                                colors={look(v.voter_id).colors}
+                                                seed={look(v.voter_id).seed}
+                                                label="{nameOf(
+                                                    v.voter_id,
+                                                )} picked this"
+                                            /></span
+                                        >{#if named}<span
+                                                class="pn"
+                                                aria-hidden="true"
+                                                >{nameOf(v.voter_id)}</span
+                                            >{/if}</span
+                                    >{/each}
+                            </span>
+                        {/if}
+                    </li>
+                {/each}
+            </ul>
+            <button
+                class="circ solid"
+                type="button"
+                aria-label="Show scores"
+                title="Show scores"
+                onclick={() => (showScores = true)}
+                ><Icon name="arrow" /></button
+            >
+        {:else if game.phase === 'ROUND_RESULT'}
+            <p class="line">First to {game.target} points wins.</p>
+            {#if !game.aiReady}<AiState me={me.id} {nameOf} {look} />{/if}
+            {#if me.isHost}
+                <button
+                    class="circ l solid"
+                    class:wait={!game.aiReady}
+                    type="button"
+                    aria-label="Next round"
+                    title="Next round"
+                    aria-disabled={!game.aiReady}
+                    onclick={() =>
+                        game.aiReady
+                            ? game.advanceAfterResult()
+                            : flashHint('The next round waits for the AI.')}
+                    ><Icon name="play" /></button
+                >
+            {:else}
+                <span
+                    class="circ l"
+                    role="img"
+                    aria-label="Waiting for the host"
+                    title="Waiting for the host"><Icon name="wait" /></span
+                >
+            {/if}
+        {:else if game.phase === 'GAME_OVER'}
+            <canvas class="cheer" aria-hidden="true" use:cheer></canvas>
+            <h2>{winnersLine}</h2>
+            <ol class="standings">
+                {#each standings as p (p.id)}
+                    <li class:won={winnerIds.includes(p.id)}>
+                        <Orb
+                            colors={look(p.id).colors}
+                            seed={look(p.id).seed}
+                        />
+                        <b>{nameOf(p.id)}</b>
+                        <span class="p">{p.score}</span>
+                    </li>
+                {/each}
+            </ol>
+            <div class="row">
+                <button
+                    class="circ s"
+                    type="button"
+                    aria-label="Leave room"
+                    title="Leave room"
+                    onclick={leave}><Icon name="leave" /></button
+                >
                 {#if me.isHost}
                     <button
                         class="circ l solid"
-                        class:wait={!game.aiReady}
                         type="button"
-                        aria-label="Next round"
-                        title="Next round"
-                        aria-disabled={!game.aiReady}
-                        onclick={() =>
-                            game.aiReady
-                                ? game.advanceAfterResult()
-                                : flashHint('The next round waits for the AI.')}
-                        ><Icon name="play" /></button
+                        aria-label="Play again"
+                        title="Play again"
+                        onclick={() => game.newGame()}
+                        ><Icon name="retry" /></button
                     >
                 {:else}
                     <span
@@ -1654,82 +1672,39 @@
                         title="Waiting for the host"><Icon name="wait" /></span
                     >
                 {/if}
-            {:else if game.phase === 'GAME_OVER'}
-                <canvas class="cheer" aria-hidden="true" use:cheer></canvas>
-                <h2>{winnersLine}</h2>
-                <ol class="standings">
-                    {#each standings as p (p.id)}
-                        <li class:won={winnerIds.includes(p.id)}>
-                            <Orb
-                                colors={look(p.id).colors}
-                                seed={look(p.id).seed}
-                            />
-                            <b>{nameOf(p.id)}</b>
-                            <span class="p">{p.score}</span>
-                        </li>
-                    {/each}
-                </ol>
-                <div class="row">
-                    <button
-                        class="circ s"
-                        type="button"
-                        aria-label="Leave room"
-                        title="Leave room"
-                        onclick={leave}><Icon name="leave" /></button
-                    >
-                    {#if me.isHost}
-                        <button
-                            class="circ l solid"
-                            type="button"
-                            aria-label="Play again"
-                            title="Play again"
-                            onclick={() => game.newGame()}
-                            ><Icon name="retry" /></button
-                        >
-                    {:else}
-                        <span
-                            class="circ l"
-                            role="img"
-                            aria-label="Waiting for the host"
-                            title="Waiting for the host"
-                            ><Icon name="wait" /></span
-                        >
-                    {/if}
-                    <span style="width:44px" aria-hidden="true"></span>
-                </div>
-            {/if}
-            {#if (game.phase === 'REVEAL' || game.phase === 'GUESSING') && game.answers.length > 0 && !game.hasAnswered('AI')}<p
-                    class="note"
-                >
-                    No AI answer came this round: the device writing it dropped
-                    out.
-                </p>{/if}
-            {#if joined && (game.phase !== 'LOBBY' || game.full)}
-                {#if leftName}<p class="note" role="status">
-                        {leftName} left. The game goes on.
-                    </p>{/if}
-                {@render outOfDate()}
-                {#if game.lostLetters}{@render renamed()}{/if}
-                {#if game.error}<p class="err" role="alert">
-                        {game.error}
-                    </p>{/if}
-                {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
-            {/if}
-        </div>
-        {#if onTable && cardRules && panel}
-            <CardTable
-                rules={cardRules}
-                players={tablePlayers}
-                {panel}
-                {matrix}
-                bind:table
-                bind:hand
-                bind:asking
-                bind:opened
-                bind:up={cardUp}
-            />
+                <span style="width:44px" aria-hidden="true"></span>
+            </div>
         {/if}
-    
+        {#if (game.phase === 'REVEAL' || game.phase === 'GUESSING') && game.answers.length > 0 && !game.hasAnswered('AI')}<p
+                class="note"
+            >
+                No AI answer came this round: the device writing it dropped out.
+            </p>{/if}
+        {#if joined && (game.phase !== 'LOBBY' || game.full)}
+            {#if leftName}<p class="note" role="status">
+                    {leftName} left. The game goes on.
+                </p>{/if}
+            {@render outOfDate()}
+            {#if game.lostLetters}{@render renamed()}{/if}
+            {#if game.error}<p class="err" role="alert">
+                    {game.error}
+                </p>{/if}
+            {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
+        {/if}
+    </div>
+    {#if onTable && cardRules && panel}
+        <CardTable
+            rules={cardRules}
+            players={tablePlayers}
+            {panel}
+            {matrix}
+            bind:table
+            bind:hand
+            bind:asking
+            bind:opened
+            bind:up={cardUp}
+        />
+    {/if}
 </main>
 {#if rules}<HowToPlay onclose={() => (rules = false)} />{/if}
 {#if gallery && cardRules}<CardGallery
