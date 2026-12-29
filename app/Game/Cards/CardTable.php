@@ -40,6 +40,7 @@ final class CardTable
             'target' => (int) config('cards.default_target'),
             'boost_from' => Deck::boostFrom((int) config('cards.default_target')),
             'boost_text' => Words::boost(),
+            'disguise_no_guess_point' => (bool) config('cards.disguise_no_guess_point'),
             'start_energy' => Energy::forRound(1),
             'max_energy' => (int) config('cards.energy.max'),
             'hand_limit' => (int) config('cards.hand_limit'),
@@ -373,7 +374,7 @@ final class CardTable
                 'gagged' => $done['gagged'],
                 'disguised' => $done['disguised'],
                 'reasons' => (object) $done['reasons'],
-                'boost' => $this->round->boost ?? [],
+                'boost' => $this->boosted($done['disguised']),
             ],
             'news' => $news,
         ];
@@ -510,7 +511,8 @@ final class CardTable
             'counts' => (object) $plays->whereNull('against_id')->reject(fn (CardPlay $p) => $p->target_id === $player)->countBy('player_id')->all(),
             'gag' => ($gag = $this->gagOn($player)) === null ? null : [...$gag, 'text' => Words::gag()],
             'disguised' => $mine->contains('card', 'disguise'),
-            'boost' => $this->round->boost ?? [],
+            // Only my own Disguise is taken into account: the others' must not show.
+            'boost' => $this->boosted($mine->contains('card', 'disguise') ? [$player] : []),
             'boost_from' => Deck::boostFrom($this->target()),
             'news' => $this->newsFor($player),
             'second' => $this->round->second_ends_at === null || $this->round->isClosed() ? null : [
@@ -519,6 +521,17 @@ final class CardTable
                 ...($second === null ? ['counts' => null, 'pick' => null] : $this->tally($player)),
             ],
         ];
+    }
+
+    /**
+     * The players whose right guess gives more this round, without these in Disguise if their guess gives nothing.
+     *
+     * @param  array<int, string>  $disguised
+     * @return array<int, string>
+     */
+    private function boosted(array $disguised): array
+    {
+        return array_values(array_diff($this->round->boost ?? [], config('cards.disguise_no_guess_point') ? $disguised : []));
     }
 
     /** The length this player must keep to, or null. */

@@ -43,10 +43,14 @@
     const me = $derived(game.localPlayer.id);
     const noAi = $derived(!result.answers.some((a) => a.author_id === 'AI'));
     const played = $derived((result.cards?.plays.length ?? 0) > 0);
+    /** Said instead of silently giving nothing. */
+    const foundInDisguise = $derived(
+        (result.cards?.reasons[me] ?? []).some((r) => r.kind === 'disguised'),
+    );
     const summary = $derived(
         noAi
             ? 'No AI this round: the device writing its answer dropped out.'
-            : `${result.found} of ${result.voters.length} found the AI.`,
+            : `${result.found} of ${result.voters.length} found the AI.${foundInDisguise ? ' You did, but in Disguise that gives no point.' : ''}`,
     );
     /** Where a player's points come from; many votes on the same answer are one line. */
     function reasonsOf(id: string): string[] {

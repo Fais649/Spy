@@ -209,7 +209,7 @@ test('Disguise alone marks the player disguised without changing the vote', func
     );
 
     expect($result['disguised'])->toBe(['ann']);
-    expect($result['points']['ann'])->toBe(1);
+    expect($result['points']['ann'])->toBe(0);
     expect($result['points']['bob'])->toBe(0);
     expect(stepFor($result, 'disguise'))->toMatchArray([
         'group' => 'writing',
@@ -514,4 +514,31 @@ test('steps come in the fixed order: defences first, then writing, names, points
     expect(array_column($result['steps'], 'group'))->toBe([
         'defence', 'defence', 'writing', 'writing', 'writing', 'names', 'points', 'votes', 'votes', 'after',
     ]);
+});
+
+// ---------- Disguise takes the point of the own right guess ----------
+
+test('Disguise and the own guess: with the switch on and off, with Double or nothing and from last place', function (bool $on, array $cards, array $boost, int $vote, int $points, array $reasons) {
+    config(['cards.disguise_no_guess_point' => $on]);
+    $plays = array_map(fn (string $card): array => ['player' => 'ann', 'card' => $card], ['disguise', ...$cards]);
+    // bob takes the answer of ann for the AI's: that point stays in every case.
+    $result = resolveRound($plays, ['ann' => $vote, 'bob' => 2], ['boost' => $boost]);
+    expect($result['points']['ann'])->toBe($points + 1);
+    expect(array_column($result['reasons']['ann'], 'points', 'kind'))->toEqual([...$reasons, 'taken' => 1]);
+})->with([
+    'on, right' => [true, [], [], 1, 0, ['disguised' => 0]],
+    'off, right' => [false, [], [], 1, 1, ['found' => 1]],
+    'on, Double right' => [true, ['double'], [], 1, 0, ['disguised' => 0]],
+    'off, Double right' => [false, ['double'], [], 1, 2, ['double_right' => 2]],
+    'on, Double wrong' => [true, ['double'], [], 3, -1, ['double_wrong' => -1]],
+    'off, Double wrong' => [false, ['double'], [], 3, -1, ['double_wrong' => -1]],
+    'on, last place right' => [true, [], ['ann'], 1, 0, ['disguised' => 0]],
+    'off, last place right' => [false, [], ['ann'], 1, 2, ['found' => 1, 'last_right' => 1]],
+    'on, last place with Double right' => [true, ['double'], ['ann'], 1, 0, ['disguised' => 0]],
+    'off, last place with Double right' => [false, ['double'], ['ann'], 1, 3, ['double_right' => 2, 'last_right' => 1]],
+]);
+
+test('of two Disguises only the one that works takes the point', function () {
+    $result = resolveRound([['player' => 'cat', 'card' => 'disguise'], ['player' => 'ann', 'card' => 'disguise']], ['ann' => 1, 'cat' => 1]);
+    expect($result['points']['ann'])->toBe(0)->and($result['points']['cat'])->toBe(1);
 });

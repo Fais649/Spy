@@ -164,7 +164,7 @@ final class Resolver
             $plays[$i]['outcome'] = $bounced ? 'mirrored_frame' : 'framed';
         }
 
-        [$points, $reasons] = self::score($input, $players, $hands, $names, $framedBy, $doubles);
+        [$points, $reasons] = self::score($input, $players, $hands, $names, $framedBy, $doubles, $disguised);
 
         $before = $input['totals'] ?? [];
         $totals = [];
@@ -399,9 +399,10 @@ final class Resolver
      * @param  array<string, string>  $names
      * @param  array<string, string>  $framedBy
      * @param  array<string, bool>  $doubles
+     * @param  array<string, bool>  $disguised  only those whose Disguise took effect
      * @return array{0: array<string, int>, 1: array<string, array<int, array{points: int, kind: string, voter: string, author: ?string, named: ?string}>>}
      */
-    private static function score(array $input, array $players, array $hands, array $names, array $framedBy, array $doubles): array
+    private static function score(array $input, array $players, array $hands, array $names, array $framedBy, array $doubles, array $disguised): array
     {
         $authors = [];
         foreach (($input['answers'] ?? []) as $answer) {
@@ -430,6 +431,11 @@ final class Resolver
             }
             $double = isset($doubles[$voter]);
             if ($author === 'AI') {
+                if (isset($disguised[$voter]) && config('cards.disguise_no_guess_point')) {
+                    $add($voter, 0, 'disguised', $voter);
+
+                    continue;
+                }
                 $add($voter, $double ? (int) config('cards.double.right') : 1, $double ? 'double_right' : 'found', $voter);
                 if (in_array($voter, $input['boost'] ?? [], true)) {
                     $add($voter, (int) config('cards.last_third_points'), 'last_right', $voter);

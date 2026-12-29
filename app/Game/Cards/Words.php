@@ -60,7 +60,7 @@ final class Words
             'gag' => 'They answer in '.self::gag().'.',
             'pickpocket' => 'Take a random card from them.',
             'swap' => config('cards.swap_preview') ? 'See their answer. Then your two answers may change names.' : 'Your answer and theirs change names.',
-            'disguise' => "Your answer is the AI's answer.",
+            'disguise' => "Your answer is the AI's.".(config('cards.disguise_no_guess_point') ? ' Your own guess gives no point this round.' : ''),
             'frame' => 'Votes on their answer score for you.',
             default => '',
         };

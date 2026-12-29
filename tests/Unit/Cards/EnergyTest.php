@@ -21,7 +21,7 @@ test('config/cards.php holds all ten cards and every rule number', function () {
     ]);
 
     $costs = [
-        'peek' => 2, 'second' => 1, 'shield' => 1, 'double' => 2, 'gag' => 2,
+        'peek' => 2, 'second' => 1, 'shield' => 1, 'double' => 3, 'gag' => 2,
         'pickpocket' => 2, 'swap' => 3, 'mirror' => 3, 'disguise' => 4, 'frame' => 4,
     ];
     $weights = [
@@ -54,5 +54,6 @@ test('config/cards.php holds all ten cards and every rule number', function () {
     expect(config('cards.gag'))->toBe(['word_limit_on' => ['words' => 5, 'exact' => true], 'word_limit_off' => ['words' => 3, 'exact' => false]]);
     expect(config('cards.defence_automatic'))->toBeTrue();
     expect(config('cards.swap_preview'))->toBeTrue();
-    expect(config('cards.last_third_bonus'))->toBeTrue();
+    expect(config('cards.last_third_bonus'))->toBeTrue()->and(config('cards.last_third_from'))->toBe([1, 2]);
+    expect(config('cards.disguise_no_guess_point'))->toBeTrue();
 });
