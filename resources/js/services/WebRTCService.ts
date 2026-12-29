@@ -47,7 +47,10 @@ export class WebRTCService {
             users.forEach((user) => {
                 this.members.add(user.id);
                 this.cancelLeave(user.id);
-                if (user.id === gameStore.localPlayer.id) return;
+                if (user.id === gameStore.localPlayer.id) {
+                    gameStore.named(user.name);
+                    return;
+                }
                 gameStore.addPlayer({
                     id: user.id,
                     name: user.name,

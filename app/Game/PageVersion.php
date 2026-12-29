@@ -8,5 +8,5 @@ namespace App\Game;
  */
 final class PageVersion
 {
-    public const int NEWEST = 7;
+    public const int NEWEST = 8;
 }

@@ -2,7 +2,7 @@
     // A room: the matrix in the middle, the players' orbs around it, one panel under it per phase.
     import { onDestroy, onMount, untrack } from 'svelte';
     import { availableModels } from '@/services/AiEngine';
-    import { api } from '@/services/api';
+    import { api, lettersTaken, setGuest } from '@/services/api';
     import { rtc } from '@/services/WebRTCService';
     import AiState from '@/spy/AiState.svelte';
     import { aiSpoken } from '@/spy/aiText';
@@ -16,6 +16,7 @@
     import { Fx } from '@/spy/fx';
     import type { Hand } from '@/spy/hand';
     import Icon from '@/spy/Icon.svelte';
+    import { LETTERS, lettersOf, onlyLetters } from '@/spy/letters';
     import { lookFor, PALETTES } from '@/spy/look';
     import type { Matrix } from '@/spy/matrix';
     import Orb from '@/spy/Orb.svelte';
@@ -54,7 +55,14 @@
     game.maxPlayers = maxPlayers;
 
     let joined = $state(false);
-    let nameInput = $state((localStorage.getItem('displayName') || '').trim());
+    /** A longer name from before the three letters gives its first three; with fewer the page asks. */
+    const saved = lettersOf(localStorage.getItem('displayName'));
+    let nameInput = $state(saved ?? '');
+    /** The page asks for the letters; else it is on its way in with the saved ones. */
+    let asksName = $state(saved === null);
+    let entering = $state(false);
+    /** Letters somebody else in this room has. */
+    let takenName = $state('');
     let matrix: Matrix | null = $state(null);
     let question = $state('');
     let answer = $state('');
@@ -818,19 +826,52 @@
     }
 
     // ---------- joining and leaving ----------
-    function enter() {
-        const name = nameInput.trim().slice(0, 16);
+    /** Takes a seat with my letters, then joins. `typed`: they were just typed, not saved from before. */
+    async function enter(typed: boolean) {
+        const letters = lettersOf(nameInput);
 
-        if (!name) {
+        if (!letters || entering) {
             return;
         }
 
+        entering = true;
+        const mine = tabGuest();
+        setGuest(mine.id, mine.sig);
+        let name = letters;
+
+        try {
+            name = (await api.join(room.code, letters, typed)).letters ?? name;
+        } catch (e) {
+            if (lettersTaken(e)) {
+                entering = false;
+                asksName = true;
+                takenName = letters;
+                nameInput = '';
+
+                return;
+            }
+            // A full room, or no reply: the websocket channel says the same, and there the page has its words for it.
+        }
+
+        entering = false;
         localStorage.setItem('displayName', name);
         document.cookie = `displayName=${encodeURIComponent(name)}; path=/; max-age=31536000`;
         game.localPlayer.name = name;
-        game.initRoom(room, tabGuest());
+        game.initRoom(room, mine);
         rtc.joinSignalingChannel(room.id);
         joined = true;
+    }
+    function typedName(e: Event) {
+        const field = e.currentTarget as HTMLInputElement;
+        nameInput = field.value = onlyLetters(field.value);
+        matrix?.pulse(0, 0, 0.5);
+    }
+    function sendName() {
+        if (nameInput.length === LETTERS) {
+            void enter(true);
+        } else {
+            flashHint('Type three letters, A to Z.');
+        }
     }
     /** The same guest id for this tab and room across reloads and tab restarts, so a player comes back as themselves. */
     function tabGuest(): { id: string; sig: string } {
@@ -889,8 +930,8 @@
     onMount(() => {
         document.title = `Spy · ${room.code}`;
 
-        if (nameInput) {
-            enter();
+        if (saved) {
+            void enter(false);
         }
 
         off = game.on((e) => {
@@ -974,7 +1015,7 @@
 
     const status = $derived.by(() => {
         if (!joined) {
-            return 'Type your name.';
+            return asksName ? 'Type your name: three letters.' : '';
         }
 
         if (game.full) {
@@ -1112,31 +1153,37 @@
     />
     <div class="panel" class:away={cardUp && !asking} bind:this={panel}>
         {#if !joined}
-            <p class="line">Your name</p>
-            <label class="field" style="max-width:300px">
-                <input
-                    maxlength="16"
-                    placeholder="name"
-                    aria-label="Your name"
-                    autocomplete="nickname"
-                    bind:value={nameInput}
-                    oninput={() => matrix?.pulse(0, 0, 0.5)}
-                    onkeydown={(e) => e.key === 'Enter' && enter()}
-                />
-                <button
-                    class="circ s solid"
-                    class:wait={!nameInput.trim()}
-                    type="button"
-                    aria-label="Enter the room"
-                    title="Enter the room"
-                    aria-disabled={!nameInput.trim()}
-                    onclick={() =>
-                        nameInput.trim()
-                            ? enter()
-                            : flashHint('Type your name first.')}
-                    ><Icon name="arrow" /></button
-                >
-            </label>
+            {#if asksName}
+                <p class="line" role={takenName ? 'alert' : undefined}>
+                    {takenName
+                        ? `${takenName} is already in this room. Pick other letters.`
+                        : 'Your name, in 3 letters'}
+                </p>
+                <label class="field code" style="max-width:300px">
+                    <input
+                        maxlength={LETTERS}
+                        placeholder="abc"
+                        aria-label="Your name, three letters from A to Z"
+                        autocomplete="off"
+                        autocapitalize="characters"
+                        spellcheck="false"
+                        value={nameInput}
+                        oninput={typedName}
+                        onkeydown={(e) => e.key === 'Enter' && sendName()}
+                    />
+                    <button
+                        class="circ s solid"
+                        class:wait={nameInput.length < LETTERS || entering}
+                        type="button"
+                        aria-label="Enter the room"
+                        title="Enter the room"
+                        aria-disabled={nameInput.length < LETTERS || entering}
+                        onclick={sendName}><Icon name="arrow" /></button
+                    >
+                </label>
+            {:else}
+                <p class="line" role="status">Joining the room…</p>
+            {/if}
         {:else if game.full}
             <div class="grp" role="status">
                 <h2>This room is full.</h2>
@@ -1842,6 +1889,10 @@
                 {leftName} left. The game goes on.
             </p>{/if}
         {#if game.phase !== 'LOBBY'}{@render outOfDate()}{/if}
+        {#if joined && game.lostLetters}<p class="note" role="status">
+                Somebody else took {game.lostLetters} while you were away. You are
+                {me.name} now.
+            </p>{/if}
         {#if game.error}<p class="err" role="alert">{game.error}</p>{/if}
         {#if tapHint}<p class="hint" role="alert">{tapHint}</p>{/if}
     </div>
