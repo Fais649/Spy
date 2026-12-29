@@ -327,9 +327,13 @@
                     type="button"
                     data-setting={i}
                     style={css(quarter(i))}
-                    aria-label="{s.name}: {now.label}. {s.note ?? ''} {s.who
-                        ? 'See the options'
-                        : 'Change'}"
+                    aria-label={[
+                        `${s.name}: ${now.label}.`,
+                        s.note,
+                        s.who ? 'See the options' : 'Change',
+                    ]
+                        .filter(Boolean)
+                        .join(' ')}
                     onpointerenter={() => glow(quarter(i))}
                     onpointerleave={() => glow(null)}
                     onclick={() =>
@@ -376,8 +380,13 @@
                         class:dim={closed(setting, o) && i !== setting.selected}
                         type="button"
                         style={css(place(at[i]))}
-                        aria-label="{o.label}. {o.why ?? o.text} {setting.who ??
-                            ''}"
+                        aria-label={[
+                            `${o.label}.`,
+                            o.why ?? o.text,
+                            setting.who,
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         aria-pressed={i === setting.selected}
                         aria-disabled={closed(setting, o)}
                         onpointerenter={(e) => {
