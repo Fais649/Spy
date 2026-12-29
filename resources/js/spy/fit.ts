@@ -1,11 +1,11 @@
+type Fit = { on: boolean; shows?: unknown; onscale: (scale: number) => void };
+
 /**
  * Shrinks a page so that nothing has to scroll: `zoom` on the element, down to `least` (below that it scrolls after
- * all). Never larger than drawn. Tells `onscale` how large it is now.
+ * all). Never larger than drawn. Tells `onscale` how large it is now. `shows`: what the page shows; when that changes, it
+ * is measured before it can be seen.
  */
-export function fit(
-    node: HTMLElement,
-    { on, onscale }: { on: boolean; onscale: (scale: number) => void },
-) {
+export function fit(node: HTMLElement, { on, onscale }: Fit) {
     let scale = 1;
 
     function measure() {
@@ -35,7 +35,12 @@ export function fit(
             onscale(next);
         }
     }
-    const seen = new ResizeObserver(measure);
+    let frame = 0;
+    // In the next frame: a new size may not be set while sizes are being told.
+    const seen = new ResizeObserver(() => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(measure);
+    });
     const start = () => {
         seen.disconnect();
 
@@ -50,16 +55,19 @@ export function fit(
     start();
 
     return {
-        update(now: { on: boolean; onscale: (scale: number) => void }) {
+        update(now: Fit) {
             onscale = now.onscale;
 
             if (now.on !== on) {
                 on = now.on;
                 start();
+            } else {
+                measure();
             }
         },
         destroy() {
             seen.disconnect();
+            cancelAnimationFrame(frame);
             removeEventListener('resize', measure);
         },
     };

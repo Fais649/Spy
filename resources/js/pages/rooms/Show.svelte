@@ -1070,7 +1070,7 @@
     class:table={onTable}
     class:front
     class:lost-room={lost}
-    use:fit={{ on: front, onscale: (n) => (scale = n) }}
+    use:fit={{ on: front, shows: lobby, onscale: (n) => (scale = n) }}
 >
     <Stage
         {seats}
